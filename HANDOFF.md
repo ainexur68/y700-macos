@@ -1,7 +1,7 @@
 # 交接文档（HANDOFF）
 
-**交接时间**：2026-12-20  
-**目标设备**：联想拯救者 Y700 8 Gen 3（待连接实机确认确切型号，预期为 `TB321FU` / Snapdragon 8 Gen 3 / SM8650）  
+**交接时间**：2026-12-21  
+**目标设备**：联想拯救者 Y700 8 Gen 3（实机已验证：`TB321FU` / `TB321FU_PRC` / `Prc_Kirby PVT2` / Snapdragon 8 Gen 3 SM8650 / 12 GiB RAM + 256 GiB UFS / `CSOT` `NT36523N` 面板）  
 **用户诉求**：  
 1. 平板内**无需要保留的个人数据**，可清空用于调试。
 2. **唯一硬性要求**：操作前必须先备份，并保留可靠的**回退与救砖方案**，不能搞成无法恢复的砖。
@@ -29,7 +29,14 @@
   - 通过本地 [gen_lenovo_unlock_img.py](file:///home/k/01-code/y700-macos/scripts/gen_lenovo_unlock_img.py)（`--mode zui`）生成解锁令牌并完成 `fastboot flash unlock` / `oem unlock-go` 解锁（实测 `unlocked: yes`，`current-slot: a`）。
 - [x] **已完成无损 9008 EDL 全量原厂关键分区备份与片上硬件 SHA-256 校验**（`backups/TB321FU-ZUXOS-1.5.10.184/`）：
   - 导出并比对通过 **96 个原厂关键分区**（含 `boot_a/b`、`init_boot_a/b`、`vendor_boot_a/b`、`recovery_a/b`、`dtbo_a/b`、`vbmeta*_a/b`、`uefi_a/b`、`abl_a/b`、`xbl*_a/b`、`aop*_a/b`、`hyp_a/b`、`tz_a/b`、`devcfg_a/b`、`modem_a`、`persist`、`modemst1/2`、`fsg`、`fsc`、`devinfo`、`proinfo`、`lenovocust`、`lenovolock`、`lenovoraw`、`cdt`、`ddr` 等）及 **12 份实时 GPT 主备表（`gpt_main/backup 0..5`）**，共 110 个文件全部通过 `sha256sum -c SHA256SUMS.txt` 校验（注：`modem_b` 因 15s 串口超时未完整导出已剔除，`modem_a` 及所有核心分区均完整）。
-- [ ] **下一步：进入 UEFI 内存临时启动（`fastboot boot`）与 macOS 内核联调阶段**（先下载/验证 GitHub Actions 编译的 `SILICIUM_UEFI.fd` 或打包测试镜像通过 `fastboot.exe boot` 内存启动，不刷写原厂 `boot` 分区）。
+- [x] **已打通 UEFI 内存热启（`fastboot boot`）、实机点亮与全自动免 Root 日志回收闭环（2026-12-21，commit `cb7495e` / Run 9）**：
+  - 定位并解决 Y700 ABL 对 `fastboot boot` 容器的限制：必须使用**未压缩** `BootShim + FD`、`header_version = 4`、`signature_size = 0`、**不追加尾部 DTB**、`BootShim` ARM64 头为 `text_offset = 0x0, flags = 0xa`（[ci_firmware.py](file:///home/k/01-code/y700-macos/port/tb321fu/tools/ci_firmware.py)）。
+  - 在 [MemoryMapLib.c](file:///home/k/01-code/y700-macos/port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/MemoryMapLib/MemoryMapLib.c) 将实机 DT[6] 的 `MPSS_Reserved`（`0x86B00000..0x9B000000`）标为 `HobOnlyNoCacheSetting` 避免 MMU/XPU 冲突，并将 Linux `ramoops@0xA2000000`（`4 MiB`）映射为 `UNCACHED_UNBUFFERED_XN`。
+  - 通过 [0002-simplefb-tb321fu-diag.patch](file:///home/k/01-code/y700-macos/port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch) 将 `BootShim` + `FrameBufferSerialPortLib` 日志实时镜像至 `0xA2000000`（`DBGC`），并将 `ArchSec`/`BootManager` 异常/无系统退出改为 `PSCI SYSTEM_RESET` / `EfiResetCold`——实测 **32 秒内自动重启回 Android，PC 通过 `adb shell dumpsys dropbox SYSTEM_LAST_KMSG --print` 在 0.2 秒内免 Root 读出完整 UEFI 串口日志**。
+  - 实机日志已确认：`SILICIUM_UEFI.fd` 完整跑通 `BootShim -> Sec -> MMU (48 regions) -> DxeCore -> SimpleFbDxe -> Tb321fuKeyInputDxe -> Tb321fuRamoopsDxe -> UniXNURamDiskDxe -> UniXNUDxe -> DarwinBoot -> BdsDxe -> UniXNU.efi`（因当前 `--ramdisk none` 无 macOS payload 且 `TB321FU_ENABLE_UFS=0`，`UniXNU.efi` 超时按内置退回项返回 `Aborted` 并触发 `EfiResetCold` 自动重启）。
+- [ ] **下一步：启用 `UFS` (`TB321FU_ENABLE_UFS=1`) + 构建 macOS 27.3 内核 / Prelink / Userdata CI 流水线并落地安装**：
+  1. 用 `TB321FU_ENABLE_UFS=1` + 测试用 FAT32 payload ramdisk 验证 `UFSDxe` 在 `TB321FU` 上识别内部 UFS（`sda`~`sdf`）。
+  2. 参考 `upstream/UniXNU-tb710fu/` 在 `port/tb321fu/` 与 `.github/workflows/` 移植补全 `macos-kernel.yml`、`macos-prelink.yml`、`macos-userdata.yml`（先保底可启动核：`SourceStorage` UFS、`GopDisplay`、`KTZ8866` 背光、`USB CDC` 日志/OTG、`NT36523N` 触控、`A750` NativeMetal），完成后引导用户登录 `gh auth login` 拉取私有 macOS CI 产物、扩容/划分双系统分区并启动 macOS 27.3。
 
 ---
 
@@ -91,8 +98,8 @@
 | Root 状态 | 未 Root (`uid=2000(shell)`) | `no su in PATH` |
 | 当前槽位 (`slot_suffix`) | `_a` | `/dev/block/by-name/` 确认完整 A/B 分区布局 |
 | RAM / UFS 容量 | **12 GiB RAM / 256 GiB UFS** | `ro.boot.ddrsize = 12GB`，`hwboardid = SM8650P_12+256_01`，`MemTotal = 11543640 kB` |
-| 屏幕面板（BOE / CSOT） | `1600×2560`（实机 `dtbo_a` 含 `kirby_nt36523_boe` / `csot` 与双 `ktz8866`） | 待进入 Android/UEFI 核实具体屏厂批次（BOE 或 CSOT） |
-| 触控 IC | `NVTCapacitiveTouchScreen` + `NVTCapacitivePen` | `dumpsys input` 实测（预期为 `NT36523N` SPI4）；`hw_info/ctp` 待提权读取 |
+| 屏幕面板（BOE / CSOT） | `1600×2560` **CSOT (`dsi_kirby_nt36523_csot_dsc_vid`)** | `last_kmsg` 实测确认本机屏幕为 **CSOT（华星光电）`NT36523`** 面板，背光芯片为 `ktz8866-0`/`ktz8866-1` + `et5907` |
+| 触控 IC | `NVTCapacitiveTouchScreen` + `NVTCapacitivePen` | `last_kmsg` 实测确认 `[Vendor]:HUAXING, [TP-IC]:NT36523N`（SPI4） |
 | 传感器（实测） | `lsm6dso` + `mmc56x3x` + `stk_stk3a5x` | `dumpsys sensorservice` 实测：STMicro IMU、Memsic 磁力计、Sensortek 光感 |
 
 ---
