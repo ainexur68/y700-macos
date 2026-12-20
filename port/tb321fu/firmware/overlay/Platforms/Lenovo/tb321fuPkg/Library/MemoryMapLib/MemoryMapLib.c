@@ -19,7 +19,10 @@ gMemoryDescriptor[] = {
   {"UEFI_Log",            0x81CE4000, 0x00010000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   {"SMEM",                0x81D00000, 0x00200000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   {"PvmFw",               0x824A0000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},
-  {"RAM_Low0",            0x84A00000, 0x16600000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
+  // DT[6] (Kirby PRC) reserves 0x86B00000..0x9AFFFFFF (325 MiB) for mpss_dsm/mpss.
+  // Keep it out of MMU tables (HobOnlyNoCacheSetting) so no speculative XPU fault occurs.
+  {"RAM_Low0",            0x84A00000, 0x02100000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
+  {"MPSS_Reserved",       0x86B00000, 0x14500000, HobOnlyNoCacheSetting, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   // Encloses lost_reg_mem (0x9b09c000 + 0x4000) and PIL/ADSP/CDSP regions.
   {"PIL_Reserved",        0x9B000000, 0x06F80000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   {"Display_Demura",      0xA3600000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},

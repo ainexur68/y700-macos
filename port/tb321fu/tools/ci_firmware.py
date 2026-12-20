@@ -218,9 +218,37 @@ def main():
     command(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(boot_dtb), str(boot_dts)], ROOT, output / 'dtc.log')
     command(driver + ['bootimg', '--uefi', str(uefi), '--fd', str(fd), '--dtb', str(boot_dtb),
                       '--ramdisk', 'none', '--output', str(boot_img)] + common, source, output / 'bootimg.log')
+    # TB321FU stock ABL fastboot boot rejects gzip/trailing-DTB/non-zero v4 sig_size
+    # and text_offset=0xA7100000; emit the hardware-verified uncompressed v4 image.
+    import struct
+    import zlib
+    raw_img = boot_img.read_bytes()
+    ksize = struct.unpack_from('<I', raw_img, 8)[0]
+    payload = bytearray(zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(raw_img[4096:4096 + ksize]))
+    if len(payload) != 192 + len(data) or payload[56:60] != b'ARMd':
+        raise SystemExit('Unexpected BootShim/FD layout from unixnu bootimg')
+    struct.pack_into('<QQ', payload, 8, 0x0, 0x400000)
+    struct.pack_into('<Q', payload, 24, 0xa)
+    hdr = bytearray(4096)
+    struct.pack_into('<8sIIII', hdr, 0, b'ANDROID!', len(payload), 0, 0, 1584)
+    struct.pack_into('<I', hdr, 40, 4)
+    struct.pack_into('<I', hdr, 1580, 0)
+    final_img = bytes(hdr) + bytes(payload) + bytes((-len(payload)) % 4096)
+    boot_img.write_bytes(final_img)
     boot_json = output / 'boot.json'
+    meta = json.loads(boot_json.read_text(encoding='utf-8')) if boot_json.is_file() else {}
+    meta.update({
+        'kernel_compression': 'none',
+        'append_dtb': False,
+        'text_offset': '0x0',
+        'arm64_flags': '0xa',
+        'signature_size': 0,
+        'image_bytes': len(final_img),
+        'image_sha256': hashlib.sha256(final_img).hexdigest(),
+    })
+    (output / 'tb321fu-uefi-boot.json').write_text(json.dumps(meta, indent=2) + '\n', encoding='utf-8')
     if boot_json.is_file():
-        boot_json.replace(output / 'tb321fu-uefi-boot.json')
+        boot_json.unlink()
     print(json.dumps({key: report[key] for key in ('stage', 'bytes', 'sha256', 'hardware_boot_verified')}, indent=2))
 
 
