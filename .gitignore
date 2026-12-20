@@ -21,6 +21,8 @@ work/
 *.pack
 logs/*.txt
 logs/*.log
+__pycache__/
+*.pyc
 !logs/.gitkeep
 !backups/.gitkeep
 !upstream/.gitkeep

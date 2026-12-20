@@ -20,7 +20,8 @@
 - [x] **已建立 `port/tb321fu/` 移植工程骨架与 GitHub Actions 工作流**（对齐 `macos-27.3-26C5035r`）：
   - `board.toml`、`feeds.toml`、`upstream.lock.json`、`configs/tb321fu_macos_defconfig`、`dts/sm8650-lenovo-tb321fu{,-csot}.dts`、`package/Tb321fuHardwareMap.h`
   - `firmware/overlay/Platforms/Lenovo/tb321fuPkg/`（8 核 `PcdCoreCount=8`、`1600×2560` GOP 配置、`Tb321fuKeyInputDxe`、`Tb321fuRamoopsDxe`、临时内存映射 `MemoryMapLib.c` 及 `check-board.py`）
-  - `.github/workflows/preflight.yml` 与 `.github/workflows/uefi.yml`（`macos-26` 云端编 UEFI `SILICIUM_UEFI.fd`）
+  - `.github/workflows/preflight.yml` 与 `.github/workflows/uefi.yml`（**首个云端 UEFI 构建已成功**：run `50587510287` 在 `macos-26` 上编译并校验通过 `SILICIUM_UEFI.fd`）
+  - 已补充 `TB321FU` 硬件适配基础头文件与宿主单测（`Tb321fuHardwareMap.h`、`Tb321fuKtz8866.h`、`Tb321fuTouchConfig.h`、`tb321fu_hw_host_test.c`）
   - 备份脚本 [scripts/dump_backup_twrp.sh](file:///home/k/01-code/y700-macos/scripts/dump_backup_twrp.sh) 已就绪，远程仓库已指向 `git@github.com:ainexur68/y700-macos.git`。
 - [ ] **等待准备官方完整救砖包（匹配 `TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208` 或最新同分支线刷包）**。
 - [ ] **等待用户确认并执行 Bootloader 解锁（需 `sn.img` + 开发者选项开启 OEM 解锁，会清空平板数据）**。

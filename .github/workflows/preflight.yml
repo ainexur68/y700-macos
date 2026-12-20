@@ -27,7 +27,7 @@ jobs:
           python-version: '3.13'
       - name: Validate TB321FU UEFI board overlay and memory map
         run: python3 port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Tools/check-board.py
-      - name: Run UEFI driver host tests (ASan + UBSan)
+      - name: Run UEFI and board hardware host tests (ASan + UBSan)
         run: |
           set -euo pipefail
           cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer \
@@ -38,6 +38,10 @@ jobs:
             port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Drivers/Tb321fuRamoopsDxe/Test/ramoops_host.c \
             -o /tmp/tb321fu-ramoops-host
           /tmp/tb321fu-ramoops-host
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer \
+            port/tb321fu/tests/tb321fu_hw_host_test.c \
+            -o /tmp/tb321fu-hw-host
+          /tmp/tb321fu-hw-host
       - name: Validate UniXNU board config against pinned framework
         working-directory: port/tb321fu
         run: python3 tools/ci_kernel.py configure

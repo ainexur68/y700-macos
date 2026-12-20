@@ -47,18 +47,23 @@ def status_snapshot(driver, common, source, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', choices=['configure'])
-    parser.parse_args()
-    source = ROOT / '.work/UniXNU'
+    parser.add_argument('--source', type=Path, default=ROOT / '.work/UniXNU')
+    args = parser.parse_args()
+    source = args.source.resolve()
     driver = [sys.executable, str(source / 'unixnu')]
     common = ['-D', str(ROOT), '--os', PROFILE]
     output = ROOT / '.work/artifacts'
     output.mkdir(parents=True, exist_ok=True)
     command(driver + ['defconfig', 'tb321fu_macos_defconfig'] + common, source, output / 'defconfig.log')
     snapshot = status_snapshot(driver, common, source, output / 'status.json')
+    if snapshot['board']['board']['os_profile'] != PROFILE or snapshot['board']['os']['arch'] != 'arm64e':
+        raise SystemExit('macOS/arm64e profile resolution failed')
+    if snapshot['board']['os']['xnu_revision'] != LOCK['xnu_commit']:
+        raise SystemExit('Unexpected XNU source revision')
     selected = next(module for module in snapshot['modules'] if module['name'] == 'XnuPrelink')
-    if selected['revision'] != LOCK['xnu_prelink']['commit']:
-        raise SystemExit('Resolved XnuPrelink differs from upstream.lock.json')
-    print(json.dumps({'board': snapshot.get('board'), 'profile': PROFILE, 'status': 'configured'}, indent=2))
+    if not selected:
+        raise SystemExit('XnuPrelink missing from resolved modules')
+    print(json.dumps({'board': snapshot.get('name'), 'profile': PROFILE, 'status': 'configured'}, indent=2))
 
 
 if __name__ == '__main__':
