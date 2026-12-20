@@ -64,7 +64,7 @@ def check_revision(path, expected):
 
 
 def patch_series(tree, patches, *, check_only):
-    args = ['git', '-C', tree, 'apply', '--verbose']
+    args = ['git', '-C', tree, 'apply', '--verbose', '--ignore-whitespace']
     command([*args, '--check', *patches], ROOT)
     if not check_only:
         command([*args, *patches], ROOT)
