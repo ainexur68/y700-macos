@@ -1,8 +1,8 @@
 diff --git a/BootShim/BootShim.S b/BootShim/BootShim.S
-index 5a41cc1..1a5618d 100644
+index 5a41cc1..2b6d650 100644
 --- a/BootShim/BootShim.S
 +++ b/BootShim/BootShim.S
-@@ -17,12 +17,42 @@ _StackSize:
+@@ -17,12 +17,46 @@ _StackSize:
  #endif
  
  _Start:
@@ -13,11 +13,15 @@ index 5a41cc1..1a5618d 100644
 +  str   wzr, [x11, #4]
 +  mov   w12, #15
 +  str   w12, [x11, #8]
-+  /* "BOOTSHIM" = 0x4D494853544F4F42, "_TO_FD\n\0" = 0x000A44465F4F545F */
-+  ldr   x12, =0x4D494853544F4F42
-+  str   x12, [x11, #12]
-+  ldr   x12, =0x000A44465F4F545F
-+  str   x12, [x11, #20]
++  /* 4-byte aligned stores only (Device-nGnRnE rejects unaligned 64-bit stores) */
++  ldr   w12, =0x544F4F42
++  str   w12, [x11, #12]
++  ldr   w12, =0x4D494853
++  str   w12, [x11, #16]
++  ldr   w12, =0x5F4F545F
++  str   w12, [x11, #20]
++  ldr   w12, =0x000A4446
++  str   w12, [x11, #24]
 +  dc    civac, x11
 +  dsb   sy
 +
