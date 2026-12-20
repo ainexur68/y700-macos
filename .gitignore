@@ -1,0 +1,25 @@
+# Large binaries, dumps, secrets, and upstream clones
+backups/*
+upstream/*
+build/
+inputs/
+work/
+.secrets/
+*.img
+*.bin
+*.fd
+*.elf
+*.ipsw
+*.dmg
+*.dbr
+*.tar
+*.tar.*
+*.zip
+*.7z
+*.pack
+logs/*.txt
+logs/*.log
+!logs/.gitkeep
+!backups/.gitkeep
+!upstream/.gitkeep
+!port/.gitkeep
