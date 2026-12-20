@@ -88,16 +88,7 @@ jobs:
         run: |
           set -euo pipefail
           emit_err() {
-            msg=$(python3 -c '
-import pathlib, glob
-parts = []
-for pat in [".work/firmware-artifacts/*.log", ".work/UniXNU/out/tb321fu/*/tb321fu_macos/logs/*.log"]:
-    for p in sorted(glob.glob(pat)):
-        txt = pathlib.Path(p).read_text(errors="replace")[-1200:]
-        parts.append(f"[{p}]\n{txt}")
-s = "\n---\n".join(parts)[-3500:]
-print(s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
-')
+            msg=$(python3 -c 'import pathlib, glob; parts = [f"[{p}]\n" + pathlib.Path(p).read_text(errors="replace")[-1200:] for pat in (".work/firmware-artifacts/*.log", ".work/UniXNU/out/tb321fu/*/tb321fu_macos/logs/*.log") for p in sorted(glob.glob(pat))]; s = "\n---\n".join(parts)[-3500:]; print(s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))')
             echo "::error::UFS+LZMA build failed: $msg"
           }
           trap emit_err ERR
