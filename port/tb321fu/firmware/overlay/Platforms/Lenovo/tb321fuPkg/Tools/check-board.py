@@ -31,7 +31,7 @@ def main():
     regions = []
     for name, base, size, hob, resource, attributes, kind, arm in re.findall(pattern, text):
         regions.append({'name': name, 'base': int(base, 16), 'size': int(size, 16), 'hob': hob, 'resource': resource, 'attributes': attributes, 'kind': kind, 'arm': arm})
-    require(len(regions) == 47, f'Expected 47 regions; found {len(regions)}')
+    require(len(regions) == 48, f'Expected 48 regions; found {len(regions)}')
     require(len({r['name'] for r in regions}) == len(regions), 'Duplicate memory region name')
     for region in regions:
         require(region['size'] > 0 and region['base'] + region['size'] <= 1 << 64, 'Invalid range: ' + region['name'])
@@ -50,6 +50,7 @@ def main():
     require(by_name['DXE_Heap']['base'] + by_name['DXE_Heap']['size'] == 0xD3000000, 'DXE heap must stop before reference rmtfs')
     protected = [
         ('mpss_dsm', 0x86B00000, 0x14500000),
+        ('linux_ramoops', 0xA2000000, 0x00400000),
         ('lost_reg_mem', 0x9B09C000, 0x4000),
         ('rmtfs', 0xD3000000, 0x400000),
         ('hwfence', 0xD4E23000, 0x2DD000),

@@ -1,25 +1,24 @@
 diff --git a/BootShim/BootShim.S b/BootShim/BootShim.S
-index 5a41cc1..c331dca 100644
+index 5a41cc1..b14fd33 100644
 --- a/BootShim/BootShim.S
 +++ b/BootShim/BootShim.S
-@@ -17,12 +17,44 @@ _StackSize:
+@@ -17,12 +17,43 @@ _StackSize:
  #endif
  
  _Start:
-+  /* Band 0 (y=0..99, 0xD5100000..+0x9C400): RED = BootShim entered */
-+  ldr   x11, =0xD5100000
-+  ldr   x12, =0xD519C400
-+  ldr   w13, =0xFFFF0000
-+_Band0Fill:
-+  str   w13, [x11], #4
-+  cmp   x11, x12
-+  b.lo  _Band0Fill
-+  ldr   x11, =0xD5100000
-+_Band0Clean:
++  /* Initialize Linux pstore console-ramoops DBGC header at 0xA2000000 */
++  ldr   x11, =0xA2000000
++  ldr   w12, =0x43474244
++  str   w12, [x11, #0]
++  str   wzr, [x11, #4]
++  mov   w12, #15
++  str   w12, [x11, #8]
++  /* "BOOTSHIM" = 0x4D494853544F4F42, "_TO_FD\n\0" = 0x000A44465F4F545F */
++  ldr   x12, =0x4D494853544F4F42
++  str   x12, [x11, #12]
++  ldr   x12, =0x000A44465F4F545F
++  str   x12, [x11, #20]
 +  dc    civac, x11
-+  add   x11, x11, #64
-+  cmp   x11, x12
-+  b.lo  _Band0Clean
 +  dsb   sy
 +
    mov   x4, x1
@@ -33,7 +32,6 @@ index 5a41cc1..c331dca 100644
 +  cmp   x11, x5
 +  b.ls  _CopyForward
 +
-+  /* Backward copy when src < dst < src + size */
 +  add   x4, x4, x6
 +  add   x5, x5, x6
 +_CopyBackLoop:
@@ -48,110 +46,94 @@ index 5a41cc1..c331dca 100644
  _CopyLoop:
    ldp   x2, x3, [x4], #16
    stp   x2, x3, [x5], #16
-@@ -51,6 +83,21 @@ _CleanLoop:
-   ic    iallu
-   dsb   sy
-   isb
-+  /* Band 1 (y=100..199, 0xD519C400..0xD5238800): YELLOW = FD copied to 0xA7100000 */
-+  ldr   x11, =0xD519C400
-+  ldr   x12, =0xD5238800
-+  ldr   w13, =0xFFFFFF00
-+_Band1Fill:
-+  str   w13, [x11], #4
-+  cmp   x11, x12
-+  b.lo  _Band1Fill
-+  ldr   x11, =0xD519C400
-+_Band1Clean:
-+  dc    civac, x11
-+  add   x11, x11, #64
-+  cmp   x11, x12
-+  b.lo  _Band1Clean
-+  dsb   sy
-   br    x5
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+index 9b18ddb..6246a90 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/BootManagerLib/BootManager.c
+@@ -213,11 +213,11 @@ PlatformBootManagerUnableToBoot ()
+     Print (L"No Operating System Found! Please make sure that an OS is Installed.\n");
+   }
  
- _Dead:
-diff --git a/Silicon/Silicium/SiliciumPkg/Sec/Sec.c b/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
-index 1b75d59..005bd0a 100644
---- a/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
-+++ b/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
-@@ -65,9 +65,9 @@ ClearFrameBuffer (VOID)
-   LocateMemoryRegionByName ("Display Reserved", &FrameBufferRegion);
-   LocateMemoryRegionByName ("Display_Reserved", &FrameBufferRegion);
+-  // Wait 10s
+-  gBS->Stall (10000000);
++  DEBUG ((EFI_D_ERROR, "TB321FU: PlatformBootManagerUnableToBoot -> EfiResetCold\n"));
  
--  // Clear Memory Region
--  if (FrameBufferRegion.Address != 0 && FrameBufferRegion.Length != 0) {
--    ZeroMem ((VOID *)FrameBufferRegion.Address, FrameBufferRegion.Length);
-+  // Clear Memory Region below diagnostic bands (first 800 rows = 0x4E2000 bytes)
-+  if (FrameBufferRegion.Address != 0 && FrameBufferRegion.Length > 0x4E2000ULL) {
-+    ZeroMem ((VOID *)(FrameBufferRegion.Address + 0x4E2000ULL), FrameBufferRegion.Length - 0x4E2000ULL);
+-  // Shutdown
+-  gRT->ResetSystem (EfiResetShutdown, EFI_SUCCESS, 0, NULL);
++  // Wait 2s then warm-reset back to OS instead of charging screen
++  gBS->Stall (2000000);
++  gRT->ResetSystem (EfiResetCold, EFI_SUCCESS, 0, NULL);
+ 
+   // Do Cpu Dead Loop
+   CpuDeadLoop ();
+diff --git a/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/FrameBufferSerialPortLib.c b/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/FrameBufferSerialPortLib.c
+index 68af9f3..b73fac1 100644
+--- a/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/FrameBufferSerialPortLib.c
++++ b/Silicon/Silicium/SiliciumPkg/Library/FrameBufferSerialPortLib/FrameBufferSerialPortLib.c
+@@ -293,6 +293,44 @@ LoadGeometry (
    }
  }
  
-@@ -124,12 +124,32 @@ InitializeMemory (VOID)
-   return EFI_SUCCESS;
- }
- 
++#define TB321FU_RAMOOPS_BASE  0xA2000000ULL
++#define TB321FU_RAMOOPS_SIG   0x43474244U
++#define TB321FU_RAMOOPS_CAP   (0x200000U - 12U)
++
 +STATIC
 +VOID
-+DiagBand (
-+  IN UINTN   BandIdx,
-+  IN UINT32  Color
-+  )
++RamoopsAppend (
++  IN CONST UINT8  *Buf,
++  IN UINTN        Len)
 +{
-+  EFI_PHYSICAL_ADDRESS  Base = 0xD5100000ULL + (UINT64)BandIdx * 0x9C400ULL;
-+  volatile UINT32      *Ptr  = (volatile UINT32 *)(UINTN)Base;
-+  UINTN                 Count = 0x9C400U / sizeof (UINT32);
-+  UINTN                 Index;
++  volatile UINT32  *Hdr = (volatile UINT32 *)(UINTN)TB321FU_RAMOOPS_BASE;
++  volatile UINT8   *Dst = (volatile UINT8 *)(UINTN)(TB321FU_RAMOOPS_BASE + 12U);
++  UINT32            Start;
++  UINT32            Size;
 +
-+  for (Index = 0; Index < Count; Index++) {
-+    Ptr[Index] = Color;
++  if (Buf == NULL || Len == 0) {
++    return;
 +  }
-+  WriteBackInvalidateDataCacheRange ((VOID *)(UINTN)Base, 0x9C400U);
++  if (Hdr[0] != TB321FU_RAMOOPS_SIG || Hdr[1] >= TB321FU_RAMOOPS_CAP || Hdr[2] > TB321FU_RAMOOPS_CAP) {
++    Hdr[0] = TB321FU_RAMOOPS_SIG;
++    Hdr[1] = 0;
++    Hdr[2] = 0;
++  }
++  Start = Hdr[1];
++  Size  = Hdr[2];
++  for (UINTN i = 0; i < Len; i++) {
++    if (Size < TB321FU_RAMOOPS_CAP) {
++      Dst[Size] = Buf[i];
++      Size++;
++    } else {
++      Dst[Start] = Buf[i];
++      Start = (Start + 1U) % TB321FU_RAMOOPS_CAP;
++    }
++  }
++  Hdr[1] = Start;
++  Hdr[2] = Size;
 +}
 +
- STATIC
- VOID
- SecMain (VOID)
- {
-   EFI_STATUS Status;
+ UINTN
+ EFIAPI
+ SerialPortWrite (
+@@ -303,6 +341,8 @@ SerialPortWrite (
+   EFI_PHYSICAL_ADDRESS FbBase;
+   UINT64               FbLength;
  
-+  DiagBand (2, 0xFFFF8000U); /* ORANGE: SecMain entered */
++  RamoopsAppend (Buffer, NumberOfBytes);
 +
-   // Do Platform Specific Initialization
-   PlatformInitialize ();
- 
-@@ -148,12 +168,16 @@ SecMain (VOID)
-   SaveAndSetDebugTimerInterrupt (TRUE);
- #endif
- 
-+  DiagBand (3, 0xFF00FFFFU); /* CYAN: PlatformInitialize + Serial + Banner ok */
-+
-   // Initialize Memory
-   Status = InitializeMemory ();
+   // Get Frame Buffer Memory
+   Status = GetFrameBufferMemory (&FbBase, &FbLength);
    if (EFI_ERROR (Status)) {
-     return;
-   }
+diff --git a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ArchSec.c b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ArchSec.c
+index deb5647..441bbb4 100644
+--- a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ArchSec.c
++++ b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ArchSec.c
+@@ -42,6 +42,7 @@ SecCommonExceptionEntry (
+   // Show Exception Message
+   SerialPortWrite ((UINT8 *)Buffer, CharCount);
  
-+  DiagBand (4, 0xFF0000FFU); /* BLUE: InitializeMemory + MMU ok */
-+
-   DEBUG ((EFI_D_WARN, "SEC: memory HOBs done\n"));
- 
-   // Build CPU HOB
-@@ -191,6 +215,8 @@ SecMain (VOID)
-   DEBUG ((EFI_D_WARN, "SEC: constructors done\n"));
-   CheckHobList ();
- 
-+  DiagBand (5, 0xFFFF00FFU); /* MAGENTA: PlatformPeim + constructors ok */
-+
-   // Decompress all FVs
-   Status = DecompressFirstFv ();
-   DEBUG ((EFI_D_WARN, "SEC: FV decompressed (%r)\n", Status));
-@@ -199,6 +225,8 @@ SecMain (VOID)
-     return;
-   }
- 
-+  DiagBand (6, 0xFFFFFFFFU); /* WHITE: FV decompressed, entering DXE */
-+
-   // Load DXE Core
-   DEBUG ((EFI_D_WARN, "SEC: loading DXE core\n"));
-   Status = LoadDxeCoreFromFv (NULL, 0);
+-  // CPU Dead Loop
++  // Auto warm-reset via PSCI SYSTEM_RESET so logs in ramoops survive to ADB
++  __asm__ volatile ("movz w0, #0x0009\n\tmovk w0, #0x8400, lsl #16\n\tsmc #0\n\tb ." ::: "x0");
+   CpuDeadLoop ();
+ }
