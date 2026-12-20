@@ -1,0 +1,208 @@
+name: TB321FU macOS 27 kernel
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Prelink builds the native kernel and the strict macOS fileset in one job
+        type: choice
+        options: [prelink, native, ufs-source, ufs-bridges, ufs-integrated]
+        default: prelink
+permissions:
+  contents: read
+concurrency:
+  group: tb321fu-macos-cloud
+  cancel-in-progress: false
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+defaults:
+  run:
+    shell: bash
+    working-directory: port/tb321fu
+jobs:
+  kernel:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Check out device repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check out pinned UniXNU framework
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+          path: port/tb321fu/.work/UniXNU
+          persist-credentials: false
+      - name: Check out pinned Adreno740 R16 driver
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/Adreno740
+          ref: fabdf173f4de125f4e5d09c961539658694e95f6
+          path: port/tb321fu/.work/Adreno740
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+      - name: Validate macOS profile and source locks
+        run: python3 tools/ci_kernel.py configure
+      - name: Run USB CDC, power, UCSI, and input host checks
+        run: |
+          set -euo pipefail
+          python3 scripts/check_usb_cdc_protocol.py
+          python3 scripts/check_usb_cdc_hardware.py
+          python3 scripts/check_usb_cdc_transport.py
+          python3 scripts/check_boot_mark_names.py
+          python3 scripts/check-tb710fu-power-host.py
+          python3 scripts/check-tb710fu-input-host.py
+          clang++ -std=c++17 -Wall -Wextra -Werror tests/tb710fu_ucsi_test.cpp -o "${RUNNER_TEMP}/tb710fu-ucsi-test"
+          "${RUNNER_TEMP}/tb710fu-ucsi-test"
+      - name: Restore Homebrew bottle cache
+        id: restore-brew
+        continue-on-error: true
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-bottles-macos26-llvm-lld-mtools-dtc-unifdef-v1
+      - name: Install official host tools
+        run: |
+          set -euo pipefail
+          brew install llvm lld mtools dtc
+          if ! command -v unifdef >/dev/null; then
+            brew install unifdef
+            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk macosx --show-sdk-version
+          df -h .
+      - name: Record runner compiler identity
+        run: |
+          set -euo pipefail
+          {
+            echo "CI_XCODE_VERSION=$(xcodebuild -version | tr '\n' ' ' | sed 's/  */ /g')"
+            echo "CI_MACOS_SDK=$(xcrun --sdk macosx --show-sdk-version)"
+            echo "CI_IPHONEOS_SDK=$(xcrun --sdk iphoneos --show-sdk-version)"
+            echo "CI_HOST=$(sw_vers -productVersion)-$(uname -m)"
+          } >> "$GITHUB_ENV"
+      - name: Compute cloud-build cache identity
+        id: cache-key
+        run: python3 tools/ci_cache.py key --github-output "$GITHUB_OUTPUT"
+      - name: Initialize pinned UFS and Adreno740 interface submodules
+        run: git -C .work/UniXNU submodule update --init --depth 1 -- kits/VerifiedRoot drivers/VirtioMmioBlock drivers/RamBlock drivers/AppleKeyStoreState drivers/SoftwareAES drivers/GopFramebuffer drivers/Adreno740 drivers/AdrenoMetal kits/ArmSmmu4K kits/AdrenoFirmware kits/AdrenoPM4
+      - name: Restore pinned source checkouts
+        id: restore-feeds
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: port/tb321fu/.work/UniXNU/out/feeds
+          key: ${{ steps.cache-key.outputs.feeds-key }}
+          fail-on-cache-miss: false
+      - name: Restore XNU compile cache
+        id: restore-xnu
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/tree/build/xnu/ios-obj
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/tree/.cache/xnu-work
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/tree/.cache/fakeroot
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/tree/.cache/sources
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/xnu-inputs.json
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/.ci-cache
+          key: ${{ steps.cache-key.outputs.xnu-key }}
+          fail-on-cache-miss: false
+      - name: Validate restored XNU state and pin timestamps
+        id: adopt
+        run: python3 tools/ci_cache.py adopt --key "${{ steps.cache-key.outputs.xnu-key }}" --github-output "$GITHUB_OUTPUT"
+      - name: Refresh device build scripts in resolved tree
+        run: |
+          set -euo pipefail
+          for tree in .work/UniXNU/out/tb321fu/*/tb321fu_macos/tree; do
+            [ -d "$tree/scripts" ] || continue
+            cp -R scripts/. "$tree/scripts/"
+            find "$tree/scripts" -type d -name __pycache__ -prune -exec rm -rf {} +
+            shasum -a 256 "$tree/scripts/build-tb710fu-gop-display.py"
+          done
+      - name: Build and verify native arm64e kernel
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          JOBS: '4'
+        run: python3 tools/ci_kernel.py native
+      - name: Record compiled XNU objects for cache
+        run: python3 tools/ci_cache.py record --key "${{ steps.cache-key.outputs.xnu-key }}"
+      - name: Save XNU compile cache
+        if: success() && steps.restore-xnu.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/tree/build/xnu/ios-obj
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/tree/.cache/xnu-work
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/tree/.cache/fakeroot
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/tree/.cache/sources
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/xnu-inputs.json
+            port/tb321fu/.work/UniXNU/out/tb321fu/*/tb321fu_macos/.ci-cache
+          key: ${{ steps.cache-key.outputs.xnu-key }}
+      - name: Save pinned source checkouts
+        if: success() && steps.restore-feeds.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: port/tb321fu/.work/UniXNU/out/feeds
+          key: ${{ steps.cache-key.outputs.feeds-key }}
+      - name: Restore verified macOS kernelcache input
+        if: inputs.stage == 'prelink' || inputs.stage == 'ufs-integrated'
+        id: restore-kernelcache
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: port/tb321fu/.work/UniXNU/out/ipsw/*/kernelcache.decompressed
+          key: ${{ steps.cache-key.outputs.ipsw-key }}
+          fail-on-cache-miss: false
+      - name: Strictly prelink native kernel
+        if: inputs.stage == 'prelink' || inputs.stage == 'ufs-integrated'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/ci_kernel.py prelink
+      - name: Save verified macOS kernelcache input
+        if: success() && (inputs.stage == 'prelink' || inputs.stage == 'ufs-integrated') && steps.restore-kernelcache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: port/tb321fu/.work/UniXNU/out/ipsw/*/kernelcache.decompressed
+          key: ${{ steps.cache-key.outputs.ipsw-key }}
+      - name: Verify fileset with DarwinBoot parser and L2 GPU gate
+        if: inputs.stage == 'prelink' || inputs.stage == 'ufs-integrated'
+        run: |
+          set -euo pipefail
+          work=$(cat .work/resolved-work.txt)
+          python3 .work/UniXNU/drivers/DarwinBoot/Test/test-kernel-parser.py "$work/kernel/kernel.macho" 2>&1 | tee .work/artifacts/loader-parser.log
+          python3 tools/verify/verify_kernel_l2.py --kernel "$work/kernel/kernel.macho" --archive "$work/tree/build/tb710fu-a750/libTb710fuA750.a" --report .work/artifacts/l2-gpu-verify.json
+          [ -f "$work/tree/build/tb710fu-a750/build-report.json" ] && cp "$work/tree/build/tb710fu-a750/build-report.json" .work/artifacts/tb710fu-a750-build-report.json
+      - name: Compile standalone source-storage archive
+        if: inputs.stage == 'ufs-bridges'
+        env:
+          UNIXNU_XNU_ARCH: arm64e
+          UNIXNU_IOS_VERSION: '27.0'
+          UNIXNU_XNU_TARGET: macosx
+        run: |
+          set -euo pipefail
+          work=$(cat .work/resolved-work.txt)
+          python3 scripts/build-tb710fu-source-storage.py --tree "$work/tree" --framework .work/UniXNU
+          cat "$work/tree/build/tb710fu-source-storage/build-report.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Collect selected logs and artifacts
+        if: always()
+        run: python3 tools/ci_kernel.py collect
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tb321fu-${{ inputs.stage }}-${{ github.run_id }}
+          path: port/tb321fu/.work/artifacts/
+          if-no-files-found: warn
+          include-hidden-files: false
+          retention-days: 7
