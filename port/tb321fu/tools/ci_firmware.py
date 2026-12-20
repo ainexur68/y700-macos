@@ -225,7 +225,8 @@ def main():
     raw_img = boot_img.read_bytes()
     ksize = struct.unpack_from('<I', raw_img, 8)[0]
     payload = bytearray(zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(raw_img[4096:4096 + ksize]))
-    if len(payload) != 192 + len(data) or payload[56:60] != b'ARMd':
+    shim_len = len(payload) - len(data)
+    if shim_len <= 64 or payload[56:60] != b'ARMd' or bytes(payload[shim_len:]) != data:
         raise SystemExit('Unexpected BootShim/FD layout from unixnu bootimg')
     struct.pack_into('<QQ', payload, 8, 0x0, 0x400000)
     struct.pack_into('<Q', payload, 24, 0xa)
@@ -240,6 +241,7 @@ def main():
     meta.update({
         'kernel_compression': 'none',
         'append_dtb': False,
+        'shim_bytes': shim_len,
         'text_offset': '0x0',
         'arm64_flags': '0xa',
         'signature_size': 0,
