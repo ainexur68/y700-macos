@@ -212,6 +212,15 @@ def main():
     }
     (output / 'firmware-result.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     shutil.copy2(fd, output / 'SILICIUM_UEFI.fd')
+    boot_dts = ROOT / 'dts/tb321fu-uefi-boot.dts'
+    boot_dtb = output / 'tb321fu-uefi-boot.dtb'
+    boot_img = output / 'tb321fu-uefi-boot.img'
+    command(['dtc', '-I', 'dts', '-O', 'dtb', '-o', str(boot_dtb), str(boot_dts)], ROOT, output / 'dtc.log')
+    command(driver + ['bootimg', '--uefi', str(uefi), '--fd', str(fd), '--dtb', str(boot_dtb),
+                      '--ramdisk', 'none', '--output', str(boot_img)] + common, source, output / 'bootimg.log')
+    boot_json = output / 'boot.json'
+    if boot_json.is_file():
+        boot_json.replace(output / 'tb321fu-uefi-boot.json')
     print(json.dumps({key: report[key] for key in ('stage', 'bytes', 'sha256', 'hardware_boot_verified')}, indent=2))
 
 

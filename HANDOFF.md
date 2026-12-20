@@ -23,9 +23,13 @@
   - `.github/workflows/preflight.yml` 与 `.github/workflows/uefi.yml`（**首个云端 UEFI 构建已成功**：run `50587510287` 在 `macos-26` 上编译并校验通过 `SILICIUM_UEFI.fd`）
   - 已补充 `TB321FU` 硬件适配基础头文件与宿主单测（`Tb321fuHardwareMap.h`、`Tb321fuKtz8866.h`、`Tb321fuTouchConfig.h`、`tb321fu_hw_host_test.c`）
   - 备份脚本 [scripts/dump_backup_twrp.sh](file:///home/k/01-code/y700-macos/scripts/dump_backup_twrp.sh) 已就绪，远程仓库已指向 `git@github.com:ainexur68/y700-macos.git`。
-- [ ] **等待准备官方完整救砖包（匹配 `TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208` 或最新同分支线刷包）**。
-- [ ] **等待用户确认并执行 Bootloader 解锁（需 `sn.img` + 开发者选项开启 OEM 解锁，会清空平板数据）**。
-- [ ] **等待解锁后通过 TWRP / 临时 Root 导出原厂关键分区备份到 `backups/`，并读取 `hw_info`（BOE/CSOT）、FDT 内存表与 GPT 分区表**。
+- [x] **已准备并校验 9008 救砖底座**（`backups/tb321fu-9008-base/`，`ZUI 17.0.12` 底层固件 + `xbl_s_devprg_ns.melf` + `QSaharaServer.exe` / `fh_loader.exe`，含可重启恢复 Android 系统的 `super_1..8.img`）与 TWRP（`inputs/twrp-3.7.1_12-TB321FU-b0006-landscape.img`）。
+- [x] **已完成 Windows 驱动自动化绑定与 Bootloader 解锁**：
+  - 安装 WHQL 签名 Google Fastboot USB 驱动（`USB\VID_18D1&PID_D00D`）与 Qualcomm 9008 串口驱动（`USB\VID_05C6&PID_9008`）。
+  - 通过本地 [gen_lenovo_unlock_img.py](file:///home/k/01-code/y700-macos/scripts/gen_lenovo_unlock_img.py)（`--mode zui`）生成解锁令牌并完成 `fastboot flash unlock` / `oem unlock-go` 解锁（实测 `unlocked: yes`，`current-slot: a`）。
+- [x] **已完成无损 9008 EDL 全量原厂关键分区备份与片上硬件 SHA-256 校验**（`backups/TB321FU-ZUXOS-1.5.10.184/`）：
+  - 导出并比对通过 **96 个原厂关键分区**（含 `boot_a/b`、`init_boot_a/b`、`vendor_boot_a/b`、`recovery_a/b`、`dtbo_a/b`、`vbmeta*_a/b`、`uefi_a/b`、`abl_a/b`、`xbl*_a/b`、`aop*_a/b`、`hyp_a/b`、`tz_a/b`、`devcfg_a/b`、`modem_a`、`persist`、`modemst1/2`、`fsg`、`fsc`、`devinfo`、`proinfo`、`lenovocust`、`lenovolock`、`lenovoraw`、`cdt`、`ddr` 等）及 **12 份实时 GPT 主备表（`gpt_main/backup 0..5`）**，共 110 个文件全部通过 `sha256sum -c SHA256SUMS.txt` 校验（注：`modem_b` 因 15s 串口超时未完整导出已剔除，`modem_a` 及所有核心分区均完整）。
+- [ ] **下一步：进入 UEFI 内存临时启动（`fastboot boot`）与 macOS 内核联调阶段**（先下载/验证 GitHub Actions 编译的 `SILICIUM_UEFI.fd` 或打包测试镜像通过 `fastboot.exe boot` 内存启动，不刷写原厂 `boot` 分区）。
 
 ---
 
@@ -83,11 +87,11 @@
 | 设备代号 (`ro.product.device`) | `TB321FU` | `ro.board.platform = pineapple` (SM8650)，`dtb_idx=6 / dtbo_idx=36` |
 | 系统版本 (`ro.build.display.id`) | `TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208` | Android 16 (SDK 36) / ZUXOS 1.5.10.184 |
 | 内核版本 (`uname -r`) | `6.1.124-android14-11-gd53339245194-ab13005711` | `nproc --all = 8`（8 核完整版：`0xd80`×2 + `0xd81`×5 + `0xd82`×1） |
-| Bootloader 状态 (`flash.locked`) | `1`（Locked，未解锁） | `verifiedbootstate = green`，`vbmeta.device_state = locked` |
+| Bootloader 状态 (`flash.locked`) | `0`（**已解锁**：`unlocked: yes`） | 2026-12-20 通过 ZUI `sn.img` 解锁；`oem device-info` 确认 `Device unlocked: true` |
 | Root 状态 | 未 Root (`uid=2000(shell)`) | `no su in PATH` |
 | 当前槽位 (`slot_suffix`) | `_a` | `/dev/block/by-name/` 确认完整 A/B 分区布局 |
 | RAM / UFS 容量 | **12 GiB RAM / 256 GiB UFS** | `ro.boot.ddrsize = 12GB`，`hwboardid = SM8650P_12+256_01`，`MemTotal = 11543640 kB` |
-| 屏幕面板（BOE / CSOT） | _待解锁/提权后读取_ | `dumpsys display` 实测 `1600×2560` 原生竖屏；`hw_info/lcm` 对 shell 无读权限 |
+| 屏幕面板（BOE / CSOT） | `1600×2560`（实机 `dtbo_a` 含 `kirby_nt36523_boe` / `csot` 与双 `ktz8866`） | 待进入 Android/UEFI 核实具体屏厂批次（BOE 或 CSOT） |
 | 触控 IC | `NVTCapacitiveTouchScreen` + `NVTCapacitivePen` | `dumpsys input` 实测（预期为 `NT36523N` SPI4）；`hw_info/ctp` 待提权读取 |
 | 传感器（实测） | `lsm6dso` + `mmc56x3x` + `stk_stk3a5x` | `dumpsys sensorservice` 实测：STMicro IMU、Memsic 磁力计、Sensortek 光感 |
 

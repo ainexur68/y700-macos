@@ -64,6 +64,7 @@
 
 | 项目 | 路径 / 哈希 / 来源 | 状态 |
 | --- | --- | --- |
-| 官方完整线刷包 | _待确认型号后补齐_ | 未开始 |
+| 9008 救砖底包 + QFIL 工具 | `backups/tb321fu-9008-base/`（来自 `CharlesGool/tb321fu_pixelos_17_tangorpro_dp11.261016.003` `user-v1.2`，含 `ZUI 17.0.12.044` 9008 固件、`xbl_s_devprg_ns.melf`、`Qsaharaserver.exe`、`fh_loader.exe`） | 下载校验中 |
+| TWRP 临时引导镜像 | `inputs/twrp-3.7.1_12-TB321FU-b0006-landscape.img`（SHA-256: `0d7cf6d0a04afa33e1c8a2f4af11d9afadd6f7a6bff2921890c1ae479812c3c6`） | 已就绪（已校验） |
 | 分区表导出 (`sda`..`sdf`) | _待备份_ | 未开始 |
-| 原厂关键分区 Dump (`backups/`) | _待解锁/获取读取权限后备份_ | 未开始 |
+| 原厂关键分区 Dump (`backups/`) | _待解锁/9008 或 TWRP 导出_ | 未开始 |

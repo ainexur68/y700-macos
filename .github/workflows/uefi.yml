@@ -9,6 +9,7 @@ on:
       - 'port/tb321fu/configs/**'
       - 'port/tb321fu/tools/**'
       - 'port/tb321fu/scripts/**'
+      - 'port/tb321fu/dts/tb321fu-uefi-boot.dts'
       - '.github/workflows/uefi.yml'
   workflow_dispatch:
     inputs:
@@ -22,7 +23,7 @@ on:
         default: false
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: tb321fu-uefi-cloud
@@ -90,3 +91,22 @@ jobs:
           path: port/tb321fu/.work/firmware-artifacts/
           if-no-files-found: error
           retention-days: 7
+      - name: Publish source-only UEFI test image prerelease
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="uefi-ci-latest"
+          files=(
+            ".work/firmware-artifacts/SILICIUM_UEFI.fd"
+            ".work/firmware-artifacts/tb321fu-uefi-boot.img"
+            ".work/firmware-artifacts/tb321fu-uefi-boot.dtb"
+            ".work/firmware-artifacts/tb321fu-uefi-boot.json"
+            ".work/firmware-artifacts/firmware-result.json"
+          )
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+          else
+            gh release create "$tag" "${files[@]}" --prerelease --title "TB321FU Source-Only UEFI CI Latest" --notes "Automated source-only UEFI + fastboot boot test image from commit $GITHUB_SHA (run ${{ github.run_id }})."
+          fi
