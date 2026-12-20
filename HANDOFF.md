@@ -33,10 +33,11 @@
   - 定位并解决 Y700 ABL 对 `fastboot boot` 容器的限制：必须使用**未压缩** `BootShim + FD`、`header_version = 4`、`signature_size = 0`、**不追加尾部 DTB**、`BootShim` ARM64 头为 `text_offset = 0x0, flags = 0xa`（[ci_firmware.py](file:///home/k/01-code/y700-macos/port/tb321fu/tools/ci_firmware.py)）。
   - 在 [MemoryMapLib.c](file:///home/k/01-code/y700-macos/port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/MemoryMapLib/MemoryMapLib.c) 将实机 DT[6] 的 `MPSS_Reserved`（`0x86B00000..0x9B000000`）标为 `HobOnlyNoCacheSetting` 避免 MMU/XPU 冲突，并将 Linux `ramoops@0xA2000000`（`4 MiB`）映射为 `UNCACHED_UNBUFFERED_XN`。
   - 通过 [0002-simplefb-tb321fu-diag.patch](file:///home/k/01-code/y700-macos/port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch) 将 `BootShim` + `FrameBufferSerialPortLib` 日志实时镜像至 `0xA2000000`（`DBGC`），并将 `ArchSec`/`BootManager` 异常/无系统退出改为 `PSCI SYSTEM_RESET` / `EfiResetCold`——实测 **32 秒内自动重启回 Android，PC 通过 `adb shell dumpsys dropbox SYSTEM_LAST_KMSG --print` 在 0.2 秒内免 Root 读出完整 UEFI 串口日志**。
-  - 实机日志已确认：`SILICIUM_UEFI.fd` 完整跑通 `BootShim -> Sec -> MMU (48 regions) -> DxeCore -> SimpleFbDxe -> Tb321fuKeyInputDxe -> Tb321fuRamoopsDxe -> UniXNURamDiskDxe -> UniXNUDxe -> DarwinBoot -> BdsDxe -> UniXNU.efi`（因当前 `--ramdisk none` 无 macOS payload 且 `TB321FU_ENABLE_UFS=0`，`UniXNU.efi` 超时按内置退回项返回 `Aborted` 并触发 `EfiResetCold` 自动重启）。
-- [ ] **下一步：启用 `UFS` (`TB321FU_ENABLE_UFS=1`) + 构建 macOS 27.3 内核 / Prelink / Userdata CI 流水线并落地安装**：
-  1. 用 `TB321FU_ENABLE_UFS=1` + 测试用 FAT32 payload ramdisk 验证 `UFSDxe` 在 `TB321FU` 上识别内部 UFS（`sda`~`sdf`）。
-  2. 参考 `upstream/UniXNU-tb710fu/` 在 `port/tb321fu/` 与 `.github/workflows/` 移植补全 `macos-kernel.yml`、`macos-prelink.yml`、`macos-userdata.yml`（先保底可启动核：`SourceStorage` UFS、`GopDisplay`、`KTZ8866` 背光、`USB CDC` 日志/OTG、`NT36523N` 触控、`A750` NativeMetal），完成后引导用户登录 `gh auth login` 拉取私有 macOS CI 产物、扩容/划分双系统分区并启动 macOS 27.3。
+  - 实机日志已确认：`SILICIUM_UEFI.fd` 完整跑通 `BootShim -> Sec -> MMU (48 regions) -> DxeCore -> SimpleFbDxe -> Tb321fuKeyInputDxe -> Tb321fuRamoopsDxe -> UniXNURamDiskDxe -> UniXNUDxe -> DarwinBoot -> BdsDxe -> UniXNU.efi`。同时实测确认 `v4 fastboot boot` 下 ABL 固定递交 `vendor_boot_a + init_boot_a`（`0xA2E800` 字节）而忽略 `boot` 内嵌 ramdisk，因此后续 macOS payload 需经 UFS 分区或 `vendor_boot` 递交。
+- [ ] **下一步：验证 UFS (`TB321FU_ENABLE_UFS=1`) + 构建 macOS 27.3 内核 / Prelink / Userdata CI 流水线并落地安装**：
+  1. 从最新 `uefi-ci-latest` 拉取 `tb321fu-uefi-ufs-boot.img`（`--ufs --lzma`），通过 `fastboot boot` 热启并通过 `SYSTEM_LAST_KMSG` 确认 `UFSDxe` 正常枚举内部 UFS 块设备（`sda`~`sdf`）。
+  2. 参考 `upstream/UniXNU-tb710fu/` 在 `port/tb321fu/` 与 `.github/workflows/` 移植补全 `macos-kernel.yml`、`macos-prelink.yml`、`macos-userdata.yml`（先保底可启动核：`SourceStorage` UFS、`GopDisplay`、`KTZ8866` 背光、`USB CDC` 日志/OTG、`NT36523N` 触控、`A750` NativeMetal）。
+  3. 需要用户一次性执行 `gh auth login` 以从本机下载私有 GitHub Actions 构建产物（含 IPSW/KDK/prelinked kernel/userdata），随后安全使用未用/副槽方案（保留 `slot A` 原厂可回退）写入并启动 macOS 27.3。
 
 ---
 

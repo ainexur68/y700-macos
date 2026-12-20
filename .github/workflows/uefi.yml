@@ -81,6 +81,26 @@ jobs:
           if [ "${{ inputs.enable_lzma }}" = "true" ]; then ARGS+=(--lzma); fi
           if [ "${{ inputs.enable_ufs }}" = "true" ]; then ARGS+=(--ufs); fi
           python3 tools/ci_firmware.py build "${ARGS[@]}"
+      - name: Build TB321FU UFS+LZMA UEFI test variant
+        if: inputs.enable_ufs != true && inputs.enable_lzma != true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git -C .work/uefi-sheng reset --hard -q HEAD
+          git -C .work/uefi-sheng clean -fdq
+          git -C .work/UniXNU reset --hard -q HEAD
+          git -C .work/UniXNU clean -fdq -e out/tb321fu
+          python3 tools/ci_firmware.py build --ufs --lzma
+          cp .work/firmware-artifacts/SILICIUM_UEFI.fd .work/firmware-artifacts/SILICIUM_UEFI_UFS.fd
+          cp .work/firmware-artifacts/tb321fu-uefi-boot.img .work/firmware-artifacts/tb321fu-uefi-ufs-boot.img
+          cp .work/firmware-artifacts/tb321fu-uefi-boot.json .work/firmware-artifacts/tb321fu-uefi-ufs-boot.json
+          # Restore baseline outputs for artifact checks
+          git -C .work/uefi-sheng reset --hard -q HEAD
+          git -C .work/uefi-sheng clean -fdq
+          git -C .work/UniXNU reset --hard -q HEAD
+          git -C .work/UniXNU clean -fdq -e out/tb321fu
+          python3 tools/ci_firmware.py build
       - name: Collect firmware logs and lockfiles
         if: always()
         run: python3 tools/ci_firmware.py collect
@@ -105,6 +125,11 @@ jobs:
             ".work/firmware-artifacts/tb321fu-uefi-boot.json"
             ".work/firmware-artifacts/firmware-result.json"
           )
+          for extra in SILICIUM_UEFI_UFS.fd tb321fu-uefi-ufs-boot.img tb321fu-uefi-ufs-boot.json; do
+            if [ -f ".work/firmware-artifacts/$extra" ]; then
+              files+=(".work/firmware-artifacts/$extra")
+            fi
+          done
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${files[@]}" --clobber
           else
