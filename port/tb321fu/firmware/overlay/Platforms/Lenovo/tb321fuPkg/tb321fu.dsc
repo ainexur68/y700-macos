@@ -63,8 +63,8 @@
   gSiliciumPkgTokenSpaceGuid.PcdFrameBufferHeight|2560
   gSiliciumPkgTokenSpaceGuid.PcdFrameBufferColorDepth|32
 
-  # Enable DEBUG_INFO (0x40) during bringup so SimpleFb geometry and UFS/DiskIo logs reach ramoops.
-  gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x8007EE4F
+  # Enable DEBUG_INIT|WARN|INFO|ERROR (avoid DEBUG_POOL/PAGE/EVENT flood on FrameBufferSerialPort).
+  gEfiMdePkgTokenSpaceGuid.PcdDebugPrintErrorLevel|0x80000043
 
   # Vendor DXE is absent: do not scan leftover stock XBL HOBs for it.
   gQcomPkgTokenSpaceGuid.PcdBuildXblHobs|FALSE
