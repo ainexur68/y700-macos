@@ -1,0 +1,20 @@
+# TB321FU (Lenovo Legion Y700 Gen 3) source-only firmware configuration.
+# Derived from UniXNU-tb710fu and uefi-sheng@66421cb7bb5694843aec8de1ca3d1de4c20cca38.
+
+[status]
+model_count = 1
+
+[boot_shim]
+requires_kernel_header = true
+
+[uefi_fd]
+base = 0xA7100000
+size = 0x300000
+
+[boot_image_kernel]
+kernel_compression = "gzip"
+append_dtb = true
+
+[boot_image]
+header_version = 4
+pagesize = 4096

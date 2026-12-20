@@ -1,0 +1,100 @@
+schema_version = 2
+
+[board]
+name = "tb321fu"
+soc = "SM8650-AB"
+soc_source = "sm8650"
+os_profile = "macos-27.3-26C5035r"
+kit = "tb321fu"
+description = "Lenovo Legion Y700 Gen 3 (TB321FU): macOS 27.3 bring-up baseline (UEFI + hardware bring-up pending BL unlock & backup)"
+example = false
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]
+
+[kernel]
+defconfig = "tb321fu_macos_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/macos.config"]
+patch_series = [
+  "arch:patches/xnu/series",
+  "os:patches/xnu/series",
+]
+archives = [
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-libpthread-kernel.py",
+]
+
+[kernel.prelink]
+tool = "kits/XnuPrelink/emit_prelink.py"
+
+[package.defconfig]
+"macos-27.3-26C5035r" = "tb321fu_macos_defconfig"
+
+[firmware]
+config = "tb321fu"
+dsc = "Platforms/Lenovo/tb321fuPkg/tb321fu.dsc"
+fd = "Build/tb321fuPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+preflight = ["scripts/check-tb321fu-firmware.py"]
+submodules = ["Common/Mu", "Common/Mu_OEM_Sample", "Silicium-ACPI", "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl"]
+patches = ["Resources/MuPatches/Gic-Spurious.patch"]
+packages = [
+  "{uefi}", "{uefi}/Platforms/Lenovo", "{tree}/package",
+  "{tree}/drivers/DarwinBoot", "{edk2}",
+  "{uefi}/Common/Mu", "{uefi}/Common/Mu_OEM_Sample",
+  "{uefi}/Common/Mu/MsGraphicsPkg",
+  "{uefi}/Silicon/Qualcomm", "{uefi}/Silicon/Silicium",
+  "{uefi}/Silicium-ACPI", "{uefi}/Silicium-ACPI/Platforms/Lenovo",
+  "{uefi}/Silicium-ACPI/Silicon/Qualcomm",
+  "{uefi}/Binaries/tb321fu",
+]
+
+[firmware.defines]
+DEVICE_MODEL = "0"
+ENABLE_SECUREBOOT = "0"
+MEMORY_PROTECTION = "TRUE"
+SHIP_MODE = "FALSE"
+BUILDID_STRING = "tb321fu-bringup"
+
+[payload]
+size_mib = 86
+kernel_args = [
+  "serial=3",
+  "debug=0x14e",
+  "kt_fixed_zones=120",
+  "-no_slto_panic",
+  "use_contiguous_hint=0",
+  "vm_compression_limit=1572864",
+  "smp=1",
+  "armcpu-edge=1",
+  "armcpu-spi-ipi=1",
+  "armcpu-self-ipi=1",
+  "disable-watchdogd=1",
+  "aks=1",
+  "aks-sls=3",
+  "acm_fastsim=1",
+  "vmm-hide=adid,fairplayd,fairplaydeviceidentityd,akd",
+  "no-lc=1",
+  "timebase-hz=24000000",
+  "timebase-user=1",
+  "kern.maxvnodes=65536",
+  "sched_preemption_disable_debug_mode=0",
+  "interrupt-masked-debug-mode=0",
+  "-noprogress",
+]
+
+[adt.product.string]
+artwork-display-gamut = "sRGB"
+ideal-screen-colorspace = "sRGB"
+
+[adt.product.u32]
+partially-occluded-display = 0
+
+[payload.adt]
+chip_id = "0x6050"
+owned_memory_size = "0x140000000"
+owned_memory_excluded_ranges = 64
+owned_memory_outside_ranges = 64
+owned_memory_outside_reserved = ["0xa6100000:0xf00000", "0xd0000000:0x10000"]

@@ -1,0 +1,7 @@
+schema_version = 2
+
+[soc]
+name = "sm8650"
+codename = "pineapple"
+description = "Qualcomm SM8650-AB (8-core) capability identity for Lenovo Legion Y700 Gen 3 (TB321FU)"
+source_revision = "armada-tb321fu"

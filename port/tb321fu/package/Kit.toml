@@ -1,0 +1,6 @@
+schema = 1
+
+[kit]
+name = "tb321fu"
+version = "0.1.0"
+description = "Lenovo Legion Y700 Gen 3 (TB321FU) hardware definitions and macOS 27.3 bring-up package"

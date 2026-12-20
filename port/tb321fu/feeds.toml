@@ -1,0 +1,27 @@
+[[source]]
+name = "sm8650"
+kind = "soc"
+local = "soc"
+
+[[source]]
+name = "tb321fu"
+kind = "package"
+local = "package"
+
+[[source]]
+name = "ShengUfsPort"
+kind = "refer"
+git = "https://github.com/UniXNU/ShengUfs.git"
+commit = "8f7ea0f20edef952a62233275c2e1ac659f281e2"
+
+[[source]]
+name = "XnuPrelink"
+kind = "kit"
+git = "https://github.com/UniXNU/XnuPrelink.git"
+commit = "440589b0c31625f17edf363e24b3c82c51c70bb9"
+
+[[source]]
+name = "Tb321fuArmCpu"
+kind = "refer"
+git = "https://github.com/UniXNU/ArmCpu.git"
+commit = "071fc8efce52268918ce8d839c6a2721ab3d8bbf"

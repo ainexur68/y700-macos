@@ -9,15 +9,22 @@
 
 ---
 
-## 1. 当前项目状态（初始化完成，尚未连接真机）
+## 1. 当前项目状态（真机已连接并完成初探，待 BL 解锁与备份）
 
 - [x] 已在 `/home/k/01-code/y700-macos` 建立独立工作区（与 `/home/k/01-code/ops-master` 隔离）。
 - [x] 已建立 `AGENTS.md`、`README.md`、`docs/RECOVERY.md`、`.gitignore`、`scripts/probe_device.sh`、`scripts/fetch_upstreams.sh`。
-- [x] 已完成前期调研与宿主机联调通路核实：
-  - 2026-12-20 检查 Windows 侧 `/mnt/g/dev-tools/platform-tools/adb.exe devices -l`：ADB Server 已启动在 `127.0.0.1:5037`，当时**尚未接入任何平板设备**。
-- [ ] **等待真机连接与只读体检**（需用户插好主板后置 USB 3.x 并授权 USB 调试）。
-- [ ] **等待克隆上游参考仓库到 `upstream/`**。
-- [ ] **等待确认 Bootloader 解锁状态、官方救砖包与关键分区备份**。
+- [x] 已完成宿主机联调通路核实与真机首次只读体检（2026-12-20，日志 `logs/probe-20261220-132636.txt`）：
+  - 确认为 **Lenovo `TB321FU`（`TB321FU_PRC` 国行版，SM8650 8 核，12 GiB RAM + 256 GiB UFS）**，运行 **ZUXOS 1.5.10.184（Android 16 / SDK 36，Linux 6.1.124）**。
+  - 当前活动槽位 `_a`，**Bootloader 未解锁（`ro.boot.flash.locked=1`）**，未 Root。
+- [x] **已完成克隆上游参考仓库到 `upstream/`**（`UniXNU`、`UniXNU-tb710fu`、`armada-tb321fu`、`onepluspad-2pro-macos`、`tb321fu-linux`），并在 [port/TB321FU_vs_TB710FU.md](file:///home/k/01-code/y700-macos/port/TB321FU_vs_TB710FU.md) 建立 `TB321FU` 与 `TB710FU` 硬件差异对照清单。
+- [x] **已建立 `port/tb321fu/` 移植工程骨架与 GitHub Actions 工作流**（对齐 `macos-27.3-26C5035r`）：
+  - `board.toml`、`feeds.toml`、`upstream.lock.json`、`configs/tb321fu_macos_defconfig`、`dts/sm8650-lenovo-tb321fu{,-csot}.dts`、`package/Tb321fuHardwareMap.h`
+  - `firmware/overlay/Platforms/Lenovo/tb321fuPkg/`（8 核 `PcdCoreCount=8`、`1600×2560` GOP 配置、`Tb321fuKeyInputDxe`、`Tb321fuRamoopsDxe`、临时内存映射 `MemoryMapLib.c` 及 `check-board.py`）
+  - `.github/workflows/preflight.yml` 与 `.github/workflows/uefi.yml`（`macos-26` 云端编 UEFI `SILICIUM_UEFI.fd`）
+  - 备份脚本 [scripts/dump_backup_twrp.sh](file:///home/k/01-code/y700-macos/scripts/dump_backup_twrp.sh) 已就绪，远程仓库已指向 `git@github.com:ainexur68/y700-macos.git`。
+- [ ] **等待准备官方完整救砖包（匹配 `TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208` 或最新同分支线刷包）**。
+- [ ] **等待用户确认并执行 Bootloader 解锁（需 `sn.img` + 开发者选项开启 OEM 解锁，会清空平板数据）**。
+- [ ] **等待解锁后通过 TWRP / 临时 Root 导出原厂关键分区备份到 `backups/`，并读取 `hw_info`（BOE/CSOT）、FDT 内存表与 GPT 分区表**。
 
 ---
 
@@ -56,9 +63,10 @@
 
 ### Step 3：先备齐救砖底座与本机备份（红线！不可跳过）
 1. 确认用户是否需要协助**解锁 Bootloader**（Y700 Gen 3 国行 ZUI 解锁通常涉及官方或社区 `sn.img` 流程；解锁会清空全部数据，须由用户在平板端确认）。
+   - **无人值守防失联原则**：在未备好 `sn.img`、官方线刷包、TWRP 镜像并确认 Windows Fastboot 驱动可识别之前，**禁止在用户不在场时执行 `adb reboot bootloader` 或 `fastboot oem unlock-go`**（解锁会触发恢复出厂并关闭 ADB 调试，需人工点过开机向导或人工按键/进 TWRP 才能重新接管）。
 2. 在 `backups/` 下落盘并记录校验值（详见 [docs/RECOVERY.md](file:///home/k/01-code/y700-macos/docs/RECOVERY.md)）：
    - 对应当前固件版本的**官方完整救砖包 / 线刷包**来源与路径
-   - 本机关键原厂分区完整镜像（`boot_a/b`、`init_boot_a/b`、`vendor_boot_a/b`、`dtbo_a/b`、`vbmeta*_a/b`、`abl_a/b`、`xbl*_a/b`、`persist`、`modemst1`、`modemst2`、`fsg`、GPT 分区表等）
+   - 解锁并进入 TWRP / Root ADB 后，直接运行 `./scripts/dump_backup_twrp.sh` 自动将关键分区（`boot_a/b`、`init_boot_a/b`、`vendor_boot_a/b`、`dtbo_a/b`、`vbmeta*_a/b`、`abl_a/b`、`xbl*_a/b`、`uefi_a/b`、`persist`、`modemst1/2`、`fsg`、`devinfo` 等）、GPT 分区表、`hw_info` 与 `live-fdt.dtb` 只读备份至 `backups/` 并生成 `SHA256SUMS.txt`。
 
 ### Step 4：确认构建环境并进入工程移植
 1. 向用户确认构建方案：**GitHub Actions（fork 仓库使用 `macos-26` runner）** 还是 **本地 Mac**，以及是否有可用的 Apple Developer 账号（免费账号即可用于拉取 IPSW/KDK 基础文件）。
@@ -66,20 +74,21 @@
 
 ---
 
-## 4. 真机硬件实测基线（待 Step 1 填入）
+## 4. 真机硬件实测基线（2026-12-20 初探已填入）
 
 | 项 | 实测值 | 备注 |
 | --- | --- | --- |
-| 产品型号 (`ro.product.model`) | _待探测_ | |
-| 设备代号 (`ro.product.device`) | _待探测_ | |
-| 系统版本 (`ro.build.display.id`) | _待探测_ | |
-| 内核版本 (`uname -r`) | _待探测_ | |
-| Bootloader 状态 (`flash.locked`) | _待探测_ | |
-| Root 状态 | _待探测_ | |
-| 当前槽位 (`slot_suffix`) | _待探测_ | |
-| RAM / UFS 容量 | _待探测_ | |
-| 屏幕面板（BOE / CSOT） | _待探测_ | |
-| 触控 IC | _待探测_ | |
+| 产品型号 (`ro.product.model`) | `TB321FU` | `ro.product.name = TB321FU_PRC`（国行版），`pcbaidinfo = Prc_Kirby` (`PVT2`) |
+| 设备代号 (`ro.product.device`) | `TB321FU` | `ro.board.platform = pineapple` (SM8650)，`dtb_idx=6 / dtbo_idx=36` |
+| 系统版本 (`ro.build.display.id`) | `TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208` | Android 16 (SDK 36) / ZUXOS 1.5.10.184 |
+| 内核版本 (`uname -r`) | `6.1.124-android14-11-gd53339245194-ab13005711` | `nproc --all = 8`（8 核完整版：`0xd80`×2 + `0xd81`×5 + `0xd82`×1） |
+| Bootloader 状态 (`flash.locked`) | `1`（Locked，未解锁） | `verifiedbootstate = green`，`vbmeta.device_state = locked` |
+| Root 状态 | 未 Root (`uid=2000(shell)`) | `no su in PATH` |
+| 当前槽位 (`slot_suffix`) | `_a` | `/dev/block/by-name/` 确认完整 A/B 分区布局 |
+| RAM / UFS 容量 | **12 GiB RAM / 256 GiB UFS** | `ro.boot.ddrsize = 12GB`，`hwboardid = SM8650P_12+256_01`，`MemTotal = 11543640 kB` |
+| 屏幕面板（BOE / CSOT） | _待解锁/提权后读取_ | `dumpsys display` 实测 `1600×2560` 原生竖屏；`hw_info/lcm` 对 shell 无读权限 |
+| 触控 IC | `NVTCapacitiveTouchScreen` + `NVTCapacitivePen` | `dumpsys input` 实测（预期为 `NT36523N` SPI4）；`hw_info/ctp` 待提权读取 |
+| 传感器（实测） | `lsm6dso` + `mmc56x3x` + `stk_stk3a5x` | `dumpsys sensorservice` 实测：STMicro IMU、Memsic 磁力计、Sensortek 光感 |
 
 ---
 

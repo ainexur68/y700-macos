@@ -2,6 +2,8 @@
 backups/*
 upstream/*
 build/
+.work/
+.cache/
 inputs/
 work/
 .secrets/

@@ -6,13 +6,13 @@
 
 ## 1. Pre-Flight Check（刷写前必须全部打勾）
 
-- [ ] 已确认设备确切型号（如 `TB321FU`）与当前系统固件版本号。
+- [x] 已确认设备确切型号（`TB321FU` / `TB321FU_PRC` 国行 12+256GB）与当前系统固件版本号（`TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208`）。
 - [ ] 已下载并本地保存对应型号的**官方完整线刷包 / QFIL 9008 救砖包**（并校验压缩包完整性）。
-- [ ] 已确认 Fastboot（Windows 侧 `/mnt/g/dev-tools/platform-tools/fastboot.exe`）可以正常识别设备，并能读取 `getvar all`。
+- [ ] 已确认 Fastboot（Windows 侧 `/mnt/g/dev-tools/platform-tools/fastboot.exe`）可以正常识别设备，并能读取 `getvar all`。（当前设备尚未进入 Bootloader / 未解锁）
 - [ ] 已完成原厂关键分区备份并存放于 `backups/<device>-<date>/`，且生成 `SHA256SUMS.txt`：
-  - **引导与内核相关（A/B 双槽位）**：`boot_a`, `boot_b`, `init_boot_a`, `init_boot_b`, `vendor_boot_a`, `vendor_boot_b`, `dtbo_a`, `dtbo_b`, `vbmeta_a`, `vbmeta_b`, `vbmeta_system_a`, `vbmeta_system_b`
-  - **底层引导与基带/校准（严禁轻易改动，但必须备份）**：`abl_a`, `abl_b`, `xbl_a`, `xbl_b`, `xbl_config_a`, `xbl_config_b`, `persist`, `modemst1`, `modemst2`, `fsg`, `fsc`
-  - **分区表**：`sgdisk --print /dev/block/sda`（及各 LUN 分区布局记录）
+  - **引导与内核相关（A/B 双槽位）**：`boot_a`, `boot_b`, `init_boot_a`, `init_boot_b`, `vendor_boot_a`, `vendor_boot_b`, `dtbo_a`, `dtbo_b`, `vbmeta_a`, `vbmeta_b`, `vbmeta_system_a`, `vbmeta_system_b`, `recovery_a`, `recovery_b`, `uefi_a`, `uefi_b`
+  - **底层引导与基带/校准（严禁轻易改动，但必须备份）**：`abl_a`, `abl_b`, `xbl_a`, `xbl_b`, `xbl_config_a`, `xbl_config_b`, `persist`, `modemst1`, `modemst2`, `fsg`, `fsc`, `devinfo`, `lenovocust`, `lenovolock`, `lenovoraw`, `proinfo`
+  - **分区表**：`sgdisk --print /dev/block/sda`（及 `sda`..`sdf` 各 LUN 分区布局记录）
 
 ---
 
@@ -51,7 +51,11 @@
 
 ### 第三层：高通 9008（EDL）终极救砖兜底
 如果未来进入**重新分区（UFS 分区扩容/新增 APFS 分区）**或调试 **UEFI (`abl` / `xbl`)** 阶段：
-- **进入前硬性要求**：必须提前在电脑准备好**对应机型的官方 QFIL / 9008 线刷包**及 Qualcomm HS-USB QDLoader 9008 驱动，并确认已知晓该机型的 EDL 触发方式（Fastboot/ADB `reboot edl` 或按键组合）。
+- **进入前硬性要求**：必须提前在电脑准备好**对应机型的官方 QFIL / 9008 线刷包**及 Qualcomm HS-USB QDLoader 9008 驱动，并确认已知晓该机型的 EDL 触发方式（完全关机后按住 **音量+ 键** 并通过长边口连接主板 USB 2.0/后置口，或 `adb reboot edl`）。
+- **`TB321FU`（SM8650）QFIL 9008 已知避坑要点**：
+  1. **Programmer 选择**：需选用包内的 **`xbl_s_devprg_ns.melf`**（QFIL 文件筛选切为 All Files），不要直接套用旧机型的通用 `prog_firehose_ddr.elf`，否则容易报 Sahara/Firehose 错误。
+  2. **XML 解密与分区核对**：部分原厂包若含 `.x` 加密 XML，需先解密或使用适配 `TB321FU` 的修正 `rawprogram*.xml`。
+  3. **严禁勾选 `Erase All Before Download`**：避免误擦除 `persist`、`modemst1/2`、`fsg`、`proinfo` 等校准与序列号分区。
 - 若未备好官方线刷救砖包，**禁止执行任何修改 UFS 分区表（`sgdisk`/`parted`）或覆写 `abl`/`xbl` 的操作**。
 
 ---
