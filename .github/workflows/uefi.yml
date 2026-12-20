@@ -81,7 +81,7 @@ jobs:
           if [ "${{ inputs.enable_lzma }}" = "true" ]; then ARGS+=(--lzma); fi
           if [ "${{ inputs.enable_ufs }}" = "true" ]; then ARGS+=(--ufs); fi
           python3 tools/ci_firmware.py build "${ARGS[@]}"
-      - name: Build TB321FU UFS+LZMA UEFI test variant
+      - name: Build TB321FU UFS UEFI test variant
         if: inputs.enable_ufs != true && inputs.enable_lzma != true
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -89,14 +89,14 @@ jobs:
           set -euo pipefail
           emit_err() {
             msg=$(python3 -c 'import pathlib, glob; parts = [f"[{p}]\n" + pathlib.Path(p).read_text(errors="replace")[-1200:] for pat in (".work/firmware-artifacts/*.log", ".work/UniXNU/out/tb321fu/*/tb321fu_macos/logs/*.log") for p in sorted(glob.glob(pat))]; s = "\n---\n".join(parts)[-3500:]; print(s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))')
-            echo "::error::UFS+LZMA build failed: $msg"
+            echo "::error::UFS build failed: $msg"
           }
           trap emit_err ERR
           git -C .work/uefi-sheng reset --hard -q HEAD
           git -C .work/uefi-sheng clean -fdq
           git -C .work/UniXNU reset --hard -q HEAD
           git -C .work/UniXNU clean -fdq -e out/tb321fu
-          python3 tools/ci_firmware.py build --ufs --lzma
+          python3 tools/ci_firmware.py build --ufs
           cp .work/firmware-artifacts/SILICIUM_UEFI.fd .work/firmware-artifacts/SILICIUM_UEFI_UFS.fd
           cp .work/firmware-artifacts/tb321fu-uefi-boot.img .work/firmware-artifacts/tb321fu-uefi-ufs-boot.img
           cp .work/firmware-artifacts/tb321fu-uefi-boot.json .work/firmware-artifacts/tb321fu-uefi-ufs-boot.json
