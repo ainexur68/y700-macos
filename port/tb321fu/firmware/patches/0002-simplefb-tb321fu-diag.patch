@@ -1,8 +1,8 @@
 diff --git a/BootShim/BootShim.S b/BootShim/BootShim.S
-index 5a41cc1..b14fd33 100644
+index 5a41cc1..1a5618d 100644
 --- a/BootShim/BootShim.S
 +++ b/BootShim/BootShim.S
-@@ -17,12 +17,43 @@ _StackSize:
+@@ -17,12 +17,42 @@ _StackSize:
  #endif
  
  _Start:
