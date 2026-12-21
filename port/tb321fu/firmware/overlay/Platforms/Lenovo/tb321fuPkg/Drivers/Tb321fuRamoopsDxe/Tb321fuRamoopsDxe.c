@@ -17,6 +17,8 @@
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
+#include <Library/FdtLib.h>
+#include <Library/HobLib.h>
 #include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/PrintLib.h>
@@ -482,6 +484,212 @@ STATIC UNIXNU_MENU_PLUGIN_PROTOCOL  mPlugin16 = {
   L"Send XNU log (QR, ECC 16)", SendLog
 };
 
+/* Mu-Silicium SEC stores the runtime ABL x0 FDT pointer in this HOB as UINT64. */
+STATIC CONST EFI_GUID  mEntryArgHobGuid = {
+  0xDAEE82E6, 0x8090, 0x4E72, { 0xBF, 0xB9, 0x78, 0xC1, 0x3C, 0xD4, 0xE3, 0x59 }
+};
+
+STATIC
+UINT64
+ReadFdtBeCells (
+  IN CONST UINT8  *Ptr,
+  IN UINT32       Cells
+  )
+{
+  if (Cells == 2U) {
+    return Fdt64ToCpu (ReadUnaligned64 ((CONST VOID *)Ptr));
+  }
+  if (Cells == 1U) {
+    return (UINT64)Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)Ptr));
+  }
+  return 0;
+}
+
+STATIC
+VOID
+DumpLiveFdtMemorySummary (
+  VOID
+  )
+{
+  EFI_HOB_GUID_TYPE  *Hob;
+  UINT64             Dtb;
+  CONST UINT8        *Fdt;
+  UINT32             TotalSize;
+  UINT32             OffStruct;
+  UINT32             OffStrings;
+  UINT32             SizeStrings;
+  UINT32             SizeStruct;
+  UINT32             Pos;
+  UINT32             StructEnd;
+  INT32              Depth;
+  UINT32             RootAc;
+  UINT32             RootSc;
+  UINT32             MemAc;
+  UINT32             MemSc;
+  UINT32             RsvAc;
+  UINT32             RsvSc;
+  BOOLEAN            InMem;
+  BOOLEAN            InRsv;
+  BOOLEAN            InRsvChild;
+  CONST CHAR8        *CurNodeName;
+
+  Hob = GetFirstGuidHob (&mEntryArgHobGuid);
+  if ((Hob == NULL) || (GET_GUID_HOB_DATA_SIZE (Hob) < sizeof (UINT64))) {
+    DEBUG ((DEBUG_ERROR, "LIVEFDT: no entry x0 HOB\n"));
+    return;
+  }
+
+  Dtb = ReadUnaligned64 ((CONST VOID *)GET_GUID_HOB_DATA (Hob));
+  if ((Dtb == 0) || ((Dtb & 3U) != 0) || (FdtCheckHeader ((CONST VOID *)(UINTN)Dtb) != 0)) {
+    DEBUG ((DEBUG_ERROR, "LIVEFDT: invalid x0=0x%016lx\n", Dtb));
+    return;
+  }
+
+  Fdt         = (CONST UINT8 *)(UINTN)Dtb;
+  TotalSize   = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)(Fdt + 4)));
+  OffStruct   = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)(Fdt + 8)));
+  OffStrings  = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)(Fdt + 12)));
+  SizeStrings = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)(Fdt + 32)));
+  SizeStruct  = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)(Fdt + 36)));
+
+  DEBUG ((DEBUG_ERROR, "LIVEFDT: x0=0x%016lx totalsize=%u\n", Dtb, TotalSize));
+  if ((OffStruct > TotalSize) || (SizeStruct > TotalSize - OffStruct) ||
+      (OffStrings > TotalSize) || (SizeStrings > TotalSize - OffStrings)) {
+    DEBUG ((DEBUG_ERROR, "LIVEFDT: malformed bounds\n"));
+    return;
+  }
+
+  Pos         = OffStruct;
+  StructEnd   = OffStruct + SizeStruct;
+  Depth       = -1;
+  RootAc      = 2U;
+  RootSc      = 2U;
+  MemAc       = 2U;
+  MemSc       = 2U;
+  RsvAc       = 2U;
+  RsvSc       = 2U;
+  InMem       = FALSE;
+  InRsv       = FALSE;
+  InRsvChild  = FALSE;
+  CurNodeName = "";
+
+  while (Pos + 4U <= StructEnd) {
+    UINT32  Token = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)(Fdt + Pos)));
+    Pos += 4U;
+
+    if (Token == 1U) {
+      CONST CHAR8  *Name = (CONST CHAR8 *)(Fdt + Pos);
+      UINT32       Len   = 0;
+      while ((Pos + Len < StructEnd) && (Fdt[Pos + Len] != '\0')) {
+        Len++;
+      }
+      if (Pos + Len >= StructEnd) {
+        break;
+      }
+      Pos = (Pos + Len + 4U) & ~3U;
+      Depth++;
+      if (Depth == 1) {
+        CurNodeName = Name;
+        InMem       = (AsciiStrCmp (Name, "memory") == 0) || (AsciiStrnCmp (Name, "memory@", 7) == 0);
+        InRsv       = (AsciiStrCmp (Name, "reserved-memory") == 0);
+        InRsvChild  = FALSE;
+        MemAc       = RootAc;
+        MemSc       = RootSc;
+        if (InRsv) {
+          RsvAc = RootAc;
+          RsvSc = RootSc;
+        }
+      } else if ((Depth == 2) && InRsv) {
+        CurNodeName = Name;
+        InRsvChild  = TRUE;
+      }
+    } else if (Token == 2U) {
+      if (Depth == 2) {
+        InRsvChild = FALSE;
+      } else if (Depth == 1) {
+        InMem = FALSE;
+        InRsv = FALSE;
+      }
+      Depth--;
+      if (Depth < 0) {
+        break;
+      }
+    } else if (Token == 3U) {
+      UINT32       PropLen;
+      UINT32       NameOff;
+      CONST CHAR8  *PropName;
+      CONST UINT8  *PropVal;
+
+      if (Pos + 8U > StructEnd) {
+        break;
+      }
+      PropLen = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)(Fdt + Pos)));
+      NameOff = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)(Fdt + Pos + 4)));
+      Pos    += 8U;
+      if ((PropLen > StructEnd - Pos) || (NameOff >= SizeStrings)) {
+        break;
+      }
+      PropName = (CONST CHAR8 *)(Fdt + OffStrings + NameOff);
+      PropVal  = Fdt + Pos;
+      Pos      = (Pos + PropLen + 3U) & ~3U;
+
+      if ((Depth == 0) && (PropLen == 4U)) {
+        UINT32  Cell = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)PropVal));
+        if (AsciiStrCmp (PropName, "#address-cells") == 0) {
+          RootAc = Cell;
+        } else if (AsciiStrCmp (PropName, "#size-cells") == 0) {
+          RootSc = Cell;
+        }
+      } else if ((Depth == 1) && InRsv && (PropLen == 4U)) {
+        UINT32  Cell = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)PropVal));
+        if (AsciiStrCmp (PropName, "#address-cells") == 0) {
+          RsvAc = Cell;
+        } else if (AsciiStrCmp (PropName, "#size-cells") == 0) {
+          RsvSc = Cell;
+        }
+      } else if ((Depth == 1) && InMem) {
+        if ((PropLen == 4U) && (AsciiStrCmp (PropName, "#address-cells") == 0)) {
+          MemAc = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)PropVal));
+        } else if ((PropLen == 4U) && (AsciiStrCmp (PropName, "#size-cells") == 0)) {
+          MemSc = Fdt32ToCpu (ReadUnaligned32 ((CONST VOID *)PropVal));
+        } else if (AsciiStrCmp (PropName, "reg") == 0) {
+          UINT32  Stride = (MemAc + MemSc) * 4U;
+          UINT32  Idx;
+          DEBUG ((DEBUG_ERROR, "LIVEFDT mem %a ac=%u sc=%u len=%u\n", CurNodeName, MemAc, MemSc, PropLen));
+          if ((Stride > 0U) && ((PropLen % Stride) == 0U)) {
+            for (Idx = 0; Idx * Stride < PropLen; Idx++) {
+              UINT64  Base = ReadFdtBeCells (PropVal + Idx * Stride, MemAc);
+              UINT64  Size = ReadFdtBeCells (PropVal + Idx * Stride + MemAc * 4U, MemSc);
+              DEBUG ((DEBUG_ERROR, "LIVEFDT mem[%u]: 0x%016lx + 0x%016lx\n", Idx, Base, Size));
+            }
+          }
+        }
+      } else if ((Depth == 2) && InRsvChild) {
+        if (AsciiStrCmp (PropName, "reg") == 0) {
+          UINT32  Stride = (RsvAc + RsvSc) * 4U;
+          UINT32  Idx;
+          if ((Stride > 0U) && ((PropLen % Stride) == 0U)) {
+            for (Idx = 0; Idx * Stride < PropLen; Idx++) {
+              UINT64  Base = ReadFdtBeCells (PropVal + Idx * Stride, RsvAc);
+              UINT64  Size = ReadFdtBeCells (PropVal + Idx * Stride + RsvAc * 4U, RsvSc);
+              DEBUG ((DEBUG_ERROR, "LIVEFDT rsv %a[%u]: 0x%016lx + 0x%016lx\n", CurNodeName, Idx, Base, Size));
+            }
+          }
+        } else if ((AsciiStrCmp (PropName, "size") == 0) && ((PropLen == 4U) || (PropLen == 8U))) {
+          UINT64  DynSize = ReadFdtBeCells (PropVal, PropLen / 4U);
+          DEBUG ((DEBUG_ERROR, "LIVEFDT rsv %a: dyn=0x%016lx\n", CurNodeName, DynSize));
+        }
+      }
+    } else if (Token == 4U) {
+      continue;
+    } else if (Token == 9U) {
+      break;
+    } else {
+      break;
+    }
+  }
+}
+
 EFI_STATUS
 EFIAPI
 Tb321fuRamoopsEntry (
@@ -494,6 +702,8 @@ Tb321fuRamoopsEntry (
   EFI_HANDLE  Handle16 = NULL;
   (VOID)ImageHandle;
   (VOID)SystemTable;
+
+  DumpLiveFdtMemorySummary ();
 
   /* Capture the ramoops console before BDS/payload loading. Never clear it. */
   mSnapshot = AllocatePool (TR_ZONE_BYTES);

@@ -19,6 +19,8 @@
   BaseLib
   BaseMemoryLib
   DebugLib
+  FdtLib
+  HobLib
   MemoryAllocationLib
   PcdLib
   PrintLib
