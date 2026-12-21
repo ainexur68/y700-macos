@@ -7,12 +7,12 @@
 ## 1. Pre-Flight Check（刷写前必须全部打勾）
 
 - [x] 已确认设备确切型号（`TB321FU` / `TB321FU_PRC` 国行 12+256GB）与当前系统固件版本号（`TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208`）。
-- [ ] 已下载并本地保存对应型号的**官方完整线刷包 / QFIL 9008 救砖包**（并校验压缩包完整性）。
-- [ ] 已确认 Fastboot（Windows 侧 `/mnt/g/dev-tools/platform-tools/fastboot.exe`）可以正常识别设备，并能读取 `getvar all`。（当前设备尚未进入 Bootloader / 未解锁）
-- [ ] 已完成原厂关键分区备份并存放于 `backups/<device>-<date>/`，且生成 `SHA256SUMS.txt`：
-  - **引导与内核相关（A/B 双槽位）**：`boot_a`, `boot_b`, `init_boot_a`, `init_boot_b`, `vendor_boot_a`, `vendor_boot_b`, `dtbo_a`, `dtbo_b`, `vbmeta_a`, `vbmeta_b`, `vbmeta_system_a`, `vbmeta_system_b`, `recovery_a`, `recovery_b`, `uefi_a`, `uefi_b`
-  - **底层引导与基带/校准（严禁轻易改动，但必须备份）**：`abl_a`, `abl_b`, `xbl_a`, `xbl_b`, `xbl_config_a`, `xbl_config_b`, `persist`, `modemst1`, `modemst2`, `fsg`, `fsc`, `devinfo`, `lenovocust`, `lenovolock`, `lenovoraw`, `proinfo`
-  - **分区表**：`sgdisk --print /dev/block/sda`（及 `sda`..`sdf` 各 LUN 分区布局记录）
+- [x] 已下载并本地保存对应型号的**官方完整线刷包 / QFIL 9008 救砖包**（`backups/tb321fu-9008-base/`，含 `xbl_s_devprg_ns.melf`、`QSaharaServer.exe`、`fh_loader.exe` 与 `super_1..8.img`）。
+- [x] 已确认 Fastboot（Windows 侧 `/mnt/g/dev-tools/platform-tools/fastboot.exe`）可正常识别设备并已留存 `getvar all`（`backups/TB321FU-ZUXOS-1.5.10.184/hw/fastboot-getvar-20261220-233144.txt`），且已完成 Bootloader 解锁（`unlocked: yes`，`current-slot: a`）。
+- [x] 已通过无损 9008 EDL 完成原厂关键分区备份并存放于 `backups/TB321FU-ZUXOS-1.5.10.184/`，且全部 110 个文件通过 `sha256sum -c SHA256SUMS.txt` 校验：
+  - **引导与内核相关（A/B 双槽位）**：`boot_a/b`, `init_boot_a/b`, `vendor_boot_a/b`, `dtbo_a/b`, `vbmeta*_a/b`, `recovery_a/b`, `uefi_a/b` 等均已完整导出。
+  - **底层引导与基带/校准（严禁轻易改动，已备份）**：`abl_a/b`, `xbl*_a/b`, `aop*_a/b`, `hyp_a/b`, `tz_a/b`, `devcfg_a/b`, `modem_a`, `persist`, `modemst1/2`, `fsg`, `fsc`, `devinfo`, `lenovocust`, `lenovolock`, `lenovoraw`, `proinfo`, `cdt`, `ddr` 等共 96 个分区（注：`modem_b` 因 15s 串口超时未完整导出已剔除，`modem_a` 完整）。
+  - **分区表**：已导出 `hw/gpt-layout.txt` 及 12 份实时 GPT 主备表二进制（`gpt_main0..5.bin`、`gpt_backup0..5.bin`）。
 
 ---
 
@@ -64,7 +64,8 @@
 
 | 项目 | 路径 / 哈希 / 来源 | 状态 |
 | --- | --- | --- |
-| 9008 救砖底包 + QFIL 工具 | `backups/tb321fu-9008-base/`（来自 `CharlesGool/tb321fu_pixelos_17_tangorpro_dp11.261016.003` `user-v1.2`，含 `ZUI 17.0.12.044` 9008 固件、`xbl_s_devprg_ns.melf`、`Qsaharaserver.exe`、`fh_loader.exe`） | 下载校验中 |
+| 9008 救砖底包 + QFIL 工具 | `backups/tb321fu-9008-base/`（来自 `CharlesGool/tb321fu_pixelos_17_tangorpro_dp11.261016.003` `user-v1.2`，含 `ZUI 17.0.12.044` 9008 固件、`xbl_s_devprg_ns.melf`、`QSaharaServer.exe`、`fh_loader.exe`、`super_1..8.img`） | 已就绪（已解压校验） |
 | TWRP 临时引导镜像 | `inputs/twrp-3.7.1_12-TB321FU-b0006-landscape.img`（SHA-256: `0d7cf6d0a04afa33e1c8a2f4af11d9afadd6f7a6bff2921890c1ae479812c3c6`） | 已就绪（已校验） |
-| 分区表导出 (`sda`..`sdf`) | _待备份_ | 未开始 |
-| 原厂关键分区 Dump (`backups/`) | _待解锁/9008 或 TWRP 导出_ | 未开始 |
+| 分区表导出 (`LUN0`..`LUN5`) | `backups/TB321FU-ZUXOS-1.5.10.184/hw/gpt-layout.txt` + `gpt_{main,backup}0..5.bin`（12 份主备表） | 已完成（通过 SHA-256 校验） |
+| 原厂关键分区 Dump (`backups/`) | `backups/TB321FU-ZUXOS-1.5.10.184/partitions/`（96 个核心分区 + `SHA256SUMS.txt` 共 110 条校验项） | 已完成（通过片上硬件 SHA-256 校验） |
+| 原厂 `/vendor/firmware_mnt` 固件 | `backups/TB321FU-ZUXOS-1.5.10.184/{firmware_mnt,bluetooth_fw,vendor_firmware,vendor_etc}`，从 `modem_a.img` / `bluetooth_a.img` / `super_7.img` 离线提取（365 + 66 + 233 + 75 + 109 文件） | 已完成（阶段 1.3，零刷机） |
