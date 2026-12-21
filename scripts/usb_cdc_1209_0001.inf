@@ -1,0 +1,35 @@
+; Windows binding for the TB321FU XNU USB CDC console (long-side C1 port).
+; Device: VID_1209&PID_0001, serial TB710FUCDC001 (development enumeration).
+; This INF does not ship a driver binary; it maps the VID/PID to the inbox
+; Microsoft usbser.inf CDC-ACM driver already present in Windows 11.
+; Install via Device Manager -> Update driver -> Browse -> Let me pick ->
+; USB Serial Device, or right-click this file -> Install if signatures allow.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Ports
+ClassGUID   = {4D36E978-E325-11CE-BFC1-08002BE10318}
+Provider    = %ProviderName%
+DriverVer   = 12/22/2026,1.0.0.0
+
+[Manufacturer]
+%ProviderName% = Standard, NTamd64
+
+[Standard.NTamd64]
+%DeviceName% = UsbSerial_Install, USB\VID_1209&PID_0001
+
+[UsbSerial_Install]
+Include   = usbser.inf
+Needs     = UsbSerial_Install.NT
+
+[UsbSerial_Install.Hw]
+Include   = usbser.inf
+Needs     = UsbSerial_Install.NT.Hw
+
+[UsbSerial_Install.Services]
+Include   = usbser.inf
+Needs     = UsbSerial_Install.NT.Services
+
+[Strings]
+ProviderName = "Y700 macOS bring-up"
+DeviceName   = "TB321FU XNU USB CDC Console"

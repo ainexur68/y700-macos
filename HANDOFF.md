@@ -1,6 +1,6 @@
 # 交接文档（HANDOFF）
 
-**交接时间**：2026-12-21 23:05（阶段 1 全部完成；阶段 2 两项“写入前工具链”已完成：`tb710fu-root-partition=userdata` 已提交并重编 UEFI run `50825918802` 成功；`scripts/build_vendor_boot_b.py` 已产出并校验两个 96 MiB `vendor_boot_b.img`。当前只等用户二次确认下载并刷写，尚未触碰闪存）  
+**交接时间**：2026-12-22 00:45（阶段 1 全部完成；阶段 2 工具链已完成；用户已授权“下载并 SHA-256 校验通过后，按保守 GOP 变体 `stage1-gop-safe` 直接首次刷写”。根镜像正在后台下载，日志回收方案已改为 C1 USB CDC 实时抓包 + 备槽 recovery_b TWRP 离线拉取，严禁 `erase userdata` 捞日志。当前尚未触碰闪存）  
 **目标设备**：联想拯救者 Y700 8 Gen 3（实机已验证：`TB321FU` / `TB321FU_PRC` / `Prc_Kirby PVT2` / Snapdragon 8 Gen 3 SM8650 / 12 GiB RAM + 256 GiB UFS / `CSOT` `NT36523N` 面板）  
 **整体计划**：完整四阶段路线与验收门槛见 [docs/ROADMAP.md](file:///home/k/01-code/y700-macos/docs/ROADMAP.md)  
 **用户诉求与约束**：  
@@ -70,8 +70,9 @@
 ### 当前待完成（阶段 2 门禁）
 - [x] **阶段 1 全部收口**：调试版 live FDT UEFI 实机验证 + `macos-kernel` prelink 产物 + `data.dbr` 均已就绪；`userdata-root.img` 按流量约束暂留云端。
 - [x] **阶段 2 写入前工具链全部补齐**：root-partition 重编 + `vendor_boot_b` 打包脚本与两个已校验变体。
-- [ ] **阶段 2 写入门禁（唯一剩余项）**：等待用户二次明确确认后，才下载 14.13 GB `userdata-root.img` 并执行 `fastboot flash userdata` / `boot_b` / `vendor_boot_b` / `vbmeta_b` / `--set-active=b`；确认前禁止任何写入。
-- [ ] **（可选收尾）工作区文档改动整理**：`AGENTS.md`、`README.md`、`docs/RECOVERY.md`、`docs/ROADMAP.md`、`port/TB321FU_vs_TB710FU.md` 及更新后的 `HANDOFF.md` 尚未提交到 git；`logs/ci-*` 诊断目录本地留存即可。新脚本 `scripts/build_vendor_boot_b.py` 也尚未提交，建议随阶段 2 确认后一并提交。
+- [x] **阶段 2 授权已取得**：用户 2026-12-22 确认根镜像 SHA-256 通过后按 `stage1-gop-safe` 首次刷写；当前正在下载 artifact `17441971139`（zip 14,135,017,540 B；解压后 `userdata-root.img` 17,466,130,432 B，期望 SHA-256 `221d18c76ccd6bcc0ec9141508ef109a254783d029b04e3401993450440ccc7a`）。
+- [x] **首启日志链路就绪**：C1 USB CDC 抓包脚本 `scripts/capture_cdc.ps1` + VID/PID 绑定 INF；备槽 `recovery_b` TWRP 离线回收脚本 `scripts/capture_ramoops_recovery_b.sh`（自动恢复原厂 `recovery_b`，不擦 `userdata`、不切槽）。
+- [ ] **执行阶段 2 首刷**：校验通过后按第 6 节顺序写入 `userdata` / `boot_b` / `vendor_boot_b` / `vbmeta_b` 并 `--set-active=b`；此前保持零写入。
 
 ---
 
@@ -82,7 +83,7 @@
 | 阶段 | 核心目标 | 关键约束 / 风险点 |
 | --- | --- | --- |
 | **阶段 1（已完成 ✅）** | 调试 UEFI 实采 live FDT + 收口绿色 `macos-kernel` prelink 产物 | 已全程零分区写入；`userdata-root.img` 未下载；实测读到非零 live `/memory/reg`，无需退回 TWRP |
-| **阶段 2（核心，待二次确认）** | 补齐 `tb710fu-root-partition=userdata` 重编与 `vendor_boot_b` 打包脚本；获用户确认后下载 `userdata-root.img`，刷 `userdata` + `slot_b` 三件套首次点亮桌面 | 不改 GPT；`slot_a` 引导分区不动；首启如遇黑屏/panic，立即关闭 `gpu-metal`/`dpu-scanout` 退回纯 GOP 软件帧缓冲 + 长边口 C1 USB CDC 串口日志二分定位；首启暂保留 5 GiB 保守内存窗口 |
+| **阶段 2（核心，已授权待执行）** | 根镜像下载并校验通过后，刷 `userdata` + `slot_b` 三件套，用 `stage1-gop-safe` 首次点亮桌面 | 不改 GPT；`slot_a` 引导分区不动；首启用 `gpu-metal=0` / `dpu-scanout=0` 纯 GOP；日志走 C1 CDC 实时抓包，失败时备槽 TWRP 回收 ramoops；首启暂保留 5 GiB 保守内存窗口 |
 | **阶段 3（体验）** | Adreno 750 NativeMetal + DPU 直出 & 横屏/120-165 Hz → 释放 12 GiB 内存 → `WCN7850` Wi-Fi/BT → 电池与 `platform-sleep` 唤醒 | 已提取本机 `gen70900_zap.mbn` 等签名固件至 `backups/.../vendor_firmware/`；逐项打开、每项可通过 boot-arg 回退 |
 | **阶段 4（完善）** | 2×`AW882xx` 音频 + `WCD9395` → 双 Type-C OTG（`tlmm 58`/`29`）→ 传感器（`lsm6dso`/`stk_stk3a5x`）→ Iris33 硬解 & 双系统切换工具 | 已提取 `aw882xx_acf.bin`、`vpu33_4v.mbn`、`acdbdata`、`sensors`；参考 `onepluspad-2pro-macos` 沉淀可复现一键打包与切换脚本 |
 
@@ -92,16 +93,16 @@
 
 > **注意流量与零写入约束**：禁止在未完成前序验证前下载 `tb321fu-macos-userdata-50805173259`（14.13 GB）；禁止在未获用户明确确认前执行任何 `fastboot flash` / `--set-active` / 分区修改操作。
 >
-> **2026-12-21 22:38 更新**：原第 1–3 步已全部完成（调试 UEFI 拉取、热启并读到非零 live FDT；内核 CI run `50815881824` 成功，`kernel.macho` 已拉回并校验）。**当前唯一待办是第 4 步**：先补齐两项工具链，再取得用户二次确认。
+> **2026-12-22 00:45 更新**：原第 1–3 步与两项工具链均已完成，用户已授权按 `stage1-gop-safe` 首刷。**当前唯一待办是第 4 步**：等根镜像下载 + SHA-256 校验通过后执行首刷；日志方案见第 6 节。
 
 1. ✅ **拉取调试 UEFI 并重触发 `macos-kernel.yml`**（已完成）：UEFI 来自 `uefi-ci-latest` release 中与 run `50811208800` 同源的 `tb321fu-uefi-lzma-boot.img`（SHA-256 `27b3fef8…6a12`）；内核 CI run `50815881824` 已 `completed/success`。
 2. ✅ **热启调试版 `--lzma` UEFI 读取 live FDT**（已完成）：`fastboot.exe boot` 无损热启，从 `/sys/fs/pstore/console-ramoops-0`（非 dropbox）读到 `LIVEFDT: x0=0xB73BF000 totalsize=102369` 及非零 `/memory/reg`，无需退回 TWRP；原始日志见 `logs/livefdt-pstore-20261221.txt`。
 3. ✅ **收口 prelink 产物**（已完成）：`inputs/ci/prelink-50815881824/kernel/kernel.macho`（143,278,080 B，SHA-256 `6f9a3a85…b3a27`，与 `build-result.json` 一致），`l2-gpu-verify.json=PASS`，`prelink.log` 显示 0 unresolved / 0 stubbed。
-4. **阶段 2 写入前门禁（工具链已完成，仅等确认）**：
+4. **阶段 2 首刷（工具链与授权均已完成）**：
    - [x] 将 `port/tb321fu/board.toml` 的 `tb710fu-root-partition=unixnu` 改为 `userdata`（commit `bf2e2ea`），push 触发 UEFI run `50825918802` 成功；已确认 boot-arg 实际落在 payload FAT 而非 UEFI 二进制，并在 `vendor_boot_b` 产物中逐字节核验。
    - [x] 编写 `scripts/build_vendor_boot_b.py` 并本地产出/验证两个 96 MiB `vendor_boot_b.img`（默认与首启保守 GOP 变体）。
-   - 待用户二次明确确认后：从 run `50805173259` 下载 `userdata-root.img`（14.13 GB，artifact zip 14,135,017,540 B）、`fastboot flash userdata`、`fastboot flash boot_b / vendor_boot_b / vbmeta_b`、`--set-active=b` 首启；以及 `fastboot erase userdata + --set-active=a` 回退和 ramoops 回收步骤（详见第 6 节）。
-   - **确认前禁止下载全包或任何写入**。
+   - [x] 用户已授权：根镜像下载并 SHA-256 校验通过后，按 `stage1-gop-safe` 直接执行 `fastboot flash userdata` / `boot_b` / `vendor_boot_b` / `vbmeta_b` 与 `--set-active=b`。
+   - [ ] 根镜像下载中（后台断点续传）；通过后核对 17,466,130,432 B 与 SHA-256 `221d18c7…ccc7a`，再按第 6 节执行。**校验通过前禁止任何写入**。
 
 ---
 
@@ -142,28 +143,23 @@
 
 ---
 
-## 6. 阶段 2 方案修正与写入前三项核对（2026-12-21 22:20，用户二次确认前禁止写入）
+## 6. 阶段 2 方案修正与写入前四项核对（2026-12-22 00:45 更新）
 
-**用户决定**：选择“不改 GPT”方案；阶段 2 先用整段 `userdata` 验证启动，**暂不做 16 GiB 拆分**；明确要求“本次仅更新方案，严禁直接执行任何写入”。截至 22:38，阶段 1.3 与 CI 产物已**全部完成**（见第 1 节），当前仅剩**用户二次确认**这一步，确认前不得动闪存。
+**用户决定**：选择“不改 GPT”方案；阶段 2 先用整段 `userdata` 验证启动，**暂不做 16 GiB 拆分**。2026-12-22 00:39 用户已明确授权：**根镜像 SHA-256 校验通过后，按 `stage1-gop-safe` 直接首次刷写**。同时更正日志回收方案：**严禁 `erase userdata` 捞 ramoops**，改为 C1 USB CDC 实时抓包优先、备槽 recovery_b TWRP 离线拉取兜底。校验通过前不得动闪存。
 
 ### 修正后的分区/启动参数方案
 - 原方案的 16 GiB 尾段拆分与现有镜像不兼容：`ci_userdata.py` / `board.toml [userdata]` 把整段 LBA `3613096..60884986`（218.5 GiB）作为根分区几何，`tb710fu-root-partition=unixnu` 要求 GPT 中存在名为 `unixnu` 的分区；仓库内没有验证过的 GPT 改写工具链。
 - 新方案：将 `board.toml` 的 `tb710fu-root-partition=unixnu` 改为 `tb710fu-root-partition=userdata`，经 GitHub API 提交后重编 UEFI/载荷；镜像直接用 `fastboot flash userdata <userdata-root.img>` 写入现有 `userdata` 分区，**不修改 GPT**。
 - UFS 适配器已应用 `0014-tb710fu-split-root-data-partition.patch`，支持 `tb710fu-data-partition` 分离根/数据分区；本阶段不启用该参数，保持根与 Data 同分区。
 
-### 核对 1：不依赖正常 Android ADB 的 ramoops 回收方案
-- 已实测：`/sys/fs/pstore/console-ramoops-0` 在 UEFI 热启→Android 的**热复位**后仍保留 UEFI 日志（本次 LIVEFDT 即由此读出），说明 ramoops 跨热复位有效。
-- 若 macOS 首启失败导致 Android 无法正常启动，回收路径（**会销毁本次 macOS 根分区，但可重刷恢复**）：
+### 核对 1：首启日志回收（用户 2026-12-22 更正，已闭环）
+- **禁止 `erase userdata` 捞日志**：清完 `userdata` 后 ADB 默认关闭且无授权，格式化触发的额外重启会覆盖 `console-ramoops-0`，且每次都要重刷 14.13 GB 镜像。该路径已从方案中删除。
+- **首选：长边口 C1 USB CDC 实时串口**。上游实测枚举为 `VID 1209 / PID 0001`、串口 `TB710FUCDC001`；Windows 内置 `usbser.inf` 已覆盖 CDC-ACM 类，`scripts/usb_cdc_1209_0001.inf` 作为 VID/PID 显式绑定备选。Windows 侧抓包脚本 `scripts/capture_cdc.ps1` 已编写并用 `-ListOnly` 实测枚举正常（当前 COM10 为 9008，非 CDC）。启动前先在 Windows 后台运行：
   ```powershell
-  & 'G:\dev-tools\platform-tools\fastboot.exe' erase userdata
-  & 'G:\dev-tools\platform-tools\fastboot.exe' --set-active=a
-  & 'G:\dev-tools\platform-tools\fastboot.exe' reboot
-  # Android 会自动格式化 userdata 并启动；随后：
-  & 'G:\dev-tools\platform-tools\adb.exe' shell 'cat /sys/fs/pstore/console-ramoops-0' > logs\macos-firstboot-ramoops.txt
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File '\\wsl$\Ubuntu-24.04\home\k\01-code\y700-macos\scripts\capture_cdc.ps1' -Seconds 0 -Echo
   ```
-  该路径只在 Android 恢复后才使用 ADB，不依赖“正常 Android 先启动”。
-- 备用（保留现场、不擦 userdata）：制作 Linux reader（kernel + DTB + USB CDC shell，只读挂 pstore）经 `fastboot boot <reader.img>` 回收；上游 `docs/porting/log-capture.md` 有参考实现，**本仓库尚未构建该 reader，需在写入前决定是否补齐**。
-- 另：XNU 侧 `tb710fu-cdc=1` 提供 USB CDC 串口日志，长边口 C1 接 PC 可直接抓，仍需在 Windows 侧确认 COM 口与驱动（`inputs/usb_driver_latest/`）。
+  脚本把原始字节写入 `logs/c1-cdc-<时间戳>.log` 并附 `.meta.json`；DTR 置位、115200 8N1，启动机器前先开抓包以捕获早期日志。
+- **离线备选：备槽 recovery_b 刷入已校验 TWRP 拉取 ramoops**。`scripts/capture_ramoops_recovery_b.sh` 已完成：事前核对 TWRP `0d7cf6d0…c3c6` 与原厂 `recovery_b.img` `57da0d3c…14a47`，要求当前槽位为 `b` 且已解锁；`--apply` 后依次 `flash recovery_b <TWRP>` → `reboot recovery` → root ADB 拉取 `console-ramoops-0` 等节点 → 自动恢复原厂 `recovery_b`。**全程不擦 `userdata`、不改槽位、不改 GPT**；首次刷写时 `vbmeta_b` 已 `--disable-verity --disable-verification`，故 recovery 校验不会阻断。干跑已验证前置检查生效（当前设备在 Android，脚本正确报 `no device in fastboot`）。
 
 ### 核对 2：镜像空间处理与 data.dbr / PARTLABEL 一致性
 - CI run `50805173259` 构建日志实测：`image_bytes = 17,466,130,432`（16.27 GiB），`userdata_bytes = 234,585,665,536`（218.5 GiB），`image_sha256 = 221d18c7...ccc7a`；上游 `docs/concepts/userdata.md` 明确 `flash_command = fastboot flash userdata <image>`。

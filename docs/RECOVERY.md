@@ -69,3 +69,36 @@
 | 分区表导出 (`LUN0`..`LUN5`) | `backups/TB321FU-ZUXOS-1.5.10.184/hw/gpt-layout.txt` + `gpt_{main,backup}0..5.bin`（12 份主备表） | 已完成（通过 SHA-256 校验） |
 | 原厂关键分区 Dump (`backups/`) | `backups/TB321FU-ZUXOS-1.5.10.184/partitions/`（96 个核心分区 + `SHA256SUMS.txt` 共 110 条校验项） | 已完成（通过片上硬件 SHA-256 校验） |
 | 原厂 `/vendor/firmware_mnt` 固件 | `backups/TB321FU-ZUXOS-1.5.10.184/{firmware_mnt,bluetooth_fw,vendor_firmware,vendor_etc}`，从 `modem_a.img` / `bluetooth_a.img` / `super_7.img` 离线提取（365 + 66 + 233 + 75 + 109 文件） | 已完成（阶段 1.3，零刷机） |
+
+---
+
+## 4. 阶段 2 首启日志回收（2026-12-22 更正）
+
+**禁止 `fastboot erase userdata` 后依赖 Android ADB 拉取 ramoops**：清空 `userdata` 后 ADB 默认关闭且无授权，格式化触发的额外重启会覆盖 `console-ramoops-0`，每次重试还需重刷 17,466,130,432 B 根镜像。
+
+### 4.1 首选：长边口 C1 USB CDC 实时串口
+
+- 设备枚举：`VID 1209 / PID 0001`，串口标识 `TB710FUCDC001`（开发用标识，非生产 VID/PID）。
+- Windows 内置 `C:\Windows\INF\usbser.inf` 已覆盖 `USB\Class_02&SubClass_02&Prot_01`；若未自动绑定，可用 `scripts/usb_cdc_1209_0001.inf` 显式指向 VID/PID。
+- 启动前在 Windows 侧后台开启抓包（DTR 置位，115200 8N1，原始字节落盘）：
+
+  ```powershell
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File '\\wsl$\Ubuntu-24.04\home\k\01-code\y700-macos\scripts\capture_cdc.ps1' -Seconds 0 -Echo
+  ```
+
+  输出 `logs/c1-cdc-<时间戳>.log` 与 `.meta.json`。`-ListOnly` 可仅枚举带 VID/PID 的 COM 口。
+
+### 4.2 兜底：备槽 recovery_b + TWRP 离线拉取
+
+`scripts/capture_ramoops_recovery_b.sh` 已实现，前置条件：当前槽位 `b`、Bootloader 已解锁、`vbmeta_b` 已禁用校验（阶段 2 首刷包含该步骤）。
+
+```sh
+./scripts/capture_ramoops_recovery_b.sh            # 干跑，仅做哈希/槽位/解锁检查
+./scripts/capture_ramoops_recovery_b.sh --apply     # 刷 TWRP → 拉 ramoops → 自动恢复原厂 recovery_b
+```
+
+- TWRP SHA-256 `0d7cf6d0a04afa33e1c8a2f4af11d9afadd6f7a6bff2921890c1ae479812c3c6`（100 MiB，等于 `recovery_b` 分区大小）。
+- 原厂 `recovery_b.img` SHA-256 `57da0d3c49a66267094e5a02b5ac1a6c471838f299d7a52bc66c5ed49ad14a47`。
+- 脚本通过 `trap` 确保异常时仍恢复原厂 `recovery_b`；**不擦 `userdata`、不切槽、不改 GPT**。
+- 提取节点：`console-ramoops-0`、`dmesg-ramoops-0`、`pmsg-ramoops-0`、`console-ramoops-1` 及 `/proc/cmdline`。
+- ramoops 只保证跨热复位有效；断电会丢失现场，务必先抓 CDC 或 recovery 再断电。
