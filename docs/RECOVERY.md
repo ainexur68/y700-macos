@@ -74,6 +74,8 @@
 
 ## 4. 阶段 2 首启日志回收（2026-12-22 更正）
 
+> 当前完整实机证据链（截至 2026-12-22 仅证实到 UEFI/UniXNU 菜单与 `EfiResetCold`，**尚未证明已进入 XNU 早期**）与零刷写下一步测试/日志捕获方案见 [XNU_EARLY_TEST_PLAN.md](./XNU_EARLY_TEST_PLAN.md)。
+
 **禁止 `fastboot erase userdata` 后依赖 Android ADB 拉取 ramoops**：清空 `userdata` 后 ADB 默认关闭且无授权，格式化触发的额外重启会覆盖 `console-ramoops-0`，每次重试还需重刷 17,466,130,432 B 根镜像。
 
 ### 4.1 首选：长边口 C1 USB CDC 实时串口

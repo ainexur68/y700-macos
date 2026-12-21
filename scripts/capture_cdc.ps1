@@ -13,9 +13,13 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-# Development enumeration from upstream/UniXNU-tb710fu/docs/USB_CDC_PORT.md.
+# Candidate enumeration copied from upstream/UniXNU-tb710fu/docs/USB_CDC_PORT.md
+# and the TB710FU CdcXnu.c development constants. These are NOT verified for
+# TB321FU: confirm the real VID/PID/serial/interface via Windows PnP first,
+# or pass -Port explicitly with -ListOnly.
 $ExpectedVid = 0x1209
 $ExpectedPid = 0x0001
+$CandidateSerial = 'TB710FUCDC001'
 
 function Get-CdcCandidates {
     $found = @()
@@ -56,6 +60,7 @@ if ($ListOnly) {
     return
 }
 
+$selectedCandidate = $null
 if ([string]::IsNullOrWhiteSpace($Port)) {
     $matches = @($candidates | Where-Object { $_.Expected })
     $deadline = (Get-Date).AddSeconds($WaitForPortSeconds)
@@ -64,17 +69,21 @@ if ([string]::IsNullOrWhiteSpace($Port)) {
         $matches = @((Get-CdcCandidates) | Where-Object { $_.Expected })
     }
     if ($matches.Count -eq 0) {
-        throw "C1 USB CDC (VID_1209&PID_0001) not found. Run with -ListOnly to inspect ports and install inputs/usb_driver_latest/usb_cdc_1209_0001.inf if needed."
+        throw "No COM port matching the candidate VID_1209&PID_0001 was found. Run with -ListOnly, verify the actual TB321FU PnP identity (VID/PID/serial may differ), then pass -Port explicitly if needed."
     }
     if ($matches.Count -gt 1) {
-        throw "Multiple C1 CDC ports detected: $($matches.Port -join ', '). Pass -Port explicitly."
+        throw "Multiple candidate VID_1209&PID_0001 ports detected: $($matches.Port -join ', '). Pass -Port explicitly."
     }
-    $Port = $matches[0].Port
-    Write-Host "Selected CDC port $Port from $($matches[0].InstanceId)"
+    $selectedCandidate = $matches[0]
+    $Port = $selectedCandidate.Port
+    Write-Host "Selected candidate CDC port $Port from $($selectedCandidate.InstanceId) (identity not verified on TB321FU)"
 } else {
     $selected = @($candidates | Where-Object { $_.Port -eq $Port })
-    if ($selected.Count -eq 1 -and -not $selected[0].Expected) {
-        Write-Warning "$Port reports VID $(('{0:X4}' -f $selected[0].Vid)) PID $(('{0:X4}' -f $selected[0].UsbPid)), not the expected 1209:0001."
+    if ($selected.Count -eq 1) {
+        $selectedCandidate = $selected[0]
+        if (-not $selected[0].Expected) {
+            Write-Warning "$Port reports VID $(('{0:X4}' -f $selected[0].Vid)) PID $(('{0:X4}' -f $selected[0].UsbPid)), not the candidate 1209:0001."
+        }
     }
 }
 
@@ -111,16 +120,23 @@ if (-not $opened) {
 }
 
 $stream = New-Object System.IO.FileStream($Output, [IO.FileMode]::Create, [IO.FileAccess]::Write, [IO.FileShare]::Read)
+$actualVid = if ($null -ne $selectedCandidate) { '{0:X4}' -f $selectedCandidate.Vid } else { $null }
+$actualPid = if ($null -ne $selectedCandidate) { '{0:X4}' -f $selectedCandidate.UsbPid } else { $null }
+$actualInstance = if ($null -ne $selectedCandidate) { $selectedCandidate.InstanceId } else { $null }
 $meta = [ordered]@{
-    port        = $Port
-    baud        = $BaudRate
-    data_bits   = 8
-    parity      = 'none'
-    stop_bits   = 1
-    started_at  = (Get-Date).ToString('o')
-    expected_id = 'VID_1209&PID_0001'
-    serial      = 'TB710FUCDC001'
-    output      = $Output
+    port                   = $Port
+    baud                   = $BaudRate
+    data_bits              = 8
+    parity                 = 'none'
+    stop_bits              = 1
+    started_at             = (Get-Date).ToString('o')
+    identity_status        = 'candidate_unverified_on_TB321FU'
+    expected_id_candidate  = 'VID_1209&PID_0001'
+    serial_candidate       = $CandidateSerial
+    actual_port_vid        = $actualVid
+    actual_port_pid        = $actualPid
+    actual_port_instance   = $actualInstance
+    output                 = $Output
 }
 $metaPath = "$Output.meta.json"
 $meta | ConvertTo-Json | Set-Content -LiteralPath $metaPath -Encoding ASCII
