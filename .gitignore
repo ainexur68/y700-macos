@@ -9,6 +9,7 @@ work/
 .secrets/
 *.img
 *.bin
+!port/tb321fu/scripts/policies/**/*.bin
 *.fd
 *.elf
 *.ipsw
