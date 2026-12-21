@@ -34,10 +34,21 @@
   - 在 [MemoryMapLib.c](file:///home/k/01-code/y700-macos/port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/MemoryMapLib/MemoryMapLib.c) 将实机 DT[6] 的 `MPSS_Reserved`（`0x86B00000..0x9B000000`）标为 `HobOnlyNoCacheSetting` 避免 MMU/XPU 冲突，并将 Linux `ramoops@0xA2000000`（`4 MiB`）映射为 `UNCACHED_UNBUFFERED_XN`。
   - 通过 [0002-simplefb-tb321fu-diag.patch](file:///home/k/01-code/y700-macos/port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch) 将 `BootShim` + `FrameBufferSerialPortLib` 日志实时镜像至 `0xA2000000`（`DBGC`），并将 `ArchSec`/`BootManager` 异常/无系统退出改为 `PSCI SYSTEM_RESET` / `EfiResetCold`——实测 **32 秒内自动重启回 Android，PC 通过 `adb shell dumpsys dropbox SYSTEM_LAST_KMSG --print` 在 0.2 秒内免 Root 读出完整 UEFI 串口日志**。
   - 实机日志已确认：`SILICIUM_UEFI.fd` 完整跑通 `BootShim -> Sec -> MMU (48 regions) -> DxeCore -> SimpleFbDxe -> Tb321fuKeyInputDxe -> Tb321fuRamoopsDxe -> UniXNURamDiskDxe -> UniXNUDxe -> DarwinBoot -> BdsDxe -> UniXNU.efi`。同时实测确认 `v4 fastboot boot` 下 ABL 固定递交 `vendor_boot_a + init_boot_a`（`0xA2E800` 字节）而忽略 `boot` 内嵌 ramdisk，因此后续 macOS payload 需经 UFS 分区或 `vendor_boot` 递交。
-- [ ] **下一步：验证 UFS (`TB321FU_ENABLE_UFS=1`) + 构建 macOS 27.3 内核 / Prelink / Userdata CI 流水线并落地安装**：
-  1. 从最新 `uefi-ci-latest` 拉取 `tb321fu-uefi-ufs-boot.img`（`--ufs --lzma`），通过 `fastboot boot` 热启并通过 `SYSTEM_LAST_KMSG` 确认 `UFSDxe` 正常枚举内部 UFS 块设备（`sda`~`sdf`）。
-  2. 参考 `upstream/UniXNU-tb710fu/` 在 `port/tb321fu/` 与 `.github/workflows/` 移植补全 `macos-kernel.yml`、`macos-prelink.yml`、`macos-userdata.yml`（先保底可启动核：`SourceStorage` UFS、`GopDisplay`、`KTZ8866` 背光、`USB CDC` 日志/OTG、`NT36523N` 触控、`A750` NativeMetal）。
-  3. 需要用户一次性执行 `gh auth login` 以从本机下载私有 GitHub Actions 构建产物（含 IPSW/KDK/prelinked kernel/userdata），随后安全使用未用/副槽方案（保留 `slot A` 原厂可回退）写入并启动 macOS 27.3。
+- [x] **已验证 UEFI `--lzma`（Run 14 / commit `b691ae4`）并收敛串口调试级别**：
+  - 实测确认 Run 13 `--ufs`（`Binaries/giulia`）+ `0x8007EE4F` 会在实机挂死（与 `tb710fu` `FLASH_UFS.md` 记录的 `ClockDxe`/`RpmhDxe` 冲突及全量池/页日志引发软件帧缓冲滚屏洪泛一致）；按 `tb710fu` 实际启动方案切换为 **`--lzma` 源码基线 UEFI + `vendor_boot` 内存盘**。
+  - 已在 [tb321fu.dsc](file:///home/k/01-code/y700-macos/port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/tb321fu.dsc) 收敛 `PcdDebugPrintErrorLevel|0x80000043`，并在 [.github/workflows/uefi.yml](file:///home/k/01-code/y700-macos/.github/workflows/uefi.yml) 使用 `git clean -fdxq` 修复 `--lzma` 链接问题；Run 14 已拉取并本地校验通过 `inputs/uefi-ci/tb321fu-uefi-boot.img`（`458e74eb...`）与 `inputs/uefi-ci/tb321fu-uefi-lzma-boot.img`（`24e33c0f...`）。
+- [x] **已完成 macOS 27.3 (`26C5035r`) 核心移植工程与云端流水线部署（2026-12-21，commits `cb9a5e8` ~ `9be5c97`）**：
+  - 已完成全部核心子系统移植与宿主单测通过：`Tb710fuCpuFreq.cpp`（8 核 `SM8650-AB`）、`Tb710fuInput`（`KTZ8866` `&i2c10` / `0x11`、`NT36523N` SPI4、`1600×2560`、互换音量键，`check-tb710fu-input-host.py` 515 项 PASS）、`GopDisplay`（`CSOT NT36523` `1600×2560` EDID/时序与 `344 DPI`）、`A750`、`Power`、`OTG`、`UsbCdc`、`SourceStorage`（`26C5035r` 策略密钥及清单头）与 `Macos27Services`（非启用 `Iris` 符号 `weak_import` 保护）。
+  - 已配置 [tb321fu_macos_defconfig](file:///home/k/01-code/y700-macos/port/tb321fu/configs/tb321fu_macos_defconfig)（4 KiB 页 + `CONFIG_XNU_OWNER_DATA_VOLUME_UUID="A7B321F0-8650-4D27-9A01-26C5035F0001"`）与 [board.toml](file:///home/k/01-code/y700-macos/port/tb321fu/board.toml)（实测 `userdata` LBA `3613096..60884986`），并建立 [.github/workflows/macos-kernel.yml](file:///home/k/01-code/y700-macos/.github/workflows/macos-kernel.yml)、[macos-prelink.yml](file:///home/k/01-code/y700-macos/.github/workflows/macos-prelink.yml) 与 [macos-userdata.yml](file:///home/k/01-code/y700-macos/.github/workflows/macos-userdata.yml)；`Preflight CI`（run `50665386839`）与全套本地单测通过；`/home/k/.local/bin/gh` 已完成 `ainexur68` 登录授权。
+  - 已从在线实机读出真实芯片序列号 `/sys/devices/soc0/serial_number = 2824938239`（`0xa85f1ebf`）。
+- [ ] **当前运行中与下一步清单**：
+  1. **跟进已触发的云端全量构建**：
+     - `macos-kernel.yml`（`stage=prelink`）：run **`50805285673`**（上一轮 `50702802034` 已编过前 13 个归档，本次补齐 `scripts/policies/26C5035r/` 后全量重跑）。
+     - `macos-userdata.yml`（`unique_chip_id=0xa85f1ebf`、`seed` + `userdata-root`）：run **`50805173259`**。
+  2. **恢复真机连接并完成剩余免刷验证**：
+     - 本次 `adb reboot bootloader` 后平板暂未在 USB 枚举（需用户确认屏幕/插拔 USB 或手动按「音量减 + 电源键」进 Fastboot / 开机进 Android）。
+     - 连通后执行 `fastboot.exe boot inputs/uefi-ci/tb321fu-uefi-lzma-boot.img` 验证 `0x80000043` 自动回传 `SYSTEM_LAST_KMSG` 与 `SimpleFb` GOP 几何；再用 `fastboot.exe boot inputs/twrp-3.7.1_12-TB321FU-b0006-landscape.img` 读取实机 12 GiB `/sys/firmware/devicetree/base/memory` 分段并校准 `MemoryMapLib.c` / `board.toml [payload.adt]`。
+  3. **下载产物并审批后双系统落地**：构建完成后使用 `gh run download` 拉取 `prelink`、`data-seed`、`userdata-root` 产物，向用户确认无损拆分 `userdata`（划出 `unixnu` 分区并保留 `slot_a` 原厂 Android）的详细方案后再刷入 `slot_b` 与 `unixnu`。
 
 ---
 
@@ -60,30 +71,14 @@
 
 ## 3. 新会话接手后的精确执行清单（按顺序做）
 
-### Step 1：真机连接与只读硬件摸底
-1. 提示用户确认平板已插到**主板后置 USB 3.x 口**、开启开发者模式及 USB 调试，并点击屏幕“始终允许”。
-2. 运行 `./scripts/probe_device.sh`（注意：若当前工具运行在网络/WSL interop 沙箱内，调 `adb.exe` / `fastboot.exe` 需在允许 WSL interop 的环境下执行）。
-3. 从输出中提取并记录到本文件第 4 节：
-   - 精确型号（`ro.product.model` / `ro.product.device` / `ro.boot.hardware`）
-   - ZUI / Android 版本与内核版本（`uname -a`）
-   - Bootloader 解锁状态（`ro.boot.flash.locked` / `ro.boot.verifiedbootstate`）与是否已 Root
-   - 当前活动槽位（`ro.boot.slot_suffix`）
-   - RAM / UFS 容量、屏幕面板型号（BOE / CSOT，可通过 `dmesg` 或 `/sys/class/drm` / `getprop` 尝试只读读取）
-
-### Step 2：拉取上游源码 & 建立差异分析
-1. 运行 `./scripts/fetch_upstreams.sh` 将 `UniXNU-tb710fu`、`tb321fu-linux`、`onepluspad-2pro-macos`（及 `UniXNU/UniXNU`、`armada-tb321fu`）克隆到 `upstream/`。
-2. 在 `port/` 中建立 `TB321FU` 与 `TB710FU` 的硬件对照清单（UEFI 内存映射、Panel 初始化序列、触控/USB/AudioReach/传感器/电源管理）。
-
-### Step 3：先备齐救砖底座与本机备份（红线！不可跳过）
-1. 确认用户是否需要协助**解锁 Bootloader**（Y700 Gen 3 国行 ZUI 解锁通常涉及官方或社区 `sn.img` 流程；解锁会清空全部数据，须由用户在平板端确认）。
-   - **无人值守防失联原则**：在未备好 `sn.img`、官方线刷包、TWRP 镜像并确认 Windows Fastboot 驱动可识别之前，**禁止在用户不在场时执行 `adb reboot bootloader` 或 `fastboot oem unlock-go`**（解锁会触发恢复出厂并关闭 ADB 调试，需人工点过开机向导或人工按键/进 TWRP 才能重新接管）。
-2. 在 `backups/` 下落盘并记录校验值（详见 [docs/RECOVERY.md](file:///home/k/01-code/y700-macos/docs/RECOVERY.md)）：
-   - 对应当前固件版本的**官方完整救砖包 / 线刷包**来源与路径
-   - 解锁并进入 TWRP / Root ADB 后，直接运行 `./scripts/dump_backup_twrp.sh` 自动将关键分区（`boot_a/b`、`init_boot_a/b`、`vendor_boot_a/b`、`dtbo_a/b`、`vbmeta*_a/b`、`abl_a/b`、`xbl*_a/b`、`uefi_a/b`、`persist`、`modemst1/2`、`fsg`、`devinfo` 等）、GPT 分区表、`hw_info` 与 `live-fdt.dtb` 只读备份至 `backups/` 并生成 `SHA256SUMS.txt`。
-
-### Step 4：确认构建环境并进入工程移植
-1. 向用户确认构建方案：**GitHub Actions（fork 仓库使用 `macos-26` runner）** 还是 **本地 Mac**，以及是否有可用的 Apple Developer 账号（免费账号即可用于拉取 IPSW/KDK 基础文件）。
-2. 第一里程碑只以 **UEFI 亮屏 + 内存临时引导（`fastboot.exe boot`）** 为目标，不覆盖原厂系统槽位；验证稳定后再推进 XNU 内核、`Adreno 750 NativeMetal` 与双系统安装。
+1. **检查云端构建与平板连通性**：
+   - 运行 `/home/k/.local/bin/gh run view 50805285673` 与 `50805173259` 检查 `macos-kernel` 与 `macos-userdata` 结果；若失败，下载 artifact 日志定位并修复；若成功，下载 `tb321fu-prelink-*`、`tb321fu-data-seed-*`、`tb321fu-macos-userdata-*`。
+   - 检查 `adb.exe devices -l` 与 `fastboot.exe devices`；若未连上，先确认平板是否已进 Fastboot 或 Android。
+2. **验证 `--lzma` UEFI + 采集实机 12 GiB 内存分布**：
+   - `fastboot.exe boot inputs/uefi-ci/tb321fu-uefi-lzma-boot.img` 自动重启回 Android 后读取 `SYSTEM_LAST_KMSG` 确认 `SimpleFb` GOP 参数与 `DarwinBoot` LZMA 就绪。
+   - `fastboot.exe boot inputs/twrp-3.7.1_12-TB321FU-b0006-landscape.img` 读取实时 `/sys/firmware/devicetree/base/memory`，按实机 DDR Bank 更新 [MemoryMapLib.c](file:///home/k/01-code/y700-macos/port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/MemoryMapLib/MemoryMapLib.c) 与 [board.toml](file:///home/k/01-code/y700-macos/port/tb321fu/board.toml) `[payload.adt]`。
+3. **双系统打包与安全落地（须用户确认分区计划后再写入）**：
+   - 保持 `slot_a` 原厂 Android 完全不动；打包带 `kernel.macho`（LZMA）+ `devicetree.img4` + `data.dbr` 的 `vendor_boot_b` / `boot_b` / `vbmeta_b`，并在向用户说明风险与备份状态后拆分 `LUN0 userdata`（LBA `3613096..60884986`）建立 `unixnu` APFS 分区并写入系统镜像。
 
 ---
 
@@ -102,6 +97,8 @@
 | 屏幕面板（BOE / CSOT） | `1600×2560` **CSOT (`dsi_kirby_nt36523_csot_dsc_vid`)** | `last_kmsg` 实测确认本机屏幕为 **CSOT（华星光电）`NT36523`** 面板，背光芯片为 `ktz8866-0`/`ktz8866-1` + `et5907` |
 | 触控 IC | `NVTCapacitiveTouchScreen` + `NVTCapacitivePen` | `last_kmsg` 实测确认 `[Vendor]:HUAXING, [TP-IC]:NT36523N`（SPI4） |
 | 传感器（实测） | `lsm6dso` + `mmc56x3x` + `stk_stk3a5x` | `dumpsys sensorservice` 实测：STMicro IMU、Memsic 磁力计、Sensortek 光感 |
+| SoC 序列号 (`soc0/serial_number`) | `2824938239` (`0xa85f1ebf`) | ADB 实测 `/sys/devices/soc0/serial_number`（已用于 `macos-userdata.yml`） |
+| UFS GPT 关键范围 (`LUN0/4`) | `userdata`: `3613096..60884986` (4 KiB) | `boot_b` / `vendor_boot_b` 均为 `100,663,296` 字节（96 MiB） |
 
 ---
 
