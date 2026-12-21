@@ -35,6 +35,7 @@
 | --- | --- |
 | `HANDOFF.md` | 上下会话交接文档（当前进度、阻塞项、下一步清单） |
 | `README.md` | 项目概览、硬件对齐基线与参考仓库说明 |
+| `docs/ROADMAP.md` | 四阶段整体移植路线图、核心策略、风险约束与验收标准 |
 | `docs/RECOVERY.md` | 分区备份、A/B 回退与官方救砖操作手册 |
 | `scripts/probe_device.sh` | 只读设备硬件摸底脚本（输出保存至 `logs/`） |
 | `scripts/fetch_upstreams.sh` | 拉取参考源码到 `upstream/`（已被 `.gitignore` 忽略） |

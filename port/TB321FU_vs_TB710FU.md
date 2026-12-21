@@ -5,7 +5,7 @@
 > - `TB321FU` 硬件参考：[sm8650-lenovo-tb321fu.dts](file:///home/k/01-code/y700-macos/upstream/armada-tb321fu/packages/kernel/dts/sm8650-lenovo-tb321fu.dts)、[sm8650-lenovo-tb321fu-csot.dts](file:///home/k/01-code/y700-macos/upstream/armada-tb321fu/packages/kernel/dts/sm8650-lenovo-tb321fu-csot.dts)、[tb321fu-linux](file:///home/k/01-code/y700-macos/upstream/tb321fu-linux/README.md)
 > - UniXNU 主线规范：[UniXNU porting docs](file:///home/k/01-code/y700-macos/upstream/UniXNU/docs/porting/steps.md)
 >
-> **状态说明**：本清单整理自上游参考代码，**尚未经过本机实机 FDT / 分区表核验**。真机连接后需先补齐第 7 节的实测项，不可直接按 `TB710FU` 参数盲刷。
+> **状态说明**：本清单整理自上游参考代码，并已结合 2026-12-20~21 本机实测数据（面板、触控、传感器、GPT 几何、BL 解锁）更新第 7 节；剩余 12 GiB 实时 DDR Bank / `/reserved-memory` 待阶段 1.3 TWRP 热启导出 live FDT 后最终锁定。
 
 ---
 
@@ -114,12 +114,11 @@
 
 ---
 
-## 7. 真机实测核验状态（2026-12-20）
+## 7. 真机实测核验状态（更新至 2026-12-21）
 
 - [x] **精确型号与系统版本**：`TB321FU`（`TB321FU_PRC` 国行版），`TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208`（Android 16 / SDK 36，Linux `6.1.124`）。
 - [x] **CPU / RAM / UFS 规格**：完整 8 核 SM8650（`nproc=8`）、**12 GiB RAM**（`ddrsize=12GB`）、**256 GiB UFS**（`hwboardid=SM8650P_12+256_01`）。
-- [x] **显示分辨率**：`dumpsys display` 实测原生竖屏 **`1600×2560`**。
-- [x] **Bootloader 解锁状态 & 槽位**：`flash.locked=1`（未解锁），当前槽位 `_a`，未 Root。
-- [ ] **屏幕面板厂商（BOE vs CSOT）与触控 IC**：`/sys/devices/virtual/huaqin/interface/hw_info/{lcm,ctp}` 对 shell 无权限，需在解锁并进入 TWRP / 提权后读取确认。
-- [ ] **DDR Bank 与完整 `/reserved-memory`**：需解锁后从 live FDT / `/proc/iomem` 或原厂 `vendor_boot`/`boot` 镜像提取，用于编写 `TB321FU` 12 GiB 版 `MemoryMapLib.c`。
-- [ ] **UFS GPT 分区表几何**：已确认 `/dev/block/by-name/` 含 `sda`..`sdf` 完整 A/B 分区名，具体 LBA 起始/大小需解锁后由 `sgdisk --print` 导出。
+- [x] **显示分辨率、面板厂商与触控 IC**：实测原生竖屏 **`1600×2560`**，**CSOT（华星光电）`dsi_kirby_nt36523_csot_dsc_vid`** 面板 + **`NT36523N`** 触控（SPI4，`NVTCapacitiveTouchScreen` + `NVTCapacitivePen`），背光为 `ktz8866`（`&i2c10` / `0x11`）。
+- [x] **Bootloader 解锁状态 & 槽位**：**已解锁**（`flash.locked=0` / `unlocked: yes`），当前活动槽位 `_a`，未 Root；已完成 96 分区 + 12 份 GPT 主备表无损 9008 备份。
+- [x] **UFS GPT 分区表几何**：已导出完整 `LUN0..LUN5` 布局（`backups/TB321FU-ZUXOS-1.5.10.184/hw/gpt-layout.txt`），实测 `LUN0 userdata` 为 LBA `3613096..60884986`（4 KiB 扇区，~218.5 GiB），`boot_b`/`vendor_boot_b` 均为 96 MiB。
+- [ ] **DDR Bank 与完整 `/reserved-memory`（阶段 1.3 待测）**：待 TWRP 热启后导出实时 `/sys/firmware/devicetree/base/memory` 与 `/reserved-memory`，用于核验并最终扩展 12 GiB 版 `MemoryMapLib.c` 与 `board.toml [payload.adt]`。

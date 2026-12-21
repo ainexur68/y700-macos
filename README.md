@@ -10,13 +10,10 @@
 
 ## 快速开始（新会话接手顺序）
 
-1. 阅读 [AGENTS.md](file:///home/k/01-code/y700-macos/AGENTS.md) 与 [HANDOFF.md](file:///home/k/01-code/y700-macos/HANDOFF.md)。
-2. 平板插主板后置 USB 3.x 口并开启 USB 调试授权，运行只读体检：
+1. 阅读 [AGENTS.md](file:///home/k/01-code/y700-macos/AGENTS.md)、[HANDOFF.md](file:///home/k/01-code/y700-macos/HANDOFF.md) 与整体路线图 [docs/ROADMAP.md](file:///home/k/01-code/y700-macos/docs/ROADMAP.md)。
+2. 遵循 [docs/RECOVERY.md](file:///home/k/01-code/y700-macos/docs/RECOVERY.md) 的备份与回退约束（当前 9008 救砖底包与 96 分区备份已就绪）。
+3. 平板用长边口（C1）插主板后置 USB 3.x 口，先核实连接状态：
    ```bash
    ./scripts/probe_device.sh
    ```
-3. 拉取上游参考源码做硬件差异分析（不会修改平板）：
-   ```bash
-   ./scripts/fetch_upstreams.sh
-   ```
-4. 严格按 [docs/RECOVERY.md](file:///home/k/01-code/y700-macos/docs/RECOVERY.md) 完成官方救砖包准备、BL 解锁评估与关键分区备份，再进入移植阶段。
+4. 按 [HANDOFF.md](file:///home/k/01-code/y700-macos/HANDOFF.md) 第 3 节的精确执行清单继续推进当前阶段。
