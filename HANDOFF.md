@@ -147,6 +147,8 @@
 
 **用户决定**：选择“不改 GPT”方案；阶段 2 先用整段 `userdata` 验证启动，**暂不做 16 GiB 拆分**。2026-12-22 00:39 用户已明确授权：**根镜像 SHA-256 校验通过后，按 `stage1-gop-safe` 直接首次刷写**。同时更正日志回收方案：**严禁 `erase userdata` 捞 ramoops**，改为 C1 USB CDC 实时抓包优先、备槽 recovery_b TWRP 离线拉取兜底。校验通过前不得动闪存。
 
+**执行入口**：`scripts/flash_stage2.sh`。先无参数干跑（校验四件套哈希/大小、备份清单、设备槽位与解锁状态），全部通过后以 `--apply` 执行；脚本固定使用 `stage1-gop-safe` 变体，不会触碰 `slot_a`。
+
 ### 修正后的分区/启动参数方案
 - 原方案的 16 GiB 尾段拆分与现有镜像不兼容：`ci_userdata.py` / `board.toml [userdata]` 把整段 LBA `3613096..60884986`（218.5 GiB）作为根分区几何，`tb710fu-root-partition=unixnu` 要求 GPT 中存在名为 `unixnu` 的分区；仓库内没有验证过的 GPT 改写工具链。
 - 新方案：将 `board.toml` 的 `tb710fu-root-partition=unixnu` 改为 `tb710fu-root-partition=userdata`，经 GitHub API 提交后重编 UEFI/载荷；镜像直接用 `fastboot flash userdata <userdata-root.img>` 写入现有 `userdata` 分区，**不修改 GPT**。
