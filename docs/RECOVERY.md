@@ -78,8 +78,8 @@
 
 ### 4.1 首选：长边口 C1 USB CDC 实时串口
 
-- 设备枚举：`VID 1209 / PID 0001`，串口标识 `TB710FUCDC001`（开发用标识，非生产 VID/PID）。
-- Windows 内置 `C:\Windows\INF\usbser.inf` 已覆盖 `USB\Class_02&SubClass_02&Prot_01`；若未自动绑定，可用 `scripts/usb_cdc_1209_0001.inf` 显式指向 VID/PID。
+- **待确认事实（非已知可用）**：TB321FU 实机 VID/PID、接口类/端点与序列号尚未测得。`VID 1209 / PID 0001`、`TB710FUCDC001` 来自 TB710FU 上游参考实现，本仓 `port/tb321fu/package/Tb710fuUsbCdc/CdcXnu.c` 原样沿用该常量，不能当作 TB321FU 实测身份。Windows 当前仅枚举到 `QDLoader 9008 (COM10)` 与蓝牙 COM3/4，尚未观察到 TB321FU 的 USB Serial 绑定。
+- Windows 内置 `C:\Windows\INF\usbser.inf` 仅覆盖标准 `USB\Class_02&SubClass_02&Prot_01`；是否适用需以实际枚举的接口类/端点为准。`scripts/usb_cdc_1209_0001.inf` 仅作候选绑定；DTR/115200 8N1 也需在设备 CDC 真正枚举后实测调整。
 - 启动前在 Windows 侧后台开启抓包（DTR 置位，115200 8N1，原始字节落盘）：
 
   ```powershell

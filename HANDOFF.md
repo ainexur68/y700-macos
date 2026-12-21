@@ -71,8 +71,14 @@
 - [x] **阶段 1 全部收口**：调试版 live FDT UEFI 实机验证 + `macos-kernel` prelink 产物 + `data.dbr` 均已就绪；`userdata-root.img` 按流量约束暂留云端。
 - [x] **阶段 2 写入前工具链全部补齐**：root-partition 重编 + `vendor_boot_b` 打包脚本与两个已校验变体。
 - [x] **阶段 2 授权已取得**：用户 2026-12-22 确认根镜像 SHA-256 通过后按 `stage1-gop-safe` 首次刷写；当前正在下载 artifact `17441971139`（zip 14,135,017,540 B；解压后 `userdata-root.img` 17,466,130,432 B，期望 SHA-256 `221d18c76ccd6bcc0ec9141508ef109a254783d029b04e3401993450440ccc7a`）。
-- [x] **首启日志链路就绪**：C1 USB CDC 抓包脚本 `scripts/capture_cdc.ps1` + VID/PID 绑定 INF；备槽 `recovery_b` TWRP 离线回收脚本 `scripts/capture_ramoops_recovery_b.sh`（自动恢复原厂 `recovery_b`，不擦 `userdata`、不切槽）。
+- [x] **首启日志脚本就绪（设备身份与驱动绑定仍属待确认事实）**：C1 USB CDC 抓包脚本 `scripts/capture_cdc.ps1` + 按 `1209:0001` 编写的绑定 INF 已落盘，但 **TB321FU 实机 VID/PID、接口类/端点、序列号均未实测**；该 VID/PID 与 `TB710FUCDC001` 是从 TB710FU 参考包原样拷贝的常量，不能视为 TB321FU 已知事实。Windows 当前仅枚举到 `QDLoader 9008 COM10` 与蓝牙 `COM3/4`，未观察到 USB Serial 绑定。备槽 `recovery_b` TWRP 离线回收脚本 `scripts/capture_ramoops_recovery_b.sh` 仅完成干跑前置检查，尚未实机执行。
 - [ ] **执行阶段 2 首刷**：校验通过后按第 6 节顺序写入 `userdata` / `boot_b` / `vendor_boot_b` / `vbmeta_b` 并 `--set-active=b`；此前保持零写入。
+
+### 证据边界（2026-12-22 核对，防止把推断当事实）
+- **First XNU Boot 尚未发生**：现有实机日志（`logs/uefi-livefdt-last-kmsg-20261221.clean.txt`、`logs/livefdt-pstore-20261221.txt`）只到 UEFI/UniXNU 菜单；检索 `kernel.macho`、`boot_args`、`mach_kernel` 均为 0 命中，`DarwinBoot.efi` 仅见驱动加载记录，未见其执行、内核装载或 XNU 早期输出。日志中的 `UNIXNURAMDISK` 是 UEFI 阶段 initrd 块设备建立，不是 DarwinBoot 加载内核证据。
+- **当前临时启动镜像不含内核载荷**：`inputs/ci/uefi-50825918802/tb321fu-uefi-lzma-boot.img` 与 `uefi-50811208800` 均为 `ramdisk_size = 0`、无 `UNXNFAT1`；且临时启动只用过 UEFI-only 镜像，尚未验证从 `fastboot boot` 进入 DarwinBoot/XNU 的无损路径。
+- **DarwinBoot 能力目前只有源码/主机测试级证据**：`port/tb321fu/firmware/patches/0002-darwinboot-lzma-kernel.patch` 明确注明 “host-reviewed source only. No device has booted this path”；`upstream/UniXNU/scripts/test-darwinboot.py` 与 `probe-darwinboot-xnu.py` 属主机侧测试/探针，不能替代 TB321FU 实机启动证据。
+- **日志链路覆盖**：UEFI 关键阶段已可由 `Tb321fuRamoopsDxe` 写入 `console-ramoops-0` 并在 Android 侧经 ADB 读出（存在比特误码）；XNU 早期、DarwinBoot 交接、kernel.macho/ADT 装载、C1 USB CDC 实时串口与备槽 TWRP 回收均尚无实机成功证据。
 
 ---
 
@@ -156,7 +162,7 @@
 
 ### 核对 1：首启日志回收（用户 2026-12-22 更正，已闭环）
 - **禁止 `erase userdata` 捞日志**：清完 `userdata` 后 ADB 默认关闭且无授权，格式化触发的额外重启会覆盖 `console-ramoops-0`，且每次都要重刷 14.13 GB 镜像。该路径已从方案中删除。
-- **首选：长边口 C1 USB CDC 实时串口**。上游实测枚举为 `VID 1209 / PID 0001`、串口 `TB710FUCDC001`；Windows 内置 `usbser.inf` 已覆盖 CDC-ACM 类，`scripts/usb_cdc_1209_0001.inf` 作为 VID/PID 显式绑定备选。Windows 侧抓包脚本 `scripts/capture_cdc.ps1` 已编写并用 `-ListOnly` 实测枚举正常（当前 COM10 为 9008，非 CDC）。启动前先在 Windows 后台运行：
+- **首选：长边口 C1 USB CDC 实时串口（身份与驱动绑定待确认）**。TB710FU 上游参考实现写死 `VID 1209 / PID 0001`、串口 `TB710FUCDC001`；本仓 `port/tb321fu/package/Tb710fuUsbCdc/CdcXnu.c`（拷贝自 `Tb710fuUsbCdc`，本地未改身份）仍使用相同常量。**这些不是 TB321FU 实机实测值**：TB321FU 实际枚举 VID/PID、接口类/端点、序列号及 Windows 驱动绑定均未验证，当前 Windows 只有 `QDLoader 9008 (COM10)` 与蓝牙 COM3/4，`scripts/capture_cdc.ps1 -ListOnly` 未发现 CDC 端口。Windows 内置 `usbser.inf` 仅说明对标准 CDC-ACM 类可能适用，不等于 TB321FU 已绑定；`scripts/usb_cdc_1209_0001.inf` 仅为候选绑定文件。待 XNU 实际启动 CDC 后以 Windows PnP 与串口实测确认。启动前尝试在 Windows 后台运行：
   ```powershell
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File '\\wsl$\Ubuntu-24.04\home\k\01-code\y700-macos\scripts\capture_cdc.ps1' -Seconds 0 -Echo
   ```
