@@ -92,7 +92,7 @@ jobs:
           python3 tools/ci_userdata.py seed \
             --data-gib "${DATA_GIB:-120}" \
             --data-user "${{ inputs.data_user }}" \
-            "${EXTRA_ARGS[@]}" \
+            ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
             --volume-uuid "A7B321F0-8650-4D27-9A01-26C5035F0001" \
             --data-seed-max-bytes 0
       - name: Collect seed evidence

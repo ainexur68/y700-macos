@@ -454,6 +454,7 @@ extern "C" IOService *native_aes_allocate(void) { return OSTypeAlloc(NativeAES);
         (device / 'package/Tb710fuEthernet.cpp', []),
         (device / 'package/Tb710fuCpuFreq.cpp', []),
         (device / 'package/Tb710fuRpmhXnu.cpp', []),
+        (device / 'package/Tb321fuOptionalStubs.cpp', []),
         (device / 'package/Macos27Services.cpp', []),
     ]
     objects = []
