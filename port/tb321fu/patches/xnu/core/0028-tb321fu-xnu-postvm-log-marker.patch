@@ -1,0 +1,151 @@
+From: TB321FU board bring-up (agent, 2026-12-22)
+Subject: [PATCH] tb321fu: record post-VM and kprintf markers in the 0xA2000000 ramoops ring
+
+Base: pinned XNU xnu-12377.121.6 (ac9718fb1af618d5ce8678d0dc6e8a58f252216f),
+osfmk/arm/arm_init.c, after 0027 (entry marker, seq=01).
+Reason: R3/XNU early evidence needs stage markers around the first kprintf.
+The post-VM marker runs immediately after arm_vm_init returns and the kprintf
+marker right after the first kprintf, bracketing serial_init. Mapping uses
+ml_io_map (the early io_map path, Device-nGnRE via pmap_map_bd), never
+phystokv: 0xA2000000 sits below gPhysBase and outside the DarwinBoot window
+(docs/A2_ADDR_CONTRACT_AUDIT.md). The append loop mirrors the UEFI producer
+protocol (DBGC header start/size, capacity 0x200000 - 12, byte stores,
+fail-closed on header/capacity mismatch) and issues dmb ishst before the
+header update becomes the only new evidence a reader sees. Records continue
+the fixed XNUMARK1 format with seq=02 (postvm) and seq=03 (kprint).
+Verification: git apply --check against the pinned arm_init.c; host compile
+and behaviour tests in tests/test_xnu_early_log_marker.py (append, wrap,
+corrupt-header fail-closed, record format/checksum); CI kernel prelink build
+required before any device use (S0/S1 only, no device evidence).
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -344,6 +344,107 @@ arm_auxkc_init(void *mh, void *base)
+  *		Function:		Runs on the boot CPU, once, on entry from iBoot.
+  */
+ 
++/*
++ * TB321FU XNU post-VM log marker (0xA2000000 ramoops).
++ *
++ * Contract (docs/A2_ADDR_CONTRACT_AUDIT.md, firmware/patches/0002-simplefb):
++ * the UEFI writer stops at ExitBootServices, so XNU is the only writer of the
++ * DBGC ring afterwards. Records are appended with the same start/size
++ * protocol; fail closed on header/capacity mismatch so UEFI content is
++ * preserved byte for byte. Mapping uses ml_io_map (early io_map path,
++ * Device-nGnRE via pmap_map_bd), never phystokv: 0xA2000000 sits below
++ * gPhysBase and is not part of the DarwinBoot window. The MMU-off entry
++ * marker in start.s writes seq=01; this C path continues at seq=02.
++ */
++#define TB710FU_RAMOOPS_BASE 0xA2000000ULL
++#define TB710FU_RAMOOPS_BYTES 0x200000ULL
++
++static unsigned int tb710fu_early_log_seq = 2;
++
++static void
++tb710fu_early_log_append(const char *record, unsigned int length)
++{
++	static volatile unsigned char *ring = NULL;
++	unsigned int start, size, capacity, first, index;
++
++	if (ring == NULL) {
++		extern vm_offset_t ml_io_map(vm_offset_t phys_addr, vm_size_t size);
++		vm_offset_t mapped = ml_io_map(TB710FU_RAMOOPS_BASE, TB710FU_RAMOOPS_BYTES);
++		if (mapped == 0) {
++			return;
++		}
++		ring = (volatile unsigned char *)mapped;
++	}
++	capacity = 0x200000u - 12u;
++	if ((ring[0] != 0x44) || (ring[1] != 0x42) || (ring[2] != 0x47) || (ring[3] != 0x43)) {
++		return; /* DBGC header missing: preserve the UEFI content. */
++	}
++	start  =  (unsigned int)ring[4]         | ((unsigned int)ring[5] << 8) |
++		  ((unsigned int)ring[6] << 16) | ((unsigned int)ring[7] << 24);
++	size   =  (unsigned int)ring[8]         | ((unsigned int)ring[9] << 8) |
++		  ((unsigned int)ring[10] << 16) | ((unsigned int)ring[11] << 24);
++	if ((start >= capacity) || (size > capacity)) {
++		return;
++	}
++	if ((size + (unsigned long)length) <= (unsigned long)capacity) {
++		for (index = 0; index < length; index++) {
++			ring[12 + size + index] = (unsigned char)record[index];
++		}
++		size += length;
++	} else {
++		first = capacity - size;
++		for (index = 0; index < first; index++) {
++			ring[12 + size + index] = (unsigned char)record[index];
++		}
++		for (index = 0; index < (length - first); index++) {
++			ring[12 + start + index] = (unsigned char)record[first + index];
++		}
++		start  = (start + (length - first)) % capacity;
++		size   = capacity;
++		ring[4]  = (unsigned char)(start);
++		ring[5]  = (unsigned char)(start >> 8);
++		ring[6]  = (unsigned char)(start >> 16);
++		ring[7]  = (unsigned char)(start >> 24);
++	}
++	ring[8]  = (unsigned char)(size);
++	ring[9]  = (unsigned char)(size >> 8);
++	ring[10] = (unsigned char)(size >> 16);
++	ring[11] = (unsigned char)(size >> 24);
++	__asm__ volatile("dmb ishst" ::: "memory");
++}
++
++static void
++tb710fu_early_log_marker(const char *stage)
++{
++	static const char hex[] = "0123456789abcdef";
++	char record[64];
++	unsigned int used = 0, sum = 0, seq, index;
++	const char *part;
++
++	part = "XNUMARK1 v2 stage=";
++	while (*part != 0) { record[used] = *part++; sum ^= (unsigned char)record[used++]; }
++	for (index = 0; index < 6; index++) {
++		char c = (stage[index] != 0) ? stage[index] : ' ';
++		record[used] = c; sum ^= (unsigned char)record[used]; used++;
++	}
++	part = " seq=";
++	while (*part != 0) { record[used] = *part++; sum ^= (unsigned char)record[used++]; }
++	seq = tb710fu_early_log_seq++;
++	record[used] = (char)(('0') + ((seq / 10u) % 10u));
++	sum ^= (unsigned char)record[used]; used++;
++	record[used] = (char)(('0') + (seq % 10u));
++	sum ^= (unsigned char)record[used]; used++;
++	part = " sum=";
++	while (*part != 0) { record[used] = *part++; sum ^= (unsigned char)record[used++]; }
++	record[used++] = '0'; /* the 0x prefix is not covered by the checksum */
++	record[used++] = 'x';
++	record[used++] = hex[(sum >> 4) & 0xf];
++	record[used++] = hex[sum & 0xf];
++	record[used++] = '\r';
++	record[used++] = '\n';
++	tb710fu_early_log_append(record, used);
++}
++
+ __startup_func
+ void
+ arm_init(
+@@ -571,6 +672,10 @@ arm_init(
+ 
+ 	arm_vm_init(xmaxmem, args);
+ 
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++	tb710fu_early_log_marker("postvm");
++#endif
++
+ 	if (debug_boot_arg) {
+ 		patch_low_glo();
+ 	}
+@@ -586,6 +691,10 @@ arm_init(
+ 	kernel_startup_initialize_upto(STARTUP_SUB_KPRINTF);
+ 	kprintf("kprintf initialized\n");
+ 
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++	tb710fu_early_log_marker("kprint");
++#endif
++
+ 	serialmode = 0;
+ 	if (PE_parse_boot_argn("serial", &serialmode, sizeof(serialmode))) {
+ 		/* Do we want a serial keyboard and/or console? */
