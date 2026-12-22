@@ -23,8 +23,11 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build_tools  # noqa: E402
 PAGE = 4096
 ABL_BOOT_BUFFER_BYTES = 0x6000000  # 96 MiB observed ABL fastboot boot limit
 BOOT_ARGS_BUDGET = 1020
@@ -98,10 +101,11 @@ def parse_vendor_boot_v4(data: bytes) -> dict:
     return {'ramdisk_size': ramdisk_size, 'ramdisk': data[PAGE:PAGE + ramdisk_size]}
 
 
-def mtools(mtools_bin: str, name: str) -> str:
-    path = Path(mtools_bin) / name if mtools_bin else Path('/tmp/mtools-root/usr/bin') / name
-    require(path.is_file(), f'mtools {name} not found at {path}')
-    return str(path)
+def mtools(mtools_bin: str | None, name: str) -> str:
+    try:
+        return str(build_tools.resolve_mtools([name], explicit=mtools_bin)[name])
+    except build_tools.ToolError as exc:
+        raise SystemExit('REFUSED: ' + str(exc)) from exc
 
 
 def run_mtools(tool: str, args: list[str]) -> bytes:
@@ -294,10 +298,20 @@ def main() -> int:
     parser.add_argument('--kernel', type=Path, default=ROOT / 'inputs/ci/prelink-50815881824/kernel/kernel.macho')
     parser.add_argument('--adt', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe/kernel.macho.adt')
     parser.add_argument('--seed', type=Path, default=ROOT / 'inputs/ci/seed-50807925456/data.dbr')
-    parser.add_argument('--mtools-bin', default='/tmp/mtools-root/usr/bin')
-    parser.add_argument('--tiano', default='/tmp/edk2-basetools/BaseTools/Source/C/bin/TianoCompress')
+    parser.add_argument('--mtools-bin', default=None,
+                        help='directory containing mtools executables; defaults to '
+                             'TB321FU_MTOOLS_BIN or PATH')
+    parser.add_argument('--tiano', default=None,
+                        help='path to TianoCompress; defaults to '
+                             'TB321FU_TIANO_COMPRESS or PATH')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'inputs/candidates')
     args = parser.parse_args()
+
+    try:
+        mtools_paths = build_tools.resolve_mtools(
+            ['mdir', 'mtype'], explicit=args.mtools_bin)
+    except build_tools.ToolError as exc:
+        require(False, str(exc))
 
     uefi_raw = args.uefi_boot.read_bytes()
     uefi = parse_boot_v4(uefi_raw)
@@ -346,10 +360,15 @@ def main() -> int:
             'device_result': 'rejected_by_stock_ABL_ramdisk_handoff_20261222',
         }
 
+    tiano_path: Path | None = None
     if args.mode in ('embed', 'both'):
-        require(Path(args.tiano).is_file(), f'TianoCompress not found: {args.tiano}')
-        packed = unxNfat1_encode(vendor['ramdisk'], args.tiano)
-        decoded = unxNfat1_decode(packed, args.tiano)
+        try:
+            tiano_path = build_tools.resolve_executable(
+                'TianoCompress', args.tiano, build_tools.ENV_TIANO_COMPRESS, 'TianoCompress')
+        except build_tools.ToolError as exc:
+            require(False, str(exc))
+        packed = unxNfat1_encode(vendor['ramdisk'], str(tiano_path))
+        decoded = unxNfat1_decode(packed, str(tiano_path))
         require(decoded == vendor['ramdisk'], 'UNXNFAT1 decode does not match payload FAT')
         raw_packed_bytes = len(packed)
         packed += b'\x00' * (-len(packed) % PAGE)
@@ -366,6 +385,8 @@ def main() -> int:
             'device_result': 'not_yet_tested',
         }
 
+    manifest['build_tools'] = build_tools.build_tools_manifest(
+        mtools=mtools_paths, tiano=tiano_path)
     (work / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     summary = {key: {'path': manifest[key]['path'], 'bytes': manifest[key]['bytes'], 'sha256': manifest[key]['sha256'],
                      'headroom_to_96mib': manifest[key]['headroom_to_96mib']}

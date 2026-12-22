@@ -252,10 +252,7 @@ def mtools_command(name: str, explicit: str | None) -> list[str]:
     found = shutil.which(name)
     if found:
         return [found]
-    fallback = Path('/tmp/mtools-root/usr/bin') / name
-    if fallback.is_file():
-        return [str(fallback)]
-    raise SystemExit(f'mtools {name} not found; install mtools or pass --mtools-bin')
+    raise SystemExit(f'mtools {name} not found; install mtools, add it to PATH, or pass --mtools-bin')
 
 
 def run_mtools(name: str, args: list[str], explicit: str | None) -> None:
