@@ -1,5 +1,5 @@
 diff --git a/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c b/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c
-index cd2a9e0..fb997ce 100644
+index cd2a9e0..7eba174 100644
 --- a/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c
 +++ b/package/UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.c
 @@ -10,9 +10,11 @@
@@ -14,7 +14,7 @@ index cd2a9e0..fb997ce 100644
  
  // Mu-Silicium SEC stores the incoming x0 value in this HOB as a UINT64.
  STATIC CONST EFI_GUID mEntryArgHobGuid = {
-@@ -52,6 +54,66 @@ STATIC RAM_BLOCK_DEVICE_PATH  mDevicePath = {
+@@ -52,6 +54,73 @@ STATIC RAM_BLOCK_DEVICE_PATH  mDevicePath = {
  
  STATIC UINT8                    *mRamBase;
  STATIC EFI_BLOCK_IO_MEDIA       mMedia;
@@ -29,6 +29,11 @@ index cd2a9e0..fb997ce 100644
 +
 +#define PACKED_HEADER_SIZE  24
 +#define PACKED_CHUNK_SIZE   (1024 * 1024)
++#define PACKED_MAX_LOGICAL_BYTES  (1024ULL * 1024 * 1024)
++#define PACKED_MAX_CHUNKS         1024U
++#define PAYLOAD_WINDOW_BASE       0xAC400000ULL
++#define PAYLOAD_WINDOW_BYTES      0x04000000ULL
++#define MAILBOX_MAGIC             0x314B44524E584E55ULL
 +
 +STATIC
 +EFI_STATUS
@@ -51,8 +56,8 @@ index cd2a9e0..fb997ce 100644
 +  }
 +  Offset = ReadUnaligned32 ((CONST UINT32 *)(mRamBase + PACKED_HEADER_SIZE + Index * 8));
 +  Length = ReadUnaligned32 ((CONST UINT32 *)(mRamBase + PACKED_HEADER_SIZE + Index * 8 + 4));
-+  if ((Offset < PACKED_HEADER_SIZE + mChunkCount * 8) || (Length < 8) ||
-+      ((UINT64)Offset + Length > mSourceBytes)) {
++  if (((UINT64)Offset < (UINT64)PACKED_HEADER_SIZE + (UINT64)mChunkCount * 8) ||
++      (Length < 8) || ((UINT64)Offset + Length > mSourceBytes)) {
 +    return EFI_COMPROMISED_DATA;
 +  }
 +  Status = mDecompress->GetInfo (mDecompress, mRamBase + Offset, Length,
@@ -64,10 +69,12 @@ index cd2a9e0..fb997ce 100644
 +  if (ScratchBytes > mScratchBytes) {
 +    if (mScratch != NULL) {
 +      FreePool (mScratch);
++      mScratch = NULL;
 +    }
 +    mScratch = AllocatePool (ScratchBytes);
 +    mScratchBytes = mScratch == NULL ? 0 : ScratchBytes;
 +    if (mScratch == NULL) {
++      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: scratch allocation failed (%u bytes)\n", ScratchBytes));
 +      return EFI_OUT_OF_RESOURCES;
 +    }
 +  }
@@ -81,7 +88,7 @@ index cd2a9e0..fb997ce 100644
  
  STATIC
  EFI_STATUS
-@@ -91,7 +153,25 @@ RamBlockRead (
+@@ -91,7 +160,25 @@ RamBlockRead (
      return EFI_INVALID_PARAMETER;
    }
  
@@ -108,7 +115,74 @@ index cd2a9e0..fb997ce 100644
    return EFI_SUCCESS;
  }
  
-@@ -144,28 +224,67 @@ PublishInitrd (
+@@ -128,6 +215,66 @@ STATIC EFI_BLOCK_IO_PROTOCOL  mBlockIo = {
+   RamBlockFlush
+ };
+ 
++STATIC
++BOOLEAN
++ValidatePayloadMailbox (
++  IN CONST UINT64  *Mailbox
++  )
++{
++  UINT64  Base;
++  UINT64  Length;
++  UINT64  WindowEnd;
++
++  if (Mailbox[0] != MAILBOX_MAGIC) {
++    return FALSE;
++  }
++  Base = Mailbox[1];
++  Length = Mailbox[2];
++  WindowEnd = PAYLOAD_WINDOW_BASE + PAYLOAD_WINDOW_BYTES;
++  if ((Base < PAYLOAD_WINDOW_BASE) || (Base >= WindowEnd) || ((Base & 0x7) != 0) ||
++      (Length < PACKED_HEADER_SIZE) || (Length > WindowEnd - Base)) {
++    return FALSE;
++  }
++  return CompareMem ((CONST VOID *)(UINTN)Base, "UNXNFAT1", 8) == 0;
++}
++
++STATIC
++BOOLEAN
++ValidatePackedTable (
++  IN CONST UINT8  *Base,
++  IN UINTN        SourceBytes,
++  IN UINT32       ChunkCount
++  )
++{
++  UINT64  TableEnd;
++  UINT64  PreviousEnd;
++  UINT32  Index;
++
++  if ((ChunkCount == 0) || (ChunkCount > PACKED_MAX_CHUNKS)) {
++    return FALSE;
++  }
++  TableEnd = (UINT64)PACKED_HEADER_SIZE + (UINT64)ChunkCount * 8;
++  if (TableEnd > SourceBytes) {
++    return FALSE;
++  }
++  PreviousEnd = TableEnd;
++  for (Index = 0; Index < ChunkCount; Index++) {
++    UINT32  Offset;
++    UINT32  Length;
++    UINT64  ChunkEnd;
++
++    Offset = ReadUnaligned32 ((CONST UINT32 *)(Base + PACKED_HEADER_SIZE + Index * 8));
++    Length = ReadUnaligned32 ((CONST UINT32 *)(Base + PACKED_HEADER_SIZE + Index * 8 + 4));
++    ChunkEnd = (UINT64)Offset + Length;
++    if (((UINT64)Offset < TableEnd) || (Length < 8) || (ChunkEnd > SourceBytes) ||
++        ((UINT64)Offset < PreviousEnd)) {
++      return FALSE;
++    }
++    PreviousEnd = ChunkEnd;
++  }
++  return TRUE;
++}
++
+ STATIC
+ VOID
+ PublishInitrd (
+@@ -144,28 +291,70 @@ PublishInitrd (
    UINT64      End;
    EFI_HANDLE  Handle;
  
@@ -123,17 +197,18 @@ index cd2a9e0..fb997ce 100644
 -  EndProp   = FdtGetProp (Fdt, Chosen, "linux,initrd-end", &EndLength);
 -  if ((StartProp == NULL) || (EndProp == NULL) ||
 -      ((StartLength != 4) && (StartLength != 8)) || ((EndLength != 4) && (EndLength != 8)))
-+  if ((Mailbox[0] == 0x314B44524E584E55ULL) && (Mailbox[1] != 0) &&
-+      (Mailbox[2] >= PACKED_HEADER_SIZE) && (Mailbox[2] <= 256ULL * 1024 * 1024) &&
-+      (Mailbox[1] <= MAX_UINT64 - Mailbox[2]) &&
-+      (CompareMem ((CONST VOID *)(UINTN)Mailbox[1], "UNXNFAT1", 8) == 0))
-   {
+-  {
 -    DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no initrd in /chosen\n"));
 -    return;
++  if (ValidatePayloadMailbox (Mailbox)) {
 +    Start = Mailbox[1];
 +    End   = Mailbox[1] + Mailbox[2];
 +    DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: using embedded payload mailbox 0x%lx-0x%lx\n", Start, End));
 +  } else {
++    if (Mailbox[0] == MAILBOX_MAGIC) {
++      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: rejecting embedded payload mailbox base=0x%lx len=0x%lx\n",
++              Mailbox[1], Mailbox[2]));
++    }
 +    Chosen = FdtPathOffset (Fdt, "/chosen");
 +    StartProp = (Chosen >= 0) ? FdtGetProp (Fdt, Chosen, "linux,initrd-start", &StartLength) : NULL;
 +    EndProp   = (Chosen >= 0) ? FdtGetProp (Fdt, Chosen, "linux,initrd-end", &EndLength) : NULL;
@@ -163,9 +238,11 @@ index cd2a9e0..fb997ce 100644
 +    mLogicalBytes = ReadUnaligned64 ((CONST UINT64 *)(mRamBase + 8));
 +    mChunkCount = ReadUnaligned32 ((CONST UINT32 *)(mRamBase + 20));
 +    if ((ChunkSize != PACKED_CHUNK_SIZE) || (mLogicalBytes == 0) ||
-+        (mLogicalBytes > 1024ULL * 1024 * 1024) || ((mLogicalBytes % RAM_BLOCK_SIZE) != 0) ||
++        (mLogicalBytes > PACKED_MAX_LOGICAL_BYTES) || ((mLogicalBytes % RAM_BLOCK_SIZE) != 0) ||
++        (mChunkCount == 0) || (mChunkCount > PACKED_MAX_CHUNKS) ||
 +        (mChunkCount != (mLogicalBytes + PACKED_CHUNK_SIZE - 1) / PACKED_CHUNK_SIZE) ||
-+        ((UINT64)PACKED_HEADER_SIZE + (UINT64)mChunkCount * 8 > mSourceBytes)) {
++        ((UINT64)PACKED_HEADER_SIZE + (UINT64)mChunkCount * 8 > mSourceBytes) ||
++        !ValidatePackedTable (mRamBase, mSourceBytes, mChunkCount)) {
 +      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: invalid packed geometry\n"));
 +      return;
 +    }
@@ -176,6 +253,7 @@ index cd2a9e0..fb997ce 100644
 +    }
 +    mChunkCache = AllocatePool (PACKED_CHUNK_SIZE);
 +    if (mChunkCache == NULL) {
++      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: chunk cache allocation failed\n"));
 +      return;
 +    }
 +    Status = ReadPackedChunk (0);
@@ -190,7 +268,7 @@ index cd2a9e0..fb997ce 100644
    //
    // The bootloader does not always end the initrd on a sector boundary: the
    // nubia NX769J hands over an end address whose low bits are 0x430. Round the
-@@ -173,10 +292,10 @@ PublishInitrd (
+@@ -173,10 +362,10 @@ PublishInitrd (
    // real end and the rounded end are inside the RAM the bootloader reserved for
    // the initrd, and the volume is read-only.
    //
@@ -204,7 +282,7 @@ index cd2a9e0..fb997ce 100644
    }
  
    mRamBase                = (UINT8 *)(UINTN)Start;
-@@ -188,7 +307,7 @@ PublishInitrd (
+@@ -188,7 +377,7 @@ PublishInitrd (
    mMedia.WriteCaching     = FALSE;
    mMedia.BlockSize        = RAM_BLOCK_SIZE;
    mMedia.IoAlign          = 1;
