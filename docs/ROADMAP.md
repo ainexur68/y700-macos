@@ -1,17 +1,17 @@
 # 整体移植路线图与阶段计划（ROADMAP）
 
-> **更新时间**：2026-12-22（阶段 1 已完成；阶段 2 工具链完成但**尚未执行首刷**，当前仍为零分区写入）  
+> **更新时间**：2026-12-22（路线修订：阶段 2 首刷暂停；先完成参考项目复核与零写入 XNU 入口验证）
 > **目标设备**：Lenovo Legion Y700 8 Gen 3（`TB321FU` / `TB321FU_PRC`，SM8650 8 核，12 GiB RAM + 256 GiB UFS，CSOT `NT36523N` 面板）  
 > **关联文档**：[HANDOFF.md](../HANDOFF.md)（实时交接状态与下一步操作）、[RECOVERY.md](./RECOVERY.md)（备份、回退与 9008 救砖）、[XNU_EARLY_TEST_PLAN.md](./XNU_EARLY_TEST_PLAN.md)（当前实机证据链与零刷写 XNU 早期测试方案）、[TB321FU_vs_TB710FU.md](../port/TB321FU_vs_TB710FU.md)（板级硬件差异对照）
 
 ---
 
-## 一、核心策略（唯一主线）
+## 一、核心策略（当前唯一主线）
 
-**先以“零动 `slot_a` 原厂 Android + 保守启动参数”跑通 `slot_b` 双系统首次点亮 macOS 桌面，再按收益从高到低逐项拉满外设与流畅度。**
+**先在不写入任何分区、不切换槽位的前提下，证明 TB321FU 能从临时 UEFI payload 进入 DarwinBoot，并取得 XNU 入口/早期执行的可追溯证据；再评审是否进入阶段 2 写入。** 参考项目报告必须先完成证据与适用性复核，不能直接把参考项目的实现复制到 TB321FU。
 
 - **绝不一口吃成胖子**：首次点亮前不把 GPU Metal、DPU 直出、165 Hz 高刷、12 GiB 内存扩容、Wi-Fi/BT、双功放音频、双 C 口 OTG 全堆在同一次启动里，确保一旦卡死/黑屏可以通过 USB CDC 串口日志 + `ramoops` 清晰二分定位。
-- **随时可无损回退**：整个过程 `slot_a` 原厂 Android 保持只读不动；随时可通过 `fastboot.exe --set-active=a` 一键切回原厂系统，外加 96 分区 + 12 份 GPT 备份与 9008 救砖底包兜底。
+- **当前保持零写入**：`slot_a` 与 GPT 不动，不执行 `fastboot flash`、`erase`、`--set-active`。现有 96 分区与 12 份 GPT 备份、9008 救砖底包继续保留，但不将“有备份”视为可以提前刷写的理由。
 
 ---
 
@@ -55,32 +55,20 @@
   - 只读备份与离线提取已完成：从 `modem_a.img` / `bluetooth_a.img` 提取 365 + 66 个固件文件，从 `super_7.img` EROFS 提取 233 个 `/vendor/firmware` 文件及 75 个 `acdbdata`、109 个 `sensors` 文件至 `backups/TB321FU-ZUXOS-1.5.10.184/`。
 - [x] **阶段 1 退出门槛已满足**：绿色 `kernel.macho` + `data.dbr` 本地就绪；`userdata-root.img` 云端按需拉取；实机 live FDT 非零 `LIVEFDT` 证据已取得；校准后的 `--lzma` UEFI 与 `stage1-gop-safe` `vendor_boot_b` 产物已生成并校验。
 
-### 阶段 2：双系统安全落地 & 首次点亮 macOS 桌面（工具链已完成、已授权，**尚未执行首刷** ⏳）
-> **硬性审批门禁**：修改 `LUN0` GPT 分区表与写入 `slot_b` 前，必须向用户展示精确 LBA 拆分方案、回退步骤并取得明确确认。当前采用“不改 GPT”方案，且截至 2026-12-22 **未写入任何分区**。
->
-> **当前事实（不得写成已完成）**：当前仅完成阶段 1 的 UEFI-only 临时热启，**尚未证明已进入 XNU 早期**；`kernel.macho`、`boot_args`、`mach_kernel`、`UNXNFAT1`、`kprintf` 在全部实机日志中均 0 命中，`DarwinBoot.efi` 仅见驱动加载记录。详见 [XNU_EARLY_TEST_PLAN.md](./XNU_EARLY_TEST_PLAN.md)。
+### 阶段 2：DarwinBoot / XNU 零写入验证（当前阶段）
+> **当前状态**：此前阶段 2 首刷计划暂停。现有 TB321FU 实机证据只到 UEFI/UniXNU 菜单与 `EfiResetCold`；尚未证明 DarwinBoot 执行、内核装载或 XNU 早期初始化。此前“根镜像校验后按 `stage1-gop-safe` 首刷”的条件性授权不再作为当前执行指令。
 
-- [ ] **2.1 保护 `slot_a` 并直接写入整段 `userdata`（不改 GPT）**（待执行）：
-  - 确认 `slot_a` 所有原厂分区零修改；不再拆 `unixnu` 分区，改由 `tb710fu-root-partition=userdata` 直接定位现有 `userdata`（LBA `3613096..60884986`，~218.5 GiB），用 `fastboot flash userdata userdata-root.img` 写入；GPT 主备表保持原厂 12 份备份不变。
-- [ ] **2.2 打包并刷入 `slot_b` 三件套**（产物已备齐，待执行）：
-  - `boot_b`：校准后的 `--lzma` UEFI（`inputs/ci/uefi-50825918802/tb321fu-uefi-lzma-boot.img`，3,153,920 B，SHA-256 `87c803655265f70a107ce002279521387374b5c1ac4b687f1b9e64d6d00f8a81`）；
-  - `vendor_boot_b`：`stage1-gop-safe/vendor_boot_b.img`（100,663,296 B，SHA-256 `6de513ca48e7f8289ad7be0c7de4db671dfdc8f808f6d7a8720b20fd1c7d36c9`），FAT payload 含 `unixnu.toml`、LZMA `kernel.macho`、`kernel.macho.adt`、`data.dbr`；
-  - `vbmeta_b`：关闭校验；
-  - 切换 `fastboot.exe --set-active=b` 进行首次冷启。
-  - 以上写入仅由 `scripts/flash_stage2.sh --apply` 在根镜像 SHA-256 校验通过后执行；**未执行前禁止运行 `--apply`**。
-- [ ] **2.3 首次启动联调与验收**（待执行）：
-  - 通过长边口（C1）捕获 XNU USB CDC 串口日志（VID/PID/序列号仍待实机确认，见 [RECOVERY.md](./RECOVERY.md) 第 4.1 节）；若遇显示/GPU 早期卡死，先切换保守纯 GOP 启动参数跑通桌面。
-  - **阶段 2 验收标准**：
-    1. XNU 稳定挂载 `userdata` 上的 APFS 根卷与持久化 Data 卷；
-    2. 屏幕点亮进入 macOS 桌面 / 登录界面；
-    3. `KTZ8866` 背光亮度调节、`NT36523N` 多点触控与实体按键工作正常；
-    4. 验证 `fastboot --set-active=a` 可一键无损回原厂 Android。
+- [ ] **2.1 当前主线任务收口**：继续完成 DarwinBoot 启动能力源码审查、XNU 入口/早期日志标记核对、USB/设备身份识别与日志链路检查；当前主线工作不因路线修订而中断。仅主机/只读操作。
+- [ ] **2.2 参考项目证据复核**：审查 [REFERENCE_PROJECT_COMPARISON.md](./REFERENCE_PROJECT_COMPARISON.md)，核实各仓库 commit、关键源码、实机证据等级、许可证与 TB321FU 可复用边界；形成复用/改写/实测/暂缓清单。
+- [ ] **2.3 主机侧 payload 验证**：确认 UEFI boot image 的 ramdisk/payload 传递、`UNXNFAT1` 识别、FAT 内容、kernel/ADT 哈希、boot_args、镜像大小与 ABL 临时启动缓冲限制；先运行主机测试。
+- [ ] **2.4 `fastboot boot` 零写入实测**：只有 2.1–2.3 通过后才进行临时内存启动；测试前后确认 `current-slot=a`，严禁 `flash`、`erase`、`--set-active`、GPT 修改。目标依次为 payload 被 UEFI 识别、出现真实启动项、DarwinBoot 执行、XNU 入口与早期标记。
+- [ ] **2.5 证据验收**：保存原始日志、大小、SHA-256、commit/构建产物关系。CDC 身份未确认时不能假定可用；CDC 不是 XNU 启动先决条件，必须保留 ramoops 等只读回收路径。
+- [ ] **2.6 写入阶段重新审批（尚未批准执行）**：仅当 DarwinBoot/XNU 证据链通过、参考项目复核完成、恢复方案再次审查后，提交新的精确写入计划；必须重新取得用户明确确认。此前不下载 14.13 GB `userdata-root.img`，不运行 `scripts/flash_stage2.sh --apply`。
 
-#### 阶段 2 当前阻塞与零刷写前置验证
-- **阻塞点**：现有临时启动的 `fastboot boot` 镜像均为 UEFI-only（`ramdisk_size = 0`、无 `UNXNFAT1` 载荷），只能到达 `UniXNU` 内置菜单并选择 `exit` 返回固件，随后 `[Bds] Unable to boot!` → `EfiResetCold` 回到 Android；因此当前无法用零刷写路径证明进入 XNU 早期。
-- **下一步**：按 [XNU_EARLY_TEST_PLAN.md](./XNU_EARLY_TEST_PLAN.md) 执行“零刷写前置验证”——先验证 `fastboot boot` 是否能临时消费带 payload 的 boot/vendor_boot 变体，并补齐 XNU 入口/早期初始化/失败回收日志标记与捕获链路；该验证通过前不进入 2.1/2.2 写入。
+**阶段 2 当前退出门槛**：不得以 UEFI 菜单、驱动加载、RamDisk DXE 建立块设备、主机编译成功或参考设备成功代替 TB321FU 的 DarwinBoot/XNU 实机证据。
 
-### 阶段 3：追平原生流畅体验（高收益外设逐项开启 🚀）
+---
+### 阶段 3：追平原生流畅体验（阶段 2 通过且另行批准后启动）
 按体感收益从高到低逐项启用、逐项回归验证：
 - [ ] **3.1 Adreno 750 NativeMetal + DPU 直出 & 横屏/高刷**：
   - 合入 Y700 原厂 `gen70900_zap.mbn` 固件与 OPP 表（含 903 MHz），依次验证 `gpu-metal=1`、`dpu-scanout=2`；
@@ -92,8 +80,16 @@
 - [ ] **3.4 电池电量与真休眠唤醒**：
   - 校准 ADSP `pmic-glink battmgr`（核对充放电电流正负号）与 `platform-sleep=1` 单击电源键亮屏唤醒。
 
-### 阶段 4：补齐日用外设与双系统封装 ✨
+### 阶段 4：补齐日用外设与双系统封装（阶段 3 稳定后启动）
 - [ ] **4.1 扬声器与音频**：将 `TB710FU` 的 4×`AW88461` 替换为 Y700 的 2×`AW882xx`（`&i2c8` `0x34`/`0x37`，复位 `tlmm 120`/`128`）+ `WCD9395`（SWR1/SWR2）。
 - [ ] **4.2 双 Type-C OTG / USB 3.0**：补齐 `tlmm 58`（C1/C2 通道切换）、`tlmm 29`（C1 方向）及 `&i2c6` 外围芯片（`ptn3222`/`ps5169`/`fsa4480`）适配。
 - [ ] **4.3 传感器与自动亮度/自动旋转**：提取本机 `sensors.pack`，适配 `lsm6dso`（IMU）+ `stk_stk3a5x`（光感）。
 - [ ] **4.4 视频硬解与双系统工具链**：启用 Iris33（`vpu33_p4.mbn`），并参考 `onepluspad-2pro-macos` 沉淀一键打包、升级与 Android/macOS 切换脚本。
+
+
+## 五、统一执行禁令与文档优先级
+
+- 当前禁止：下载完整 `userdata-root.img`、运行 `scripts/flash_stage2.sh --apply`、任何 `fastboot flash`/`erase`/`--set-active`、GPT 修改、`recovery_b` 实际刷写。
+- 当前允许：源码只读审查、主机侧构建/静态验证、只读设备信息采集；通过前置门槛后可执行 `fastboot boot` 临时启动（不写分区）。
+- `HANDOFF.md` 记录当前状态；本文件定义路线；`XNU_EARLY_TEST_PLAN.md` 定义零写入测试；`RECOVERY.md` 定义恢复边界。冲突时以最新路线修订为准。
+- 参考项目结论必须标明证据等级，不能代替 TB321FU 实机验证。
