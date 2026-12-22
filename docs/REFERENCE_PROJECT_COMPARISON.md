@@ -1,5 +1,7 @@
 # TB321FU UniXNU 移植外部参考项目横向研究报告
 
+> **当前路线适用性声明（2026-12-22）**：本报告是参考项目只读快照，不构成代码合入或设备写入授权。主线必须复核本报告中的 commit、源码与证据等级，再决定通用逻辑是否可复用。所有板级值（内存、ADT/DTB、IRQ、时钟、电源、USB VID/PID/端点、显示、UFS/APFS）不得直接照搬；必须由 TB321FU 自身证据确认。阶段 2 当前保持零分区写入，参考项目研究完成不等于允许刷写。
+
 > **报告性质**：第三线程只读、源码级横向研究，供 Lenovo Legion Y700 三代（`TB321FU`，SM8650 / Adreno 750）的 UniXNU/macOS 移植做技术决策；不构成任何实机验证结论。  
 > **检查日期**：2026-12-22（所有参考仓库固定到该日读取的提交；之后的上游变化不在本报告内）。  
 > **操作边界**：本线程未连接、重启或操作 TB321FU 实机；未执行 ADB / Fastboot / Recovery / 刷机 / 分区读写；未修改 TB321FU 主线代码、`HANDOFF.md`、`docs/ROADMAP.md`、`docs/RECOVERY.md`；未把任何参考仓库代码复制进主线；本文件为第三线程工作区新增的 `docs/REFERENCE_PROJECT_COMPARISON.md`。主线文件在本报告写作期间仍由主任务并行更新，凡涉及 TB321FU 当前进度，以主线最新 `HANDOFF.md` 为准。  
@@ -680,7 +682,7 @@ first_lba = 3613096; last_lba = 60884986; lba_bytes = 4096
 ```
 
 ```text
-# TB321FU:HANDOFF.md（2026-12-22 00:45 版本，证据边界原文节选）
+# TB321FU:HANDOFF.md（2026-12-22 00:45 旧快照；当前状态以最新 HANDOFF/ROADMAP 为准）
 - 尚未证明已进入 XNU 早期（当前事实）：现有 TB321FU 实机日志 ... 只到 UEFI/`UniXNU` 内置菜单并选择 `exit`
   ... 检索 `kernel.macho`、`boot_args`、`mach_kernel`、`UNXNFAT1`、`kprintf`、`panic` 均 0 命中
 - 当前临时启动镜像不含内核载荷：... 均为 `ramdisk_size = 0`、无 `UNXNFAT1`
