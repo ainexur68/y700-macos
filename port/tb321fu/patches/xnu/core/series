@@ -26,3 +26,4 @@
 0026-tb710fu-necp-allow-local-network.patch
 0027-tb321fu-xnu-entry-log-marker.patch
 0028-tb321fu-xnu-postvm-log-marker.patch
+0029-tb321fu-early-sflags-and-trap-reset.patch

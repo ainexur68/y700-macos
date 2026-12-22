@@ -1,0 +1,257 @@
+From: TB321FU board bring-up (agent, 2026-12-23)
+Subject: [PATCH] tb321fu: forward XNU_TB710FU_EARLY_LOG to SFLAGS and auto-reset early traps
+
+Base: pinned XNU xnu-12377.121.6 (ac9718fb1af618d5ce8678d0dc6e8a58f252216f)
+after 0027 and 0028.
+Reason:
+1. SFLAGS_GEN in makedefs/MakeInc.def did not forward -DXNU_TB710FU_EARLY_LOG=1
+   from CFLAGS_EXTRA, so 0027 in start.s was compiled out at the call site.
+2. LowExceptionVectorBase and early start.s failure traps looped on `b .`,
+   preventing unattended USB recovery back to Android _a. Replace them with
+   position-independent PSCI SYSTEM_RESET (0x84000009) under
+   XNU_TB710FU_EARLY_LOG.
+3. Add MMU-off visual stripes (Blue at start_first_cpu, Yellow + mmupre marker
+   before common_start) and opt-in boot-arg tb321fu-early-reset=1|2 in
+   arm_init.c so zero-write diagnostic boots automatically return to Android
+   with ramoops preserved.
+
+--- a/makedefs/MakeInc.def
++++ b/makedefs/MakeInc.def
+@@ -855,7 +855,8 @@
+ #
+ # Default SFLAGS
+ #
+-SFLAGS_GEN = -D__ASSEMBLER__ -DASSEMBLER $(OTHER_CFLAGS)
++SFLAGS_GEN = -D__ASSEMBLER__ -DASSEMBLER $(OTHER_CFLAGS) \
++	     $(filter -DXNU_TB710FU_EARLY_LOG=1,$(CFLAGS_EXTRA))
+ 
+ SFLAGS_RELEASE	=
+ SFLAGS_DEVELOPMENT	=
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -239,44 +239,69 @@
+  * code triggers an exception. This is copied to the second physical page
+  * during CPU bootstrap (see cpu.c).
+  */
++.macro TB321FU_EARLY_TRAP_RESET
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++	mrs		x9, SCTLR_EL1
++	tbnz	x9, #0, 995f
++	movz	x9, #0x7000
++	movk	x9, #0xD527, lsl #16
++	movz	w10, #0x0000
++	movk	w10, #0xFFFF, lsl #16
++	movz	w11, #0xD000
++	movk	w11, #0x0007, lsl #16
++994:
++	str		w10, [x9], #4
++	subs	w11, w11, #4
++	b.ne	994b
++995:
++	dsb		sy
++	movz	w0, #0x0009
++	movk	w0, #0x8400, lsl #16
++	smc		#0
++	b		.
++#else
++	b		.
++#endif
++.endm
++
+ 	.align 12, 0
+ 	.global	EXT(LowExceptionVectorBase)
+ LEXT(LowExceptionVectorBase)
+ 	/* EL1 SP 0 */
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	/* EL1 SP1 */
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	/* EL0 64 */
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	/* EL0 32 */
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align	7
+-	b		.
++	TB321FU_EARLY_TRAP_RESET
+ 	.align 12, 0
+ 
+ #if defined(KERNEL_INTEGRITY_KTRR) || defined(KERNEL_INTEGRITY_CTRR) || defined(KERNEL_INTEGRITY_PV_CTRR)
+@@ -481,6 +506,10 @@
+ 	mov	x30, x17
+ 	b	EXT(tb321fu_early_log_entry)
+ 91:
++	adr	x17, 92f
++	mov	x30, x17
++	b	EXT(tb321fu_early_paint_blue)
++92:
+ #endif
+ 
+ 	// Set low reset vector before attempting any loads
+@@ -574,7 +603,11 @@
+ 	tbz		w1, #0x1f, Lkernelcache_base_found	// if MH_DYLIB_IN_CACHE unset, base is kernel mach header
+ 	ldr		w1, [x0, #0x20]						// load first segment cmd (offset sizeof(kernel_mach_header_t))
+ 	cmp		w1, #0x19							// must be LC_SEGMENT_64
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++	b.ne	EXT(tb321fu_early_psci_reset)
++#else
+ 	bne		.
++#endif
+ 	ldr		x1, [x0, #0x38]						// load first segment vmaddr
+ 	sub		x1, x0, x1							// compute slide
+ 	MOV64	x0, VM_KERNEL_LINK_ADDRESS
+@@ -632,6 +665,11 @@
+ 	/* Ensure TTEs are visible */
+ 	dsb		ish
+ 
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++	adr	x17, 93f
++	b	EXT(tb321fu_early_mmupre_checkpoint)
++93:
++#endif
+ 
+ 	b		common_start
+ 
+@@ -764,7 +802,11 @@
+ #if !VMAPPLE
+ 	MOV64	x1, SCTLR_EL1_DEFAULT
+ 	cmp		x0, x1
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++	b.ne	EXT(tb321fu_early_psci_reset)
++#else
+ 	bne		.
++#endif
+ #endif /* !VMAPPLE */
+ 
+ #if (!CONFIG_KERNEL_INTEGRITY || (CONFIG_KERNEL_INTEGRITY && !defined(KERNEL_INTEGRITY_WT)))
+@@ -963,4 +1005,57 @@
+ 	.ascii	"XNUMARK1 v2 stage=entry  seq=01 sum=0x23\r\n"
+ 	.align	3
+ 
++	.align	2
++	.globl	EXT(tb321fu_early_paint_blue)
++LEXT(tb321fu_early_paint_blue)
++	// MMU off; x30 holds PA resume address; clobbers x9-x11
++	movz	x9, #0xA000
++	movk	x9, #0xD51F, lsl #16
++	movz	w10, #0x00FF
++	movk	w10, #0xFF00, lsl #16
++	movz	w11, #0xD000
++	movk	w11, #0x0007, lsl #16
++1:
++	str		w10, [x9], #4
++	subs	w11, w11, #4
++	b.ne	1b
++	dsb		sy
++	ret
++
++	.align	2
++	.globl	EXT(tb321fu_early_mmupre_checkpoint)
++LEXT(tb321fu_early_mmupre_checkpoint)
++	// MMU off; x17 holds PA resume address; preserves x6? clobbers x0,x1,x6,x9-x16; preserves x18-x28,x30,sp
++	mov	x6, x30
++	adr	x30, 94f
++	adr	x0, 95f
++	mov	x1, #42
++	b	EXT(tb321fu_early_log_append)
++94:
++	mov	x30, x6
++	movz	x9, #0x7000
++	movk	x9, #0xD527, lsl #16
++	movz	w10, #0xFF00
++	movk	w10, #0xFFFF, lsl #16
++	movz	w11, #0xD000
++	movk	w11, #0x0007, lsl #16
++1:
++	str		w10, [x9], #4
++	subs	w11, w11, #4
++	b.ne	1b
++	dsb		sy
++	br		x17
++95:
++	.ascii	"XNUMARK1 v2 stage=mmupre seq=10 sum=0x65\r\n"
++	.align	3
++
++	.align	2
++	.globl	EXT(tb321fu_early_psci_reset)
++LEXT(tb321fu_early_psci_reset)
++	dsb		sy
++	movz	w0, #0x0009
++	movk	w0, #0x8400, lsl #16
++	smc		#0
++	b		.
++
+ /* vim: set ts=4: */
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -445,6 +445,16 @@
+ 	tb710fu_early_log_append(record, used);
+ }
+ 
++static void
++tb321fu_early_maybe_reset(int threshold)
++{
++	int mode = 0;
++
++	if (PE_parse_boot_argn("tb321fu-early-reset", &mode, sizeof(mode)) && (mode == threshold)) {
++		__asm__ volatile("dsb sy\n\tmovz w0, #0x0009\n\tmovk w0, #0x8400, lsl #16\n\tsmc #0\n\tb ." ::: "x0");
++	}
++}
++
+ __startup_func
+ void
+ arm_init(
+@@ -674,6 +684,7 @@
+ 
+ #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
+ 	tb710fu_early_log_marker("postvm");
++	tb321fu_early_maybe_reset(1);
+ #endif
+ 
+ 	if (debug_boot_arg) {
+@@ -693,6 +704,7 @@
+ 
+ #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
+ 	tb710fu_early_log_marker("kprint");
++	tb321fu_early_maybe_reset(2);
+ #endif
+ 
+ 	serialmode = 0;
