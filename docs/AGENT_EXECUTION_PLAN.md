@@ -1,6 +1,6 @@
 # 阶段 2C 后半程：加速 XNU 首次实测执行计划
 
-> **基线**：`main` HEAD `9ffa9dfc9ba00952ebfec5f5b68bd6685edf1b2a`（2026-12-22）。
+> **技术审查基线**：`main` HEAD `9ffa9dfc9ba00952ebfec5f5b68bd6685edf1b2a`（2026-12-22）；本执行计划随后在 `0c742c8` 建立、在 `ccac7f6` 对齐 Agent 规则。**本地 Agent 开工时必须重新执行 T0，并以远端当前 `main` HEAD 为实际起始基线**。
 > **目标**：在零分区写入前提下，尽快取得 TB321FU 的 DarwinBoot、XNU entry、early-init 分段实机证据；先拿阶段性反馈，不等待外围硬件完善。
 > **状态**：T0–T5 已完成；PackedRAMDisk 前置修复、T2 后 UEFI 重建已完成。不得重复执行已验收的 T1–T5。
 > **授权**：本计划不授权设备访问、ADB/Fastboot、重启或 `fastboot boot`。每轮设备启动须用户对具体镜像 SHA、命令、serial、slot 和回退方式单独确认。
