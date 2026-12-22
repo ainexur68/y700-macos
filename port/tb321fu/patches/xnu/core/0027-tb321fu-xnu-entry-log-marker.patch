@@ -73,7 +73,7 @@ build is required before any device use (S0/S1 only, no device evidence).
 +	cmp	w14, w13
 +	b.hi	5f					// record wraps around the tail
 +	add	x14, x9, #12
-+	add	x14, x14, x11
++	add	x14, x14, x12
 +	mov	x15, x1
 +1:
 +	ldrb	w10, [x0], #1

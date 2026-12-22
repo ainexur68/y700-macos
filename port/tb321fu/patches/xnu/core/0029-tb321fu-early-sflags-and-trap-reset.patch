@@ -29,7 +29,7 @@ Reason:
  SFLAGS_DEVELOPMENT	=
 --- a/osfmk/arm64/start.s
 +++ b/osfmk/arm64/start.s
-@@ -239,44 +239,69 @@
+@@ -239,44 +239,72 @@
   * code triggers an exception. This is copied to the second physical page
   * during CPU bootstrap (see cpu.c).
   */
@@ -51,6 +51,9 @@ Reason:
 +	dsb		sy
 +	movz	w0, #0x0009
 +	movk	w0, #0x8400, lsl #16
++	mov		x1, xzr
++	mov		x2, xzr
++	mov		x3, xzr
 +	smc		#0
 +	b		.
 +#else
@@ -115,7 +118,7 @@ Reason:
  	.align 12, 0
  
  #if defined(KERNEL_INTEGRITY_KTRR) || defined(KERNEL_INTEGRITY_CTRR) || defined(KERNEL_INTEGRITY_PV_CTRR)
-@@ -481,6 +506,10 @@
+@@ -481,6 +509,10 @@
  	mov	x30, x17
  	b	EXT(tb321fu_early_log_entry)
  91:
@@ -126,7 +129,7 @@ Reason:
  #endif
  
  	// Set low reset vector before attempting any loads
-@@ -574,7 +603,11 @@
+@@ -574,7 +606,11 @@
  	tbz		w1, #0x1f, Lkernelcache_base_found	// if MH_DYLIB_IN_CACHE unset, base is kernel mach header
  	ldr		w1, [x0, #0x20]						// load first segment cmd (offset sizeof(kernel_mach_header_t))
  	cmp		w1, #0x19							// must be LC_SEGMENT_64
@@ -138,7 +141,7 @@ Reason:
  	ldr		x1, [x0, #0x38]						// load first segment vmaddr
  	sub		x1, x0, x1							// compute slide
  	MOV64	x0, VM_KERNEL_LINK_ADDRESS
-@@ -632,6 +665,11 @@
+@@ -632,6 +668,11 @@
  	/* Ensure TTEs are visible */
  	dsb		ish
  
@@ -150,7 +153,7 @@ Reason:
  
  	b		common_start
  
-@@ -764,7 +802,11 @@
+@@ -764,7 +805,11 @@
  #if !VMAPPLE
  	MOV64	x1, SCTLR_EL1_DEFAULT
  	cmp		x0, x1
@@ -162,7 +165,7 @@ Reason:
  #endif /* !VMAPPLE */
  
  #if (!CONFIG_KERNEL_INTEGRITY || (CONFIG_KERNEL_INTEGRITY && !defined(KERNEL_INTEGRITY_WT)))
-@@ -963,4 +1005,57 @@
+@@ -963,4 +1008,60 @@
  	.ascii	"XNUMARK1 v2 stage=entry  seq=01 sum=0x23\r\n"
  	.align	3
  
@@ -216,6 +219,9 @@ Reason:
 +	dsb		sy
 +	movz	w0, #0x0009
 +	movk	w0, #0x8400, lsl #16
++	mov		x1, xzr
++	mov		x2, xzr
++	mov		x3, xzr
 +	smc		#0
 +	b		.
 +
@@ -232,7 +238,7 @@ Reason:
 +	int mode = 0;
 +
 +	if (PE_parse_boot_argn("tb321fu-early-reset", &mode, sizeof(mode)) && (mode == threshold)) {
-+		__asm__ volatile("dsb sy\n\tmovz w0, #0x0009\n\tmovk w0, #0x8400, lsl #16\n\tsmc #0\n\tb ." ::: "x0");
++		__asm__ volatile("dsb sy\n\tmovz w0, #0x0009\n\tmovk w0, #0x8400, lsl #16\n\tmov x1, xzr\n\tmov x2, xzr\n\tmov x3, xzr\n\tsmc #0\n\tb ." ::: "x0", "x1", "x2", "x3");
 +	}
 +}
 +
