@@ -97,96 +97,51 @@
 
 ---
 
-## 4. 下一步：不刷写前提下的零刷写测试方案与日志捕获
+## 4. 当前路线：先主机验证，再零写入实测（禁止刷写）
 
-### 4.1 硬约束（必须全部遵守）
+### 4.1 总体顺序与线程边界
+1. **主线当前任务继续**：完成 DarwinBoot 能力审查、XNU 入口/早期日志标记检查、设备/USB 身份识别与日志覆盖检查。路线修订不要求中断正在进行的主线工作；但不得执行刷写、擦除、切槽或 GPT 修改。
+2. **参考项目报告复核**：审查 `docs/REFERENCE_PROJECT_COMPARISON.md`，确认仓库 URL、commit、源码路径、证据等级、许可证和 TB321FU 适用边界。通用逻辑仅列为候选复用；板级参数必须由 TB321FU 自身证据确认。
+3. **主机侧 payload 验证**：核对 boot image header、ramdisk size、payload FAT、`UNXNFAT1`、`unixnu.toml`、kernel/ADT/data.dbr 哈希、boot_args 与 ABL 临时启动缓冲上限。不得通过刷写绕过临时启动大小限制。
+4. **零写入实机测试**：前述检查通过后，才使用 `fastboot boot <candidate.img>` 从内存启动；测试前后确认 `current-slot=a`。禁止 `fastboot flash`、`erase`、`--set-active`、GPT 修改和 `recovery_b` 写入。
+5. **证据验收后再评估写入**：只有真实 payload 识别、真实启动项、DarwinBoot 执行和 XNU 入口/早期标记形成可追溯证据后，才提交阶段 2 写入方案重新审批。此前不下载 14.13 GB 根镜像，不运行 `flash_stage2.sh --apply`。
 
-- **禁止**：`fastboot flash ...`（含 `boot`/`boot_b`/`vendor_boot_b`/`vbmeta_b`/`userdata`/`recovery_b`）、`fastboot erase ...`、`fastboot --set-active=...`、任何 GPT 修改、`scripts/flash_stage2.sh --apply`。
-- **允许**：只读 `fastboot getvar`、`fastboot boot <img>`（内存临时启动）、`adb` 只读采集、PC 侧离线打包/校验。
-- 每次操作前记录 `fastboot.exe getvar current-slot` 应为 `a`；结束后确认 `adb devices` 在线且仍在原厂 Android。
-- 不在断电状态下继续；ramoops 只在热复位后有效，抓取日志前不要手动断电。
+### 4.2 零写入测试的分层验收
+| 层级 | 必须观察到的证据 | 失败处理 |
+|---|---|---|
+| Payload 交接 | UEFI 明确识别临时 boot image 携带的 payload/RamDisk，并读到预期标识与内容 | 记录镜像结构、大小和日志；停止该变体，不刷写分区 |
+| UniXNU 启动项 | 配置中出现真实启动项，不再是 `no boot entry found` / `exit` | 回到主机侧检查 FAT、配置文件路径与格式 |
+| DarwinBoot | `DARWINBOOT: enter`、kernel 读取/解压、ADT/boot_args 准备及 handoff 阶段标记 | 只报告已到达的最后阶段；不得把 DXE driver load 当作执行 |
+| XNU 入口 | XNU 自身入口标记，能与 UEFI/DarwinBoot 输出区分 | 没有 XNU 自身标记就不能宣称进入 XNU |
+| XNU 早期 | 至少一个明确的 XNU early-init checkpoint，含阶段名/返回状态；失败时尽可能记录 panic/复位信息 | 记录负面证据与缺失环节；不得跳到分区刷写方案 |
 
-### 4.2 第一步：验证 `fastboot boot` 能否临时携带 payload（主机侧准备 + 只读实机测试）
+### 4.3 日志捕获策略
+- **主通道**：沿用已验证的 UEFI ramoops → 热复位后 Android 只读回收；保留原始日志、大小和 SHA-256。原始 pstore 有位误码时，不得静默修复。
+- **并行通道**：USB CDC 仅在 TB321FU 实际枚举后验证 VID/PID、接口、端点、序列号和驱动绑定。`1209:0001` / `TB710FUCDC001` 只是参考候选值。
+- **非门槛说明**：CDC 不是进入 DarwinBoot/XNU 的先决条件，也不能成为唯一日志路径。若 CDC 未枚举，记录未验证状态并使用 ramoops 继续可行的零写入验证。
+- **禁止兜底**：当前不得运行 `scripts/capture_ramoops_recovery_b.sh --apply`，不得刷 `recovery_b`；不得 `erase userdata`；不得切槽或改 GPT。
 
-> 这是待验证假设，不是已成立事实：需确认 ABL 在 `fastboot boot` 路径下是否把 boot image 的 ramdisk 作为 initrd 传给 UEFI（供 `UniXNURamDiskDxe` 枚举 `UNXNFAT1`）。
-
-1. **核对当前临时镜像结构**（只读，PC 侧）：
-   - 复用 `port/tb321fu/tools/ci_firmware.py` / 现有 v4 打包逻辑，确认 boot image 的 `ramdisk_size` 字段与是否含 `UNXNFAT1`；现有实测镜像已知为 0。
-2. **准备候选临时 boot 镜像（不刷入）**：
-   - 方案 A（优先验证）：将 `stage1-gop-safe` 的 payload FAT（`unixnu.toml`、LZMA `kernel.macho`、`kernel.macho.adt`、`data.dbr`）作为 ramdisk 与 UEFI 一起打入**临时 boot image**；注意 `vendor_boot_b` 为 100,663,296 B（96 MiB），ABL 临时启动缓冲/大小限制需先离线核对，避免再次触发 `Bad Buffer Size`。
-   - 方案 B（若 A 被 ABL 拒绝或 UEFI 不识别）：仅先制作**最小化诊断 payload**（含标识文件与 `unixnu.toml`，不带大内核）验证 `UniXNURamDiskDxe` 是否能从 `fastboot boot` 的 ramdisk 建立块设备并让 UniXNU 看到启动项；该步骤仍只 `fastboot boot`，不写分区。
-   - 若临时 boot image 无法携带 payload，必须停下评估其他**非写入**方案，不得为了验证而改为刷写 `boot_b`/`vendor_boot_b`（除非用户重新明确授权阶段 2 写入）。
-3. **实机只读测试顺序**：
-   - 先在 Windows 侧启动日志捕获（见 4.4）；
-   - `fastboot.exe boot <candidate-boot.img> < /dev/null`；
-   - 观察日志是否出现：`UNIXNURAMDISK: initrd block device ... Success` → `UNIXNU: boot: entry ...`（不再是 `exit`）→ `DARWINBOOT:` 执行标记；若仍为 `no boot entry found` / `exit`，记录为负面结果并停止该变体。
-4. **验收门槛**：出现 UEFI 对 payload 的读取证据 + UniXNU 选中真实启动项 + DarwinBoot 执行日志，才进入下一步；若没有，不得宣称“接近 XNU”。
-
-### 4.3 第二步：补齐 XNU 入口 / 早期初始化 / 失败回收日志标记（代码级，尚未实机验证）
-
-> 当前实机日志不含任何 XNU 标记；下表区分“已有标记”与“建议新增/核对标记”，新增项需在主机侧完成编译与静态校验后再用于零刷写测试，不得写成已实测。
-
-| 阶段 | 目标日志标识（建议前缀/内容） | 代码落点 | 当前状态 |
-| --- | --- | --- | --- |
-| UEFI / payload | `UNIXNURAMDISK: ... Success`；`UNIXNU: boot: entry '<name>'` | `UniXNURamDiskDxe` / UniXNU 菜单与 `boot` 分支 | 已有部分日志格式（见 1.3 第 3–5 项）；真实 payload 启动项待验证 |
-| DarwinBoot 入口与装载 | `DARWINBOOT: enter`、`DARWINBOOT: LZMA kernel ...`、`DARWINBOOT: boot_args=0x... entry=0x...`、`DARWINBOOT: handoff` | `port/tb321fu/firmware/patches/0002-darwinboot-lzma-kernel.patch`、`0004-darwinboot-handoff-stages.patch`（`DarwinEnter`） | 仅源码/LZMA 日志补丁；无实机执行证据 |
-| XNU 入口 | `XNU: entry`、`XNU: early init start`、`XNU: PE_init ...` | XNU 早期入口（`start` / arm 初始化路径）及/或编译期入口补丁 | 尚未添加实机日志证据 |
-| XNU 早期初始化 | `XNU: bsd_init`、`CDC: start`（`tb710fu_cdc_start()` 内）、`XNU: vfsinit` | `bsd/kern/bsd_init.c`（现有 `0007-tb710fu-cdc-start.patch` 在 `vfsinit()` 前调用 `tb710fu_cdc_start()`）与 `CdcXnu.c` | 补丁已存在，但尚未在 TB321FU 实机执行；需在 CDC 启动处输出明确标记 |
-| XNU 失败回收 | `XNU: PANIC: <message>`、`CDC: panic drain`（环形缓冲落盘/串口） | `CdcKernelTap` / `CdcXnu.c` panic 路径（`panic_spin_shmcon`、`panic_spin_forever`、`kdp_machine_reboot_type` drain 逻辑） | 源码存在相关路径；需确认每条路径都会在复位前输出并 flush |
-| UEFI 回收 | `TB321FU: PlatformBootManagerUnableToBoot -> EfiResetCold`、`DXE ResetSystem: ResetType Cold` | `Tb321fuRamoopsDxe` / `PlatformBootManager` / `ResetSystemRuntimeDxe` | **已实机验证**（1.3 第 6 项） |
-
-实施要求：
-- 所有标记走现有 UEFI `DEBUG`/串口与 XNU `kprintf`/CDC 环形缓冲，确保既能进 `console-ramoops-0`，也能在 C1 CDC 实时可见；
-- 标记内容使用固定、可 grep 的前缀，且包含时间/阶段/返回状态，避免只靠屏幕颜色判断（`0004` 补丁已停止绘制 handoff 色条）；
-- 先做主机侧编译/符号校验与 `--check`，不在未验证前执行任何分区写入。
-
-### 4.4 日志捕获方法（按优先级）
-
-#### 首选：C1 长边口 USB CDC 实时抓包（身份待确认）
-
-```powershell
-# 仅枚举确认实际端口（不把 1209:0001 当作已知 TB321FU 身份）
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File '\\wsl$\Ubuntu-24.04\home\k\01-code\y700-macos\scripts\capture_cdc.ps1' -ListOnly
-
-# 启动前开启后台抓包；若实际 VID/PID 不是候选值，用 -Port COMx 显式指定
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File '\\wsl$\Ubuntu-24.04\home\k\01-code\y700-macos\scripts\capture_cdc.ps1' -Seconds 0 -Echo
-```
-
-- 输出：`logs/c1-cdc-<时间戳>.log` 与 `.meta.json`（现有脚本默认 DTR 置位、115200 8N1、原始字节落盘）。
-- **必须先核对**实际枚举的 VID/PID/接口类/端点/序列号，候选 `1209:0001` 与 `TB710FUCDC001` 仅作参考；若设备枚举为其他标识，按 `scripts/usb_cdc_1209_0001.inf` 头注释修改候选绑定或直接在设备管理器确认驱动状态。
-- 在 `fastboot boot` 前启动脚本，确保捕获 UEFI/DarwinBoot/XNU 最早输出。
-
-#### 次选：热复位后 Android 侧只读回收
-
-```sh
-# 交叉核对 UEFI 日志（dropbox）
-adb.exe shell dumpsys dropbox SYSTEM_LAST_KMSG --print > logs/last-kmsg-$(date +%Y%m%d-%H%M%S).txt
-
-# 原始 ramoops（若 shell 可读；不可读则不要强行提权或清 data）
-adb.exe shell cat /sys/fs/pstore/console-ramoops-0 > logs/console-ramoops-0-$(date +%Y%m%d-%H%M%S).txt
-```
-
-- 仅适用于**热复位**后、未断电且未发生覆盖的情况；比 CDC 实时抓包缺少 XNU 早期交互细节。
-- 回收后立即记录文件大小与 SHA-256（`sha256sum`），并对 `XNU:` / `DARWINBOOT:` / `kernel.macho` / `boot_args` 做命中检索。
-
-#### 兜底：备槽 `recovery_b` + TWRP 离线拉取（仅阶段 2 已获准写入后使用，当前不执行）
-
-- `scripts/capture_ramoops_recovery_b.sh` 仅做干跑前置检查时安全；`--apply` 会刷 `recovery_b` 并恢复原厂，**不属于当前零刷写路径**，在未获用户明确授权阶段 2 写入前禁止执行。
-- 其前置条件：当前槽位 `b`、Bootloader 已解锁、`vbmeta_b` 已禁用校验；脚本确保不擦 `userdata`、不切槽、不改 GPT。
+### 4.4 每轮测试记录模板
+- 测试编号、日期、操作者、设备型号与当前 slot；
+- candidate image / payload / kernel / ADT 的路径、大小、SHA-256；
+- 主机侧验证命令与结果；
+- 实机命令（只允许 `fastboot boot`）及开始/结束状态；
+- 原始日志路径、字节数、SHA-256；
+- 最后一个明确成功的阶段、首个失败点、是否自动回到 Android；
+- 结论等级：source-only / host-verified / device-UEFI-verified / device-DarwinBoot-verified / device-XNU-entry-verified / device-XNU-early-verified。
 
 ### 4.5 明确禁止的旧方案
+- 旧版“根镜像校验通过后即可首刷”的条件性授权已被当前路线暂停；任何分区写入必须重新提交完整方案并获得用户明确确认。
+- 禁止为验证 payload 或取得日志而刷 `boot_b`、`vendor_boot_b`、`vbmeta_b`、`userdata` 或 `recovery_b`。
+- 禁止 `fastboot erase userdata`、`--set-active`、GPT 修改及任何触碰 `slot_a` 的操作。
+- 禁止将参考设备的运行结果记为 TB321FU 证据。
 
-- **禁止 `fastboot erase userdata` 捞日志**：清空 `userdata` 后 ADB 默认关闭且无授权，格式化带来的额外重启会覆盖 `console-ramoops-0`，且每次重试需重刷约 17.5 GB 根镜像。
-- **禁止**为“取得日志”而写入任何分区、切换活动槽位或改写 GPT。
-- **禁止**将 TB710FU 的运行结果当作 TB321FU 已验证证据。
-
----
-
-## 5. 下一轮测试的验收清单（建议）
-
-- [ ] `fastboot.exe getvar current-slot` 为 `a`；全程未执行任何 `flash`/`erase`/`--set-active`。
-- [ ] 临时 boot 镜像（如可行）由 `fastboot boot` 内存启动，原厂 Android 可自动/手动恢复。
-- [ ] 日志中出现 `UNIXNURAMDISK` 成功建立含 payload 的块设备，并出现真实启动项（非 `exit`）。
-- [ ] 日志中出现 `DARWINBOOT:` 执行与交接标记。
-- [ ] 日志中出现 XNU 入口、早期初始化（含 CDC 启动）标记；若失败，则出现 panic/回收标记并能在复位前落盘。
-- [ ] 每份新日志保留路径、大小、SHA-256，并在 `HANDOFF.md` / `docs/RECOVERY.md` 更新结论；未出现标记时如实记录负面结果。
+## 5. 下一轮测试验收清单
+- [ ] 主线源码/日志任务完成并有 commit/文件证据。
+- [ ] `REFERENCE_PROJECT_COMPARISON.md` 复核完成，形成可复用/需改写/必须实测/暂缓清单。
+- [ ] 主机侧 payload、RamDisk、镜像 header、ABL 缓冲限制与哈希验证通过。
+- [ ] 零写入 `fastboot boot` 后 UEFI 能识别 payload 并出现真实启动项。
+- [ ] DarwinBoot 有执行阶段标记，而不只是驱动加载记录。
+- [ ] XNU 自身入口和早期初始化标记可在原始日志中检索并复核。
+- [ ] 测试前后 current-slot 仍为 `a`，没有 flash/erase/切槽/GPT 写入。
+- [ ] 只有以上门槛通过后，才提交阶段 2 写入计划重新审批。
