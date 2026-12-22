@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""Verify the TB321FU payload FAT and build zero-write fastboot-boot candidates.
+
+Inputs come only from local files. The script never opens a device and never
+modifies an input image. It verifies the UEFI-only v4 boot image and the
+stage1-gop-safe vendor_boot_b payload FAT against recorded hashes, then emits
+two kinds of v4 boot image candidates for `fastboot boot` only:
+
+* ramdisk: the 86 MiB raw payload FAT in the boot v4 ramdisk field. On TB321FU
+  the stock ABL ignored this field and passed its own initrd instead (observed
+  2026-12-22, logs/stage2a-ramdisk-last-kmsg-20261222.txt).
+* embed: the UNXNFAT1-packed payload appended to the BootShim + UEFI FD kernel
+  image. The BootShim patch 0006 copies it to 0xAC400000 and publishes the
+  UniXNURamDiskDxe mailbox at 0xA70FF000. This requires the rebuilt UEFI.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import lzma
+import os
+from pathlib import Path
+import struct
+import subprocess
+
+ROOT = Path(__file__).resolve().parents[1]
+PAGE = 4096
+ABL_BOOT_BUFFER_BYTES = 0x6000000  # 96 MiB observed ABL fastboot boot limit
+BOOT_ARGS_BUDGET = 1020
+FD_SIZE = 0x300000
+PAYLOAD_BASE = 0xAC400000
+PAYLOAD_MAX_BYTES = 0x04000000
+MAILBOX_ADDRESS = 0xA70FF000
+MAILBOX_MAGIC = 0x314B44524E584E55  # bytes "UNXNRDK1"
+PACKED_MAGIC = b'UNXNFAT1'
+UNXNFAT1 = struct.Struct('<8sQII')
+UNXNFAT1_ENTRY = struct.Struct('<II')
+CHUNK = 1024 * 1024
+KERNEL_SHA256 = '6f9a3a85775e5f6e93321ac1696414154cbd0eac00b223f9b9b79973ee6b3a27'
+ADT_SHA256 = '54ff9311605b310a0232cae451060b939ac24163c0ed6e31b04c2e43fa0c1680'
+SEED_SHA256 = 'f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467'
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit('REFUSED: ' + message)
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open('rb') as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b''):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def align(value: int) -> int:
+    return (value + PAGE - 1) // PAGE * PAGE
+
+
+def parse_boot_v4(data: bytes) -> dict:
+    require(len(data) >= PAGE and data[:8] == b'ANDROID!', 'not an Android boot image')
+    kernel_size, ramdisk_size, os_version, header_size = struct.unpack_from('<4I', data, 8)
+    version = struct.unpack_from('<I', data, 40)[0]
+    require(version == 4, f'boot header version is {version}, expected 4')
+    require(header_size == 1584, f'boot header size is {header_size}, expected 1584')
+    signature_size = struct.unpack_from('<I', data, 1580)[0]
+    kernel_offset = PAGE
+    ramdisk_offset = PAGE + align(kernel_size)
+    return {
+        'bytes': len(data),
+        'sha256': sha256(data),
+        'header_version': version,
+        'header_size': header_size,
+        'kernel_size': kernel_size,
+        'ramdisk_size': ramdisk_size,
+        'os_version': os_version,
+        'signature_size': signature_size,
+        'signature_region_zero': data[1584:PAGE] == b'\x00' * (PAGE - 1584),
+        'kernel_offset': kernel_offset,
+        'ramdisk_offset': ramdisk_offset,
+        'kernel': data[kernel_offset:kernel_offset + kernel_size],
+        'ramdisk': data[ramdisk_offset:ramdisk_offset + ramdisk_size],
+    }
+
+
+def parse_vendor_boot_v4(data: bytes) -> dict:
+    require(data[:8] == b'VNDRBOOT', 'not a vendor_boot image')
+    version, page = struct.unpack_from('<2I', data, 8)
+    require(version == 4 and page == PAGE, 'vendor_boot v4/4096 expected')
+    ramdisk_size = struct.unpack_from('<I', data, 24)[0]
+    require(ramdisk_size > 0 and PAGE + ramdisk_size <= len(data), 'invalid vendor ramdisk size')
+    return {'ramdisk_size': ramdisk_size, 'ramdisk': data[PAGE:PAGE + ramdisk_size]}
+
+
+def mtools(mtools_bin: str, name: str) -> str:
+    path = Path(mtools_bin) / name if mtools_bin else Path('/tmp/mtools-root/usr/bin') / name
+    require(path.is_file(), f'mtools {name} not found at {path}')
+    return str(path)
+
+
+def run_mtools(tool: str, args: list[str]) -> bytes:
+    env = dict(os.environ, MTOOLS_SKIP_CHECK='1', TZ='UTC')
+    result = subprocess.run([tool] + args, env=env, capture_output=True)
+    require(result.returncode == 0, f'{Path(tool).name} failed: {result.stderr.decode(errors="replace")[-500:]}')
+    return result.stdout
+
+
+def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path: Path,
+                   seed_path: Path, report_path: Path) -> dict:
+    report = json.loads(report_path.read_text(encoding='utf-8'))
+    expected_listing = set(report['payload']['files'])
+    listing = run_mtools(mtools(mtools_bin, 'mdir'), ['-/', '-b', '-i', str(fat_path), '::']).decode().splitlines()
+    listing = {line for line in listing if line.strip()}
+    require(listing == expected_listing, f'FAT listing differs: {sorted(listing)}')
+
+    def read(name: str) -> bytes:
+        return run_mtools(mtools(mtools_bin, 'mtype'), ['-i', str(fat_path), '::/' + name])
+
+    config = read('EFI/UniXNU/unixnu.toml')
+    kernel_lzma = read('EFI/UniXNU/Payloads/kernel.macho')
+    adt = read('EFI/UniXNU/Payloads/kernel.macho.adt')
+    seed = read('EFI/UniXNU/Payloads/scratch-data.img')
+    require(sha256(config) == report['payload']['readback_sha256']['unixnu.toml'], 'unixnu.toml hash mismatch')
+    require(sha256(kernel_lzma) == report['payload']['readback_sha256']['Payloads/kernel.macho'], 'kernel LZMA hash mismatch')
+    require(sha256(adt) == ADT_SHA256 == report['payload']['readback_sha256']['Payloads/kernel.macho.adt'], 'ADT hash mismatch')
+    require(sha256(seed) == SEED_SHA256 == report['payload']['readback_sha256']['Payloads/scratch-data.img'], 'data seed hash mismatch')
+    require(adt == adt_path.read_bytes(), 'ADT bytes differ from sidecar file')
+    require(seed == seed_path.read_bytes(), 'data seed bytes differ from CI seed')
+    require(sha256_file(kernel_path) == KERNEL_SHA256, 'kernel.macho file hash differs from pinned CI hash')
+
+    text = config.decode('utf-8')
+    require('type = "xnu"' in text and 'path = "Payloads/kernel.macho"' in text, 'unixnu.toml entry missing')
+    require('initrd = "Payloads/scratch-data.img"' in text, 'unixnu.toml initrd missing')
+    args_match = [line for line in text.splitlines() if line.startswith('args = "')]
+    require(len(args_match) == 1, 'unixnu.toml args line missing')
+    args = args_match[0][len('args = "'):-1]
+    require(args == report['boot_args'], 'unixnu.toml boot_args differ from report')
+    require(len(args.encode()) < BOOT_ARGS_BUDGET, 'boot_args exceed DarwinBoot budget')
+    require('tb710fu-root-partition=userdata' in args, 'root partition argument missing')
+
+    options = {'id': lzma.FILTER_LZMA1, 'dict_size': 8 << 20, 'lc': 3, 'lp': 0, 'pb': 2, 'preset': 6}
+    decoder = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=[options])
+    raw = decoder.decompress(kernel_lzma[13:], max_length=200 * 1024 * 1024)
+    require(decoder.eof and not decoder.unused_data, 'LZMA kernel stream is truncated or has trailing data')
+    require(raw == kernel_path.read_bytes(), 'LZMA kernel does not round-trip to kernel.macho')
+    require(struct.unpack_from('<Q', kernel_lzma, 5)[0] == len(raw), 'LZMA declared size mismatch')
+    return {
+        'fat_bytes': fat_path.stat().st_size,
+        'fat_sha256': sha256_file(fat_path),
+        'listing': sorted(listing),
+        'boot_args_bytes': len(args.encode()),
+        'boot_args': args,
+        'kernel_lzma_bytes': len(kernel_lzma),
+        'kernel_lzma_sha256': sha256(kernel_lzma),
+        'kernel_macho_bytes': len(raw),
+        'kernel_macho_sha256': sha256(raw),
+        'adt_bytes': len(adt),
+        'adt_sha256': sha256(adt),
+        'data_seed_bytes': len(seed),
+        'data_seed_sha256': sha256(seed),
+        'checks': 'PASS',
+    }
+
+
+def unxNfat1_encode(fat: bytes, tiano: str) -> bytes:
+    require(len(fat) and len(fat) % 512 == 0 and len(fat) <= 1024 ** 3, 'FAT geometry invalid')
+    count = (len(fat) + CHUNK - 1) // CHUNK
+    entries = []
+    body = bytearray()
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='tb321fu-tiano-') as temporary:
+        work = Path(temporary)
+        for index in range(count):
+            chunk = fat[index * CHUNK:(index + 1) * CHUNK]
+            (work / 'chunk').write_bytes(chunk)
+            subprocess.run([tiano, '-e', '--uefi', '-q', '-o', str(work / 'compressed'),
+                            str(work / 'chunk')], check=True, capture_output=True)
+            compressed = (work / 'compressed').read_bytes()
+            offset = UNXNFAT1.size + count * UNXNFAT1_ENTRY.size + len(body)
+            entries.append((offset, len(compressed)))
+            body.extend(compressed)
+            body.extend(b'\x00' * (-len(body) % 8))
+    header = UNXNFAT1.pack(PACKED_MAGIC, len(fat), CHUNK, count)
+    table = b''.join(UNXNFAT1_ENTRY.pack(*entry) for entry in entries)
+    return header + table + bytes(body)
+
+
+def unxNfat1_decode(packed: bytes, tiano: str) -> bytes:
+    require(packed[:8] == PACKED_MAGIC, 'packed magic missing')
+    magic, size, chunk, count = UNXNFAT1.unpack_from(packed, 0)
+    require(chunk == CHUNK and size % 512 == 0 and count == (size + CHUNK - 1) // CHUNK, 'packed geometry invalid')
+    output = bytearray()
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='tb321fu-tiano-') as temporary:
+        work = Path(temporary)
+        for index in range(count):
+            offset, length = UNXNFAT1_ENTRY.unpack_from(packed, UNXNFAT1.size + index * UNXNFAT1_ENTRY.size)
+            require(offset >= UNXNFAT1.size + count * UNXNFAT1_ENTRY.size and length >= 8 and
+                    offset + length <= len(packed), 'packed chunk exceeds container')
+            (work / 'compressed').write_bytes(packed[offset:offset + length])
+            subprocess.run([tiano, '-d', '--uefi', '-q', '-o', str(work / 'chunk'),
+                            str(work / 'compressed')], check=True, capture_output=True)
+            data = (work / 'chunk').read_bytes()
+            require(len(data) == min(CHUNK, size - index * CHUNK), 'decoded chunk length mismatch')
+            output.extend(data)
+    require(len(output) == size, 'decoded size mismatch')
+    return bytes(output)
+
+
+def build_ramdisk_candidate(uefi_boot: dict, fat: bytes) -> tuple[bytes, dict]:
+    kernel = uefi_boot['kernel']
+    header = bytearray(PAGE)
+    struct.pack_into('<8sIIII', header, 0, b'ANDROID!', len(kernel), len(fat), 0, 1584)
+    struct.pack_into('<I', header, 40, 4)
+    struct.pack_into('<I', header, 1580, 0)
+    image = bytes(header) + kernel + b'\x00' * (align(len(kernel)) - len(kernel))
+    image += fat + b'\x00' * (align(len(fat)) - len(fat))
+    parsed = parse_boot_v4(image)
+    require(parsed['kernel'] == kernel, 'output kernel round-trip mismatch')
+    require(parsed['ramdisk'] == fat, 'output ramdisk round-trip mismatch')
+    require(len(image) <= ABL_BOOT_BUFFER_BYTES,
+            f'image {len(image)} exceeds observed ABL boot buffer {ABL_BOOT_BUFFER_BYTES}')
+    return image, {
+        'bytes': len(image),
+        'sha256': sha256(image),
+        'headroom_to_96mib': ABL_BOOT_BUFFER_BYTES - len(image),
+        'kernel_offset': parsed['kernel_offset'],
+        'kernel_size': parsed['kernel_size'],
+        'ramdisk_offset': parsed['ramdisk_offset'],
+        'ramdisk_size': parsed['ramdisk_size'],
+        'header_version': parsed['header_version'],
+        'ramdisk_sha256': sha256(parsed['ramdisk']),
+    }
+
+
+def build_embed_candidate(uefi_boot: dict, fat: bytes, packed: bytes) -> tuple[bytes, dict]:
+    kernel = uefi_boot['kernel']
+    require(kernel[56:60] == b'ARMd', 'BootShim ARM64 header missing')
+    shim_len = len(kernel) - FD_SIZE
+    require(0 < shim_len < PAGE, f'unexpected BootShim length {shim_len}')
+    require(len(packed) % 16 == 0 and len(packed) <= PAYLOAD_MAX_BYTES,
+            'packed payload must be 16-byte aligned and fit Payload_Reserved')
+    extended = bytearray(kernel + packed)
+    struct.pack_into('<Q', extended, 8, 0)
+    struct.pack_into('<Q', extended, 0x10, len(extended))  # ARM64 image_size
+    struct.pack_into('<Q', extended, 0x18, 0xa)
+    header = bytearray(PAGE)
+    struct.pack_into('<8sIIII', header, 0, b'ANDROID!', len(extended), 0, 0, 1584)
+    struct.pack_into('<I', header, 40, 4)
+    struct.pack_into('<I', header, 1580, 0)
+    image = bytes(header) + bytes(extended) + b'\x00' * (align(len(extended)) - len(extended))
+    parsed = parse_boot_v4(image)
+    require(parsed['kernel'] == bytes(extended), 'embedded kernel round-trip mismatch')
+    require(parsed['ramdisk_size'] == 0, 'embed candidate must leave the boot ramdisk empty')
+    require(len(image) <= ABL_BOOT_BUFFER_BYTES,
+            f'image {len(image)} exceeds observed ABL boot buffer {ABL_BOOT_BUFFER_BYTES}')
+    payload_offset = shim_len + FD_SIZE
+    require(payload_offset + len(packed) == len(parsed['kernel']), 'payload offset mismatch')
+    require(parsed['kernel'][payload_offset:payload_offset + len(packed)] == packed, 'embedded payload mismatch')
+    require(parsed['kernel'][payload_offset:payload_offset + 8] == PACKED_MAGIC, 'embedded magic mismatch')
+    image_size = struct.unpack_from('<Q', parsed['kernel'], 0x10)[0]
+    require(image_size == len(parsed['kernel']), 'ARM64 image_size does not describe shim+FD+payload')
+    return image, {
+        'bytes': len(image),
+        'sha256': sha256(image),
+        'headroom_to_96mib': ABL_BOOT_BUFFER_BYTES - len(image),
+        'kernel_offset': parsed['kernel_offset'],
+        'kernel_size': parsed['kernel_size'],
+        'ramdisk_size': parsed['ramdisk_size'],
+        'header_version': parsed['header_version'],
+        'shim_bytes': shim_len,
+        'payload_offset_in_kernel': payload_offset,
+        'payload_bytes': len(packed),
+        'payload_sha256': sha256(packed),
+        'arm64_image_size': image_size,
+        'mailbox_address': hex(MAILBOX_ADDRESS),
+        'mailbox_magic': hex(MAILBOX_MAGIC),
+        'payload_copy_base': hex(PAYLOAD_BASE),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--mode', choices=('ramdisk', 'embed', 'both'), default='both')
+    parser.add_argument('--uefi-boot', type=Path, default=ROOT / 'inputs/ci/uefi-50825918802/tb321fu-uefi-lzma-boot.img')
+    parser.add_argument('--vendor-boot', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe/vendor_boot_b.img')
+    parser.add_argument('--vendor-report', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe/vendor_boot_b.json')
+    parser.add_argument('--kernel', type=Path, default=ROOT / 'inputs/ci/prelink-50815881824/kernel/kernel.macho')
+    parser.add_argument('--adt', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe/kernel.macho.adt')
+    parser.add_argument('--seed', type=Path, default=ROOT / 'inputs/ci/seed-50807925456/data.dbr')
+    parser.add_argument('--mtools-bin', default='/tmp/mtools-root/usr/bin')
+    parser.add_argument('--tiano', default='/tmp/edk2-basetools/BaseTools/Source/C/bin/TianoCompress')
+    parser.add_argument('--output-dir', type=Path, default=ROOT / 'inputs/candidates')
+    args = parser.parse_args()
+
+    uefi_raw = args.uefi_boot.read_bytes()
+    uefi = parse_boot_v4(uefi_raw)
+    require(uefi['ramdisk_size'] == 0, 'UEFI-only input unexpectedly carries a ramdisk')
+    require(len(uefi['kernel'] + b'\x00' * (align(len(uefi['kernel'])) - len(uefi['kernel']))) ==
+            len(uefi_raw) - PAGE, 'UEFI image has unexpected trailing data')
+    require(uefi['signature_region_zero'], 'UEFI boot header signature area is not zero')
+    require(uefi['kernel'][56:60] == b'ARMd', 'BootShim ARM64 header missing')
+
+    vendor = parse_vendor_boot_v4(args.vendor_boot.read_bytes())
+    report = json.loads(args.vendor_report.read_text(encoding='utf-8'))
+    require(sha256(vendor['ramdisk']) == report['payload']['sha256'], 'vendor ramdisk hash differs from report')
+
+    work = args.output_dir
+    work.mkdir(parents=True, exist_ok=True)
+    fat_path = work / 'payload.fat'
+    fat_path.write_bytes(vendor['ramdisk'])
+    payload = verify_payload(fat_path, args.mtools_bin, args.kernel, args.adt, args.seed, args.vendor_report)
+    manifest = {
+        'schema_version': 1,
+        'stage': 'stage2a-zero-write-boot-candidate',
+        'device_operations': False,
+        'flash_performed': False,
+        'hardware_boot_verified': False,
+        'inputs': {
+            'uefi_boot': {'path': str(args.uefi_boot), 'bytes': uefi['bytes'], 'sha256': uefi['sha256'],
+                          'kernel_size': uefi['kernel_size']},
+            'vendor_boot': {'path': str(args.vendor_boot), 'bytes': args.vendor_boot.stat().st_size,
+                            'sha256': sha256_file(args.vendor_boot)},
+            'kernel': {'path': str(args.kernel), 'bytes': args.kernel.stat().st_size, 'sha256': sha256_file(args.kernel)},
+            'adt': {'path': str(args.adt), 'bytes': args.adt.stat().st_size, 'sha256': sha256_file(args.adt)},
+            'seed': {'path': str(args.seed), 'bytes': args.seed.stat().st_size, 'sha256': sha256_file(args.seed)},
+        },
+        'payload': payload,
+        'abl_buffer_limit_bytes': ABL_BOOT_BUFFER_BYTES,
+    }
+
+    if args.mode in ('ramdisk', 'both'):
+        image, layout = build_ramdisk_candidate(uefi, vendor['ramdisk'])
+        target = work / 'tb321fu-boot-v4-payload-ramdisk.img'
+        target.write_bytes(image)
+        manifest['ramdisk_candidate'] = {
+            'kind': 'boot_v4_kernel_uefi_fd_plus_payload_fat_ramdisk',
+            'path': str(target),
+            **layout,
+            'device_result': 'rejected_by_stock_ABL_ramdisk_handoff_20261222',
+        }
+
+    if args.mode in ('embed', 'both'):
+        require(Path(args.tiano).is_file(), f'TianoCompress not found: {args.tiano}')
+        packed = unxNfat1_encode(vendor['ramdisk'], args.tiano)
+        decoded = unxNfat1_decode(packed, args.tiano)
+        require(decoded == vendor['ramdisk'], 'UNXNFAT1 decode does not match payload FAT')
+        raw_packed_bytes = len(packed)
+        packed += b'\x00' * (-len(packed) % PAGE)
+        image, layout = build_embed_candidate(uefi, vendor['ramdisk'], packed)
+        target = work / 'tb321fu-boot-v4-embedded-payload.img'
+        target.write_bytes(image)
+        manifest['embed_candidate'] = {
+            'kind': 'boot_v4_kernel_bootshim_fd_plus_unxnfat1_payload_mailbox',
+            'path': str(target),
+            **layout,
+            'packed_unxnfat1_bytes': raw_packed_bytes,
+            'packed_unxnfat1_sha256': sha256(packed[:raw_packed_bytes]),
+            'requires_uefi_patch': '0006-simplefb-tb321fu-payload-mailbox.patch',
+            'device_result': 'not_yet_tested',
+        }
+
+    (work / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+    summary = {key: {'path': manifest[key]['path'], 'bytes': manifest[key]['bytes'], 'sha256': manifest[key]['sha256'],
+                     'headroom_to_96mib': manifest[key]['headroom_to_96mib']}
+               for key in ('ramdisk_candidate', 'embed_candidate') if key in manifest}
+    print(json.dumps({'candidates': summary, 'payload_checks': payload['checks'],
+                      'boot_args_bytes': payload['boot_args_bytes']}, indent=2))
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

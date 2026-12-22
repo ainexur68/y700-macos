@@ -1,0 +1,121 @@
+diff --git a/BootShim/BootShim.S b/BootShim/BootShim.S
+index 2b6d650..b431dbc 100644
+--- a/BootShim/BootShim.S
++++ b/BootShim/BootShim.S
+@@ -17,6 +17,30 @@ _StackSize:
+ #endif
+ 
+ _Start:
++  /*
++   * Embedded UNXNFAT1 payload support (TB321FU boot.img v4 candidates):
++   * the payload is appended after BootShim + UEFI FD in the kernel image.
++   * Publish it to the reserved window and hand it to UniXNURamDiskDxe
++   * through the mailbox page at 0xA70FF000.
++   *
++   * If the FD copy destination lies between the loaded FD source and the
++   * end of the source image, copying the FD first would overwrite the
++   * payload source; publish the payload before that copy in this case.
++   * x7 records whether the payload was already considered.
++   */
++  mov   x7, #0
++  adr   x12, _Head
++  ldr   x13, [x12, #0x10]
++  add   x13, x12, x13          /* source_end = _Head + image_size */
++  ldr   x14, =FD_BASE
++  cmp   x1, x14
++  b.hs  _PrePublishDone
++  cmp   x14, x13
++  b.hs  _PrePublishDone
++  bl    _PublishPayload
++  mov   x7, #1
++_PrePublishDone:
++
+   /* Initialize Linux pstore console-ramoops DBGC header at 0xA2000000 */
+   ldr   x11, =0xA2000000
+   ldr   w12, =0x43474244
+@@ -65,6 +89,9 @@ _CopyLoop:
+   ldr   x5, =FD_BASE
+ 
+ _Entry:
++  cbnz  x7, _EntryPublishDone
++  bl    _PublishPayload
++_EntryPublishDone:
+   /* Publish the copied instructions before executing them. */
+   dsb   sy
+   mrs   x9, ctr_el0
+@@ -87,6 +114,75 @@ _CleanLoop:
+   isb
+   br    x5
+ 
++/*
++ * Copy an embedded UNXNFAT1 payload (appended after BootShim + FD) to
++ * 0xAC400000 and write the UniXNURamDiskDxe mailbox. Preserves x0, x1,
++ * x5, x7 and the link register. Returns without changes when no valid
++ * payload is present.
++ */
++_PublishPayload:
++  adr   x12, _Head
++  ldr   x13, [x12, #0x10]      /* ARM64 image_size */
++  add   x13, x12, x13          /* source_end */
++  ldr   x15, =FD_SIZE
++  sub   x6, x13, x1
++  sub   x6, x6, x15            /* payload length after shim + FD */
++  cmp   x6, #16
++  b.lo  _PubRet
++  tst   x6, #15
++  b.ne  _PubRet
++  ldr   x15, =0x04000000
++  cmp   x6, x15
++  b.hi  _PubRet
++  ldr   x15, =FD_SIZE
++  add   x4, x1, x15            /* payload source */
++  ldr   x15, =0x315441464E584E55 /* "UNXNFAT1" */
++  ldr   x16, [x4]
++  cmp   x16, x15
++  b.ne  _PubRet
++  mov   x8, x6                 /* preserve payload length */
++  ldr   x2, =0xAC400000        /* payload window */
++  add   x14, x4, x6            /* source end */
++  cmp   x2, x4
++  b.ls  _PubForward
++  cmp   x2, x14
++  b.hs  _PubForward
++  /* Overlapping destination above source: copy backwards. */
++  add   x16, x4, x6
++  add   x3, x2, x6
++_PubBackLoop:
++  ldp   x14, x15, [x16, #-16]!
++  stp   x14, x15, [x3, #-16]!
++  subs  x6, x6, #16
++  b.ne  _PubBackLoop
++  b     _PubMailbox
++_PubForward:
++  mov   x16, x2
++_PubFwdLoop:
++  ldp   x14, x15, [x4], #16
++  stp   x14, x15, [x16], #16
++  subs  x6, x6, #16
++  b.ne  _PubFwdLoop
++_PubMailbox:
++  ldr   x9, =0xAC400000
++  add   x10, x9, x8
++_PubCleanLoop:
++  dc    civac, x9
++  add   x9, x9, #64
++  cmp   x9, x10
++  b.lo  _PubCleanLoop
++  dsb   sy
++  ldr   x9, =0xA70FF000
++  ldr   x15, =0x314B44524E584E55 /* "UNXNRDK1" */
++  str   x15, [x9, #0]
++  ldr   x16, =0xAC400000
++  str   x16, [x9, #8]
++  str   x8, [x9, #16]
++  dc    civac, x9
++  dsb   sy
++_PubRet:
++  ret
++
+ _Dead:
+   b     _Dead
+ 
