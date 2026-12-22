@@ -2,16 +2,8 @@ name: TB321FU macOS 27 Data seed and userdata root image
 on:
   workflow_dispatch:
     inputs:
-      unique_chip_id:
-        description: Device-specific platform seed as hex (from /sys/devices/soc0/serial_number)
-        required: true
-        default: "0x30c18713"
       data_gib:
         description: Data volume logical size in GiB (empty derives default 120 GiB)
-        required: false
-        default: ""
-      data_user:
-        description: Local administrator NAME:PASSWORD for the seed (empty = no account)
         required: false
         default: ""
       auto_login:
@@ -49,6 +41,9 @@ defaults:
 jobs:
   seed:
     if: ${{ inputs.build_data_seed }}
+    env:
+      UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.TB321FU_UNIQUE_CHIP_ID }}
+      DATA_USER: ${{ secrets.TB321FU_DATA_USER }}
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -80,18 +75,29 @@ jobs:
           test -x "$(command -v ipsw)"
       - name: Build writable Data seed
         env:
-          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
           DATA_GIB: ${{ inputs.data_gib }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [[ -z "${UNIXNU_UNIQUE_CHIP_ID:-}" ]]; then
+            echo "::error::Configure the TB321FU_UNIQUE_CHIP_ID repository Actions secret."
+            exit 1
+          fi
+          if [[ ! "$UNIXNU_UNIQUE_CHIP_ID" =~ ^0[xX][0-9a-fA-F]+$ ]]; then
+            echo "::error::TB321FU_UNIQUE_CHIP_ID must be a hexadecimal value."
+            exit 1
+          fi
           EXTRA_ARGS=()
           if [ "${{ inputs.auto_login }}" = "true" ]; then
+            if [[ -z "${DATA_USER:-}" ]]; then
+              echo "::error::auto_login requires the TB321FU_DATA_USER repository Actions secret."
+              exit 1
+            fi
             EXTRA_ARGS+=(--auto-login)
           fi
           python3 tools/ci_userdata.py seed \
             --data-gib "${DATA_GIB:-120}" \
-            --data-user "${{ inputs.data_user }}" \
+            --data-user "${DATA_USER:-}" \
             ${EXTRA_ARGS[@]+"${EXTRA_ARGS[@]}"} \
             --volume-uuid "A7B321F0-8650-4D27-9A01-26C5035F0001" \
             --data-seed-max-bytes 0
@@ -109,6 +115,8 @@ jobs:
 
   userdata:
     if: ${{ inputs.build_root_image }}
+    env:
+      UNIXNU_UNIQUE_CHIP_ID: ${{ secrets.TB321FU_UNIQUE_CHIP_ID }}
     runs-on: macos-26
     timeout-minutes: 180
     steps:
@@ -138,15 +146,23 @@ jobs:
           test -x /usr/bin/aea
           test -x /usr/bin/hdiutil
           test -x "$(command -v ipsw)"
+      - name: Validate private seed configuration
+        run: |
+          set -euo pipefail
+          if [[ -z "${UNIXNU_UNIQUE_CHIP_ID:-}" ]]; then
+            echo "::error::Configure the TB321FU_UNIQUE_CHIP_ID repository Actions secret."
+            exit 1
+          fi
+          if [[ ! "$UNIXNU_UNIQUE_CHIP_ID" =~ ^0[xX][0-9a-fA-F]+$ ]]; then
+            echo "::error::TB321FU_UNIQUE_CHIP_ID must be a hexadecimal value."
+            exit 1
+          fi
       - name: Dry-run userdata build
-        env:
-          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
         run: |
           set -euo pipefail
           python3 tools/ci_userdata.py dry-run
       - name: Build userdata root image
         env:
-          UNIXNU_UNIQUE_CHIP_ID: ${{ inputs.unique_chip_id }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

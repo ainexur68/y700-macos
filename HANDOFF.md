@@ -1,19 +1,15 @@
 # 交接文档（HANDOFF）
 
-**交接时间**：2026-12-22（阶段 2B 零写入验证停点；路线修订后阶段 2 首刷暂停，当前保持零分区写入）
-> **Agent 操作规则**：所有任务先遵守 [AGENTS.md](AGENTS.md)；阶段 2C 的具体任务拆分见 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md)。
-> **当前权威路线（执行计划修订 commit 0c742c8）**：T0–T5 已完成；PackedRAMDisk 前置修复与 T2 后 UEFI 重建已完成。下一主线为并行准备 provisional candidate、审计 ADT/DRAM/ramoops 地址契约、修复 DarwinBoot LZMA parser 测试；随后实现 XNU entry marker 与 post-VM 日志并重建最终候选。目标是尽快取得 DarwinBoot/XNU 分段反馈。当前禁止未经授权的设备访问/重启和所有分区写入；每次 `fastboot boot` 必须对具体镜像 SHA 与命令单独确认。参考项目复核后置到任何写入、rootfs 落盘或阶段 3 硬件工作之前，不阻塞零写入 R1–R3。
-
-> **下一轮 Agent 执行粒度**：不要重做已完成的 T1–T5。按 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) 的 A1/A2/A3 并行、B1/B2/B3 集成顺序执行；每个 Agent 每轮只领一个任务、一个 commit。
+**状态快照更新时间**：2026-12-22
+**最近审查的 main 基线**：`bb591e3d42c84fbb1cad1796747fc61d9782e571`（本次 Harness 整改分支从该提交创建；下方历史 commit 标签不是当前 HEAD）。
+> **权威规则**：所有 Agent 先遵守 [AGENTS.md](AGENTS.md)。文档职责：AGENTS=永久规则；HANDOFF=当前状态；[ROADMAP](docs/ROADMAP.md)=阶段目标；[执行计划](docs/AGENT_EXECUTION_PLAN.md)=任务依赖与验收；[RECOVERY](docs/RECOVERY.md)=设备恢复手册。
+> **当前阶段**：阶段 2C，零分区写入。当前证据止于 UEFI/payload/UniXNU 启动项链路；DarwinBoot 执行、XNU entry、early-init 均未取得 TB321FU 实机证据。不得将 CI 或菜单显示升级为 XNU 启动证据。
+> **当前主线**：A1 provisional candidate、A2 ADT/DRAM/ramoops 地址契约审计、A3 DarwinBoot LZMA parser 测试修复并行；A2 PASS 后依次 B1 XNU entry marker、B2 post-VM 日志、B3 最终候选。详见 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md)。
+> **设备权限**：默认仅主机侧工作。任何设备查询/探测/重启/`fastboot boot` 均需对该次具体操作单独确认；禁止分区写入、擦除、切槽、GPT 修改和 `recovery_b` 写入。每次临时启动需核对具体镜像 SHA、命令、serial、slot 与回退方式。
+> **下一轮执行粒度**：每个 Agent 每轮只领取一个 Task ID、声明文件所有权、使用独立 worktree/分支、一个任务一个 commit；交付 PASS/FAIL/BLOCKED 与实际验证证据。遵守 [docs/AGENT_TASK_PROTOCOL.md](docs/AGENT_TASK_PROTOCOL.md)。
 >
-> **阶段 2C 当前进度（2026-12-22，HEAD 9ffa9df）**：
-> - ✅ T0–T5 已完成：T1 `f2743ed`；T2 `3ec94a4`；T3 `57458fe`；T4 `e0d05e2`；T5 `2110a4f`。不再重复执行。
-> - ✅ PackedRAMDisk 前置修复：`1bc9bf1`，`PackedRAMDisk` / `DBRDISK1` 合约及 236 项测试通过（主机侧）。
-> - ✅ T2 收紧后的 UEFI：CI Run `51007488053`；LZMA boot image SHA-256 `2e5afcbe471ef29e0591cf2bd80f1973db150cedb9be4e7e5496babc4b5095d8`。旧候选仍使用旧 UEFI，不可上机。
-> - ⛔ 当前阻塞：XNU early logger 未实现；`0xA2000000` 预计在 DarwinBoot 5 GiB span 外；ADT `dram-size=0xC000000000`（768 GiB）语义/数值待审计；DarwinBoot LZMA parser 测试有补丁后编译缺口。
-> - ▶ 新主线：A1 provisional candidate、A2 ADT/DRAM/ramoops 地址契约、A3 LZMA parser 测试可并行；A2 PASS 后依次 B1 XNU entry marker、B2 post-VM 日志、B3 最终候选。详见 `docs/AGENT_EXECUTION_PLAN.md`。
-> - 参考项目复核延后到任何分区写入、rootfs 落盘或阶段 3 外围硬件复用前；不阻塞当前零写入 XNU 早期验证。
-> - 证据等级仍为 `device-UEFI-verified`（payload/启动项层）；没有 DarwinBoot 执行、XNU entry 或 early-init 实机证据；全程零分区写入。
+> **技术状态历史快照（非仓库 HEAD）**：下方阶段 2C 记录保留当时的技术依据和日志引用；如与当前执行计划或后续提交冲突，以最新代码、执行计划和经审查的状态快照为准。不要把其中的历史 HEAD 标签当作当前仓库基线。
+
 **目标设备**：联想拯救者 Y700 8 Gen 3（实机已验证：`TB321FU` / `TB321FU_PRC` / `Prc_Kirby PVT2` / Snapdragon 8 Gen 3 SM8650 / 12 GiB RAM + 256 GiB UFS / `CSOT` `NT36523N` 面板）  
 **整体计划**：完整四阶段路线与验收门槛见 [docs/ROADMAP.md](file:///home/k/01-code/y700-macos/docs/ROADMAP.md)  
 **用户诉求与约束**：  
