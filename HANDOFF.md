@@ -2,7 +2,7 @@
 
 **交接时间**：2026-12-22（阶段 2B 零写入验证停点；路线修订后阶段 2 首刷暂停，当前保持零分区写入）
 > **Agent 操作规则**：所有任务先遵守 [AGENTS.md](AGENTS.md)；阶段 2C 的具体任务拆分见 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md)。
-> **当前权威路线（HEAD 9ffa9df）**：T0–T5 已完成；PackedRAMDisk 前置修复与 T2 后 UEFI 重建已完成。下一主线为并行准备 provisional candidate、审计 ADT/DRAM/ramoops 地址契约、修复 DarwinBoot LZMA parser 测试；随后实现 XNU entry marker 与 post-VM 日志并重建最终候选。目标是尽快取得 DarwinBoot/XNU 分段反馈。当前禁止未经授权的设备访问/重启和所有分区写入；每次 `fastboot boot` 必须对具体镜像 SHA 与命令单独确认。参考项目复核后置到任何写入、rootfs 落盘或阶段 3 硬件工作之前，不阻塞零写入 R1–R3。
+> **当前权威路线（执行计划修订 commit 0c742c8）**：T0–T5 已完成；PackedRAMDisk 前置修复与 T2 后 UEFI 重建已完成。下一主线为并行准备 provisional candidate、审计 ADT/DRAM/ramoops 地址契约、修复 DarwinBoot LZMA parser 测试；随后实现 XNU entry marker 与 post-VM 日志并重建最终候选。目标是尽快取得 DarwinBoot/XNU 分段反馈。当前禁止未经授权的设备访问/重启和所有分区写入；每次 `fastboot boot` 必须对具体镜像 SHA 与命令单独确认。参考项目复核后置到任何写入、rootfs 落盘或阶段 3 硬件工作之前，不阻塞零写入 R1–R3。
 
 > **下一轮 Agent 执行粒度**：不要重做已完成的 T1–T5。按 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) 的 A1/A2/A3 并行、B1/B2/B3 集成顺序执行；每个 Agent 每轮只领一个任务、一个 commit。
 >
