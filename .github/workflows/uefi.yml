@@ -23,7 +23,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: tb321fu-uefi-cloud
@@ -120,23 +120,35 @@ jobs:
           path: port/tb321fu/.work/firmware-artifacts/
           if-no-files-found: error
           retention-days: 7
+
+  publish:
+    needs: firmware
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: tb321fu-uefi-${{ github.run_id }}
+          path: artifacts
       - name: Publish source-only UEFI test image prerelease
-        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           tag="uefi-ci-latest"
           files=(
-            ".work/firmware-artifacts/SILICIUM_UEFI.fd"
-            ".work/firmware-artifacts/tb321fu-uefi-boot.img"
-            ".work/firmware-artifacts/tb321fu-uefi-boot.dtb"
-            ".work/firmware-artifacts/tb321fu-uefi-boot.json"
-            ".work/firmware-artifacts/firmware-result.json"
+            "artifacts/SILICIUM_UEFI.fd"
+            "artifacts/tb321fu-uefi-boot.img"
+            "artifacts/tb321fu-uefi-boot.dtb"
+            "artifacts/tb321fu-uefi-boot.json"
+            "artifacts/firmware-result.json"
           )
           for extra in SILICIUM_UEFI_LZMA.fd tb321fu-uefi-lzma-boot.img tb321fu-uefi-lzma-boot.json; do
-            if [ -f ".work/firmware-artifacts/$extra" ]; then
-              files+=(".work/firmware-artifacts/$extra")
+            if [ -f "artifacts/$extra" ]; then
+              files+=("artifacts/$extra")
             fi
           done
           if gh release view "$tag" >/dev/null 2>&1; then
