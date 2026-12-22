@@ -28,6 +28,23 @@ def main() -> int:
     uefi = read(".github/workflows/uefi.yml")
     userdata = read(".github/workflows/macos-userdata.yml")
 
+    # Keep the public project introduction separate from normative agent policy.
+    readme = read("README.md")
+    require("## 项目目标" in readme and "## 技术来源" in readme
+            and "## 当前状态" in readme,
+            "README.md must describe project goals, technical sources, and status")
+    require("Task ID" not in readme and "git status --short" not in readme
+            and "worktree" not in readme.lower(),
+            "README.md must not contain agent task-execution procedures")
+    require("Agent Operating Policy" in agents
+            and "项目目的与技术范围见" in agents,
+            "AGENTS.md must identify itself as agent policy and delegate project overview")
+    require("## 目标与定位" not in agents
+            and "## 参考项目" not in agents
+            and "宿主机为 Windows" not in agents
+            and "阶段 2 当前状态" not in agents,
+            "AGENTS.md must not duplicate project intro, reference catalog, host facts, or live status")
+
     # Every relative Markdown link in AGENTS.md must resolve inside this checkout.
     for target in re.findall(r"\]\(([^)#]+)(?:#[^)]+)?\)", agents):
         if "://" not in target and not target.startswith(("mailto:", "#")):
