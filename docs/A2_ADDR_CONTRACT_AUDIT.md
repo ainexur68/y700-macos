@@ -1,0 +1,47 @@
+# A2 — ADT / DRAM / ramoops 地址契约审计（只读）
+
+- **日期**：2026-12-22
+- **状态**：PASS（marker 相关契约）/ **BLOCKED**（`dram-base/dram-size` 常量修正）
+- **任务**：`docs/AGENT_EXECUTION_PLAN.md` Batch A2（只读优先，不改常量、不实现 logger、不接触设备）
+- **基线**：`main`，本报告所在 commit；证据等级 S0（源码/补丁）+ S1（主机侧结构核对），无设备证据增量
+
+## 1. `dram-base / dram-size` 的真实语义（源码证实）
+
+Pinned XNU `xnu-12377.121.6`（commit `ac9718fb…`）：
+
+- `osfmk/mach/arm/vm_param.h:359-360`：
+  `extern uint64_t gDramBase, gDramSize;` 与
+  `#define is_dram_addr(addr) (((uint64_t)(addr) - gDramBase) < gDramSize)`
+  —— **`dram-base/dram-size` 只定义一个连续 DRAM 判定区间** `[gDramBase, gDramBase+gDramSize)`。
+- `osfmk/arm/arm_init.c:553-570`：`arm_init` 从 `/chosen` 读取两者（缺失即 panic），`pmap_first_pnum = atop(gDramBase)`。
+- 使用点（完整 pmap.c 复核）：
+  - `pmap_map_bd_with_options`（`osfmk/arm/pmap/pmap.c:1915-1946`）：`PMAP_MAP_BD_WCOMB` 分支按 `is_dram_addr()` 选择 WRITECOMB（DRAM）或 Posted/Device（非 DRAM）；default 分支固定 `CACHE_ATTRINDX_DISABLE`（Device-nGnRE），**与 is_dram_addr 无关**。
+  - `wimg_to_pte`（`pmap.c:5977-6031`）：`VM_WIMG_IO/RT/POSTED*/WCOMB` 的属性选择全部依赖 `is_dram_addr()`。
+  - `arm_vm_init`（`osfmk/arm64/arm_vm_init.c:1880`）：仅在 `XNU_MONITOR && HAS_MTE` 下 `physmap_end += gDramSize / MTE_PAGES_PER_TAG_PAGE`（TB321FU defconfig 未启用 MTE，当前不生效）。
+- **关键区分**：XNU 实际管理的物理 span 由 `boot_args.physBase/memSize`（DarwinBoot 窗口）决定（`arm_vm_init.c:1827/1842`），`darwinboot-memory-excluded` 也被裁剪到 `[gPhysBase, gPhysBase+mem_size)`；`dram-base/dram-size` **不参与** span/排除计算，只影响属性选择与 `pmap_first_pnum`。
+
+## 2. 当前 ADT 值的问题（确认，但不改）
+
+- `scripts/build_vendor_boot_b.py:383` 硬编码 `minimal_dtb(0x80000000, 0xC000000000, 24_000_000)`，经 `scripts/unixnu/devicetree.py:302-310` 生成 `/chosen/dram-base=0x80000000`、`/chosen/dram-size=0xC000000000`（**768 GiB**），与 TB321FU 12 GiB（`0x300000000` 量级）不符；这是从 minimal bring-up DTB 直接继承的常量，不是实测值。
+- 后果（主机侧推导，未上机）：`is_dram_addr()` 对 `[0x80000000, 0xC080000000)` 全部为真，覆盖该 span 内的 MMIO 区域（实机 live FDT 捕获可见 `llcc_lpi@bf800000`、`q6_*@9b0x0000`、`video@9bb00000` 等高地址外设区）；一旦驱动/早期路径对这些地址走 `pmap_map_bd` 的 WCOMB/RT/POSTED 分支，将被当作 DRAM 选择错误属性。`0xA2000000` 也在其中，但对本仓 marker 的 default（DISABLE）路径无影响。
+- **常量修正 BLOCKED**：A2 要求以无误码 TB321FU live FDT 核对每个 RAM bank/reserved range；本地既有 live FDT 输出全部来自 pstore/last_kmsg，逐份均有位误码（`logs/livefdt-pstore-20261221.txt`、`logs/stage2a-ramdisk-last-kmsg-20261222.txt`、`logs/stage2b-*` 等，详见 `docs/T5_XNU_LOG_PRESERVATION_PLAN.md` §1），不能把其中任何十六进制值当精确证据。按计划“缺少可靠 FDT 或语义不明则 BLOCKED，不改常量”，`dram-size` 保持不变；该问题已在 `inputs/candidates/r1-provisional/manifest.json` 的 `provisional_blockers` 显式登记。后续取干净值的候选路径：经用户单独授权的一次只读 ADB 读取 `/proc/device-tree`（ABL→Linux 的 live FDT 内容），或带 CRC/重复打印的 UEFI 诊断固件；均需另行授权，不在本任务执行。
+
+## 3. ramoops（`0xA2000000..0xA2400000`）契约（PASS，marker 依据）
+
+| 项 | 结论 | 依据 |
+| --- | --- | --- |
+| owner / 长度 | Linux ramoops 区 `0xA2000000 + 0x400000`；UEFI 串口环使用 `+12` 起容量 `0x200000-12`（DBGC 头 `{sig 0x43474244, start, size}`） | `port/tb321fu/firmware/overlay/.../MemoryMapLib.c:29`（`Ramoops_Linux` Reserv/UNCACHED_UNBUFFERED_XN）；`firmware/patches/0002-simplefb-tb321fu-diag.patch`（BootShim DBGC 头 + `FrameBufferSerialPortLib::RamoopsAppend`，主机可复核源码）；多份独立启动捕获一致显示 `raeoops@0xa2000000 + 0x400000`（位误码下可辨识） |
+| 与 DarwinBoot 窗口关系 | 位于预计 5 GiB 高 bank 窗口（`0x8C0004000..0xA00004000`）之外、`gPhysBase` 之下 ⇒ 不在 XNU 管理 span、`phystokv` 不可用、不会被排除表覆盖 | `docs/T5_XNU_LOG_SINK_EVALUATION.md` §2.1（静态推导，须实机 `DARWINBOOT: ARM64 va/pa` 日志确认） |
+| XNU 覆盖风险 | XNU 不管理 span 外页；`arm_vm_init`/pmap_startup 只触碰 `[gPhysBase, gPhysBase+mem_size)` | `arm_vm_init.c:1842/1958/1962`；`window-memory-excluded-ranges.patch` 把 excluded 裁剪进 span |
+| 写入协议 | UEFI 是 ExitBootServices 前唯一写者；之后 XNU 成为唯一写者；头部/环格式见上 | patch 0002（源码级，S0） |
+
+## 4. 为 B1/B2 审定的映射决策
+
+1. **entry（MMU 关闭）**：`start_first_cpu` 内以物理地址直接字节写 `0xA2000000` 环。MMU 关闭时数据访问直达 DRAM、无映射/属性参与；`DarwinEnter` 已在关 MMU 前清洗窗口 cache，环区域在 UEFI 侧本就按 Device（UNCACHED）写，无脏 cache 风险；仅允许相对分支、无栈、无字面量池（补丁 `0027` 落实并在 `tests/test_xnu_early_log_marker.py` 断言）。
+2. **post-VM（MMU 开启）**：使用 `ml_io_map(0xA2000000, 0x200000)` —— early io_map 路径（`startup_phase < STARTUP_SUB_KMEM` → `pmap_map_bd` default 分支 → `CACHE_ATTRINDX_DISABLE` Device-nGnRE），**不走** `is_dram_addr` 分支、**不使用** `phystokv`。先例：pinned XNU `pexpert/arm/pe_init.c:132/173/185` 在首个 kprintf 前用 `ml_io_map_wcomb/with_prot` 映射 panic 区；TB710FU 参考实现在 CDC 驱动中同样用 `ml_io_map`。风险（pmap_map_bd 需要 VA 页表存在）由 Apple 自身 pre-kprintf 用法背书，仍属 S0 级判断，须以 B3 之后的实机日志确认。
+
+## 5. 结论与下一步
+
+- marker 相关契约（环格式、owner、窗口关系、写入协议、映射 API）**PASS**；B1/B2 在该契约上推进。
+- `dram-base/dram-size` 语义已澄清、常量错误已确认，但**修正 BLOCKED**（缺无误码 live FDT）；不改常量、不改 ADT，仅登记为 provisional blocker。
+- 本任务无设备操作、无分区写入、无 rootfs 下载；证据等级不变（`device-UEFI-verified`）。
