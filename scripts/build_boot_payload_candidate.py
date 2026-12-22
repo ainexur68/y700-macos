@@ -341,12 +341,14 @@ def main() -> int:
                         help='path to TianoCompress; defaults to '
                              'TB321FU_TIANO_COMPRESS or PATH')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'inputs/candidates/r1-provisional')
+    parser.add_argument('--expected-uefi-sha256', default=None,
+                        help='fail closed unless uefi_boot matches this SHA-256 (overrides the pinned constant)')
     parser.add_argument('--expected-kernel-sha256', default=None,
                         help='fail closed unless kernel.macho matches this SHA-256 (overrides the pinned constant)')
     parser.add_argument('--expected-adt-sha256', default=None,
                         help='fail closed unless kernel.macho.adt matches this SHA-256 (overrides the pinned constant)')
     args = parser.parse_args()
-    for name in ('expected_kernel_sha256', 'expected_adt_sha256'):
+    for name in ('expected_uefi_sha256', 'expected_kernel_sha256', 'expected_adt_sha256'):
         value = getattr(args, name)
         require(value is None or (len(value) == 64 and all(c in '0123456789abcdef' for c in value.lower())),
                 f'{name} must be a SHA-256 hex digest')
@@ -358,8 +360,9 @@ def main() -> int:
         require(False, str(exc))
 
     uefi_raw = args.uefi_boot.read_bytes()
-    require(sha256(uefi_raw) == UEFI_BOOT_SHA256,
-            'pinned UEFI boot image hash drifted from T2-tightened rebuild 51007488053')
+    expected_uefi_sha = (args.expected_uefi_sha256 or UEFI_BOOT_SHA256).lower()
+    require(sha256(uefi_raw) == expected_uefi_sha,
+            f'UEFI boot image hash mismatch: expected {expected_uefi_sha}, got {sha256(uefi_raw)}')
     uefi = parse_boot_v4(uefi_raw)
     require(uefi['ramdisk_size'] == 0, 'UEFI-only input unexpectedly carries a ramdisk')
     require(len(uefi['kernel'] + b'\x00' * (align(len(uefi['kernel'])) - len(uefi['kernel']))) ==
