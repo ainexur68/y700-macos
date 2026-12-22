@@ -10,7 +10,7 @@ two kinds of v4 boot image candidates for `fastboot boot` only:
   the stock ABL ignored this field and passed its own initrd instead (observed
   2026-12-22, logs/stage2a-ramdisk-last-kmsg-20261222.txt).
 * embed: the UNXNFAT1-packed payload appended to the BootShim + UEFI FD kernel
-  image. The BootShim patch 0006 copies it to 0xAC400000 and publishes the
+  image. The BootShim patch 0002 copies it to 0xAC400000 and publishes the
   UniXNURamDiskDxe mailbox at 0xA70FF000. This requires the rebuilt UEFI.
 """
 from __future__ import annotations
@@ -362,7 +362,7 @@ def main() -> int:
             **layout,
             'packed_unxnfat1_bytes': raw_packed_bytes,
             'packed_unxnfat1_sha256': sha256(packed[:raw_packed_bytes]),
-            'requires_uefi_patch': '0006-simplefb-tb321fu-payload-mailbox.patch',
+            'requires_uefi_patch': '0002-simplefb-tb321fu-diag.patch',
             'device_result': 'not_yet_tested',
         }
 
