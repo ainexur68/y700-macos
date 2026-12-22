@@ -79,7 +79,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          set -euo pipefail
           if [[ -z "${UNIXNU_UNIQUE_CHIP_ID:-}" ]]; then
             echo "::error::Configure the TB321FU_UNIQUE_CHIP_ID repository Actions secret."
             exit 1
@@ -147,6 +146,17 @@ jobs:
           test -x /usr/bin/aea
           test -x /usr/bin/hdiutil
           test -x "$(command -v ipsw)"
+      - name: Validate private seed configuration
+        run: |
+          set -euo pipefail
+          if [[ -z "${UNIXNU_UNIQUE_CHIP_ID:-}" ]]; then
+            echo "::error::Configure the TB321FU_UNIQUE_CHIP_ID repository Actions secret."
+            exit 1
+          fi
+          if [[ ! "$UNIXNU_UNIQUE_CHIP_ID" =~ ^0[xX][0-9a-fA-F]+$ ]]; then
+            echo "::error::TB321FU_UNIQUE_CHIP_ID must be a hexadecimal value."
+            exit 1
+          fi
       - name: Dry-run userdata build
         run: |
           set -euo pipefail
