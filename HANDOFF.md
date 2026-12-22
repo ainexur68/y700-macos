@@ -1,7 +1,10 @@
 # 交接文档（HANDOFF）
 
 **交接时间**：2026-12-22（阶段 2B 零写入验证停点；路线修订后阶段 2 首刷暂停，当前保持零分区写入）
+> **Agent 操作规则**：所有任务先遵守 [AGENTS.md](AGENTS.md)；阶段 2C 的具体任务拆分见 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md)。
 > **当前权威路线**：此前“根镜像校验后直接首刷”的待办已暂停。现阶段禁止刷写、擦除、切槽和 GPT 修改；先完成主线源码/日志工作、参考项目报告复核、主机侧 payload 验证，再进行 `fastboot boot` 零写入测试。只有取得可追溯的 DarwinBoot/XNU 证据并完成风险复核后，才重新提交阶段 2 写入方案供用户单独确认。详见 `docs/ROADMAP.md` 与 `docs/XNU_EARLY_TEST_PLAN.md`。
+
+> **下一轮 Agent 执行粒度与能力边界**：按 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) 分包执行；T1 采集器、T2 mailbox 协议、T3 构建复现、T4 DarwinBoot 审计、T5 日志保全分别验收，T6/T7 不得提前。
 **目标设备**：联想拯救者 Y700 8 Gen 3（实机已验证：`TB321FU` / `TB321FU_PRC` / `Prc_Kirby PVT2` / Snapdragon 8 Gen 3 SM8650 / 12 GiB RAM + 256 GiB UFS / `CSOT` `NT36523N` 面板）  
 **整体计划**：完整四阶段路线与验收门槛见 [docs/ROADMAP.md](file:///home/k/01-code/y700-macos/docs/ROADMAP.md)  
 **用户诉求与约束**：  

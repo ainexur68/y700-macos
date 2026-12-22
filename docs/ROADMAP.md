@@ -58,6 +58,8 @@
 ### 阶段 2：DarwinBoot / XNU 零写入验证（当前阶段，部分完成）
 > **当前状态（2026-12-22 06:32Z 更新）**：此前阶段 2 首刷计划暂停。阶段 2B 已零写入实测通过：BootShim mailbox → 补丁 `0006` 新版 `UniXNURamDiskDxe` 解包 `UNXNFAT1` → FAT → `EFI/UniXNU/unixnu.toml`（5 entries）→ UniXNU 真实启动项（hold 变体 `default="reset"` → 冷复位回 Android `_a`）。**尚未证明 DarwinBoot 执行、内核装载或 XNU 早期初始化**；下一步需用新 UEFI `8c2c283a…` 重建 `default="xnu"` 完整嵌入候选并先规划 XNU 覆盖 ramoops 时的日志回收。此前“根镜像校验后按 `stage1-gop-safe` 首刷”的条件性授权不再作为当前执行指令。
 
+> **Agent 执行顺序**：T0–T5 先独立收口，T6 仅主机侧构建，T7 需用户对具体零写入测试单独确认。详见 [docs/AGENT_EXECUTION_PLAN.md](./AGENT_EXECUTION_PLAN.md)。
+
 - [ ] **2.1 当前主线任务收口**：继续完成 DarwinBoot 启动能力源码审查、XNU 入口/早期日志标记核对、USB/设备身份识别与日志链路检查；当前主线工作不因路线修订而中断。仅主机/只读操作。
 - [ ] **2.2 参考项目证据复核**：审查 [REFERENCE_PROJECT_COMPARISON.md](./REFERENCE_PROJECT_COMPARISON.md)，核实各仓库 commit、关键源码、实机证据等级、许可证与 TB321FU 可复用边界；形成复用/改写/实测/暂缓清单。
 - [x] **2.3 主机侧 payload 验证**：确认 UEFI boot image 的 ramdisk/payload 传递、`UNXNFAT1` 识别、FAT 内容、kernel/ADT 哈希、boot_args、镜像大小与 ABL 临时启动缓冲限制；先运行主机测试。（阶段 2B：新 UEFI `uefi-50984400316`、补丁 `0006`、probe/hold 候选清单与哈希已校验，mailbox 解包已实机复核）
