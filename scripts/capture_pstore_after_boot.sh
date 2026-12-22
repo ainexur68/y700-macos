@@ -270,7 +270,7 @@ fastboot_target() {
 
 list_adb_devices() {
   local raw=""
-  if ! raw=$("$ADB_BIN" devices 2>/dev/null); then
+  if ! raw=$("$ADB_BIN" devices < /dev/null 2>/dev/null); then
     return 1
   fi
   if ! printf '%s\n' "$raw" | tr -d '\r' | awk 'NF >= 2 && $1 != "List" {print $1 "\t" $2}'; then
@@ -281,7 +281,7 @@ list_adb_devices() {
 
 list_fastboot_devices() {
   local raw=""
-  if ! raw=$("$FASTBOOT_BIN" devices 2>/dev/null); then
+  if ! raw=$("$FASTBOOT_BIN" devices < /dev/null 2>/dev/null); then
     return 1
   fi
   if ! printf '%s\n' "$raw" | tr -d '\r' | awk 'NF >= 2 {print $1 "\t" $2}'; then
@@ -292,7 +292,7 @@ list_fastboot_devices() {
 
 adb_devices_state_for_serial() {
   local raw="" state=""
-  if ! raw=$("$ADB_BIN" devices 2>/dev/null); then
+  if ! raw=$("$ADB_BIN" devices < /dev/null 2>/dev/null); then
     return 1
   fi
   if ! state=$(printf '%s\n' "$raw" | tr -d '\r' | awk -v s="$SERIAL" '$1 == s {print $2; exit}'); then
