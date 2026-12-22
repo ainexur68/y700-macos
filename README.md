@@ -21,11 +21,9 @@
 - [tb321fu-linux](https://github.com/GUF296/tb321fu-linux) — TB321FU Linux 设备资料。
 - [armada-tb321fu](https://github.com/enij90/armada-tb321fu) — TB321FU 设备树及外设资料。
 
-## 当前状态
+## 开发状态
 
-当前处于 **阶段 2C：DarwinBoot/XNU 早期启动验证准备**。主线工作聚焦于启动候选产物、ADT/DRAM/ramoops 地址契约，以及 DarwinBoot LZMA parser 的主机侧验证。**TB321FU 实机 DarwinBoot 执行、XNU entry 和 early-init 证据尚未取得。**
-
-项目实时进度、已完成事项、阻塞项和当前唯一下一步以 [HANDOFF.md](HANDOFF.md) 为准；阶段目标见 [ROADMAP.md](docs/ROADMAP.md)，当前任务依赖见 [AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md)。
+项目阶段进度、实机证据、已完成事项与阻塞项均属于动态信息，统一维护在 [HANDOFF.md](HANDOFF.md)；本 README 只介绍项目本身，不作为当前执行状态或任务分配依据。
 
 ## 文档导航
 
