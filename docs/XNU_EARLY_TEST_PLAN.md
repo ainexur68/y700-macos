@@ -3,6 +3,12 @@
 > **编写时间**：2026-12-22  
 > **适用设备**：Lenovo Legion Y700 8 Gen 3（`TB321FU`，SM8650，12 GiB，CSOT `NT36523N`）  
 > **当前结论（事实边界）**：截至本文编写时，**尚未证明已进入 XNU 早期**。已由 TB321FU 实机临时热启证实的链路仅覆盖 **UEFI 启动 → `UniXNURamDiskDxe` → `UniXNU` 内置菜单 → 选择 `exit` → `[Bds] Unable to boot!` → `EfiResetCold` → 自动重启回原厂 Android**；全程零分区写入、原厂 `slot_a` 未被破坏。所有证据仅来自 TB321FU 本机，不引用 TB710FU 结果作为已证据。
+>
+> **2026-12-22 06:32Z 更新（阶段 2B，零写入）**：根因已定位并修复——CI 固定的 UniXNU `0c1bac3d…`（2026-11-14）中 `UniXNURamDiskDxe` 无 mailbox/`UNXNFAT1` 解包支持（上游 2026-12-19 `400ef2f6…` 才引入）。新增补丁 `0006-unixnu-ramdisk-embedded-payload-mailbox.patch`（commit `68ef1ec`）回移该能力；UEFI CI run `50984400316` 成功，新镜像 `inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img`（3,153,920 B，SHA-256 `8c2c283a4a8cd6614af5e241883cb49e784314001fa71c416be783fbcebe7f47`）。用新固件重建的探针与 hold 变体零写入 `fastboot boot` 均已实测：
+> - 探针 pstore（`logs/stage2c-probe-pstore-20261222T062615Z.raw`，81,393 B，SHA `17a23d35…c758`）：`using embedded payload mailbox 0xAC400000-0xAC401000`、`packed 4096 decoded 1048576 chunks 1`、`initrd block device 0xAC400000 ... Success`，随后 built-in 4 项菜单 `Exit` → `[Bds] Unable to boot!` → `EfiResetCold`。
+> - hold pstore（`logs/stage2c-hold-pstore-20261222T063042Z.raw`，76,800 B，SHA `bab384a1…cf72`）：`using embedded payload mailbox 0xAC400000-0xAE80A000`、`packed 37789696 decoded 90177536 chunks 86`、`initrd block device ... size 0x240A000 Success`；UniXNU `FS: Open '\EFI\UniXNU\unixnu.toml' Success`、`config: 5 entries`、`menu: shown 5 entries, default 1 'Reset', timeout ~3000 ms` → `action: reset` → `DXE ResetSystem: ResetType Cold`，自动回 Android，`slot=_a`、`boot_completed=1`。
+>
+> 因此“嵌入式 payload 经 BootShim mailbox → UniXNURamDiskDxe 解包 → FAT → 真实 `unixnu.toml` → UniXNU 真实启动项”已获 TB321FU `device-UEFI-verified` 证据；**DarwinBoot 执行与 XNU 入口/早期仍待测试**（下一步为 `default="xnu"` 完整嵌入候选，见文末清单）。
 
 ---
 
@@ -139,9 +145,9 @@
 ## 5. 下一轮测试验收清单
 - [ ] 主线源码/日志任务完成并有 commit/文件证据。
 - [ ] `REFERENCE_PROJECT_COMPARISON.md` 复核完成，形成可复用/需改写/必须实测/暂缓清单。
-- [ ] 主机侧 payload、RamDisk、镜像 header、ABL 缓冲限制与哈希验证通过。
-- [ ] 零写入 `fastboot boot` 后 UEFI 能识别 payload 并出现真实启动项。
-- [ ] DarwinBoot 有执行阶段标记，而不只是驱动加载记录。
+- [x] 主机侧 payload、RamDisk、镜像 header、ABL 缓冲限制与哈希验证通过（`embed-probe-manifest.json` / `embed-hold-manifest.json`；mailbox/解包已实机验证）。
+- [x] 零写入 `fastboot boot` 后 UEFI 能识别嵌入式 payload 并出现真实启动项（`using embedded payload mailbox`、`packed ... chunks 86`、`unixnu.toml` 加载、`5 entries`；零分区写入）。
+- [ ] DarwinBoot 有执行阶段标记，而不只是驱动加载记录（下一步：用新 UEFI 重建 `default="xnu"` 完整嵌入候选并零写入热启）。
 - [ ] XNU 自身入口和早期初始化标记可在原始日志中检索并复核。
-- [ ] 测试前后 current-slot 仍为 `a`，没有 flash/erase/切槽/GPT 写入。
+- [x] 测试前后 current-slot 仍为 `a`，没有 flash/erase/切槽/GPT 写入（截至 2026-12-22 06:32Z，`slot=_a`、`boot_completed=1`）。
 - [ ] 只有以上门槛通过后，才提交阶段 2 写入计划重新审批。
