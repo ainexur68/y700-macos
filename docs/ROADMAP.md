@@ -8,7 +8,7 @@
 
 ## 一、核心策略（当前唯一主线）
 
-**先在不写入任何分区、不切换槽位的前提下，证明 TB321FU 能从临时 UEFI payload 进入 DarwinBoot，并取得 XNU 入口/早期执行的可追溯证据；再评审是否进入阶段 2 写入。** 参考项目报告必须先完成证据与适用性复核，不能直接把参考项目的实现复制到 TB321FU。
+**先在不写入任何分区、不切换槽位的前提下，尽快取得 TB321FU 的 DarwinBoot、XNU entry 与 early-init 分段证据。** 参考项目复核不阻塞当前零写入 R1–R3，但必须在任何分区写入、rootfs 落盘或阶段 3 外围硬件复用前完成；参考项目实现不能直接作为 TB321FU 证据。
 
 - **绝不一口吃成胖子**：首次点亮前不把 GPU Metal、DPU 直出、165 Hz 高刷、12 GiB 内存扩容、Wi-Fi/BT、双功放音频、双 C 口 OTG 全堆在同一次启动里，确保一旦卡死/黑屏可以通过 USB CDC 串口日志 + `ramoops` 清晰二分定位。
 - **当前保持零写入**：`slot_a` 与 GPT 不动，不执行 `fastboot flash`、`erase`、`--set-active`。现有 96 分区与 12 份 GPT 备份、9008 救砖底包继续保留，但不将“有备份”视为可以提前刷写的理由。
@@ -56,12 +56,12 @@
 - [x] **阶段 1 退出门槛已满足**：绿色 `kernel.macho` + `data.dbr` 本地就绪；`userdata-root.img` 云端按需拉取；实机 live FDT 非零 `LIVEFDT` 证据已取得；校准后的 `--lzma` UEFI 与 `stage1-gop-safe` `vendor_boot_b` 产物已生成并校验。
 
 ### 阶段 2：DarwinBoot / XNU 零写入验证（当前阶段，部分完成）
-> **当前状态（2026-12-22 更新）**：此前阶段 2 首刷计划暂停。阶段 2B 已零写入实测通过：BootShim mailbox → 补丁 `0006` 新版 `UniXNURamDiskDxe` 解包 `UNXNFAT1` → FAT → `EFI/UniXNU/unixnu.toml`（5 entries）→ UniXNU 真实启动项（hold 变体 `default="reset"` → 冷复位回 Android `_a`）。**尚未证明 DarwinBoot 执行、内核装载或 XNU 早期初始化**。2026-12-22 已用 T2 收紧后的 `0006` 在 CI 重建 UEFI（run `51007488053`，`tb321fu-uefi-lzma-boot.img` SHA-256 `2e5afcbe…95d8`，见 `docs/T6_PREREQ_UEFI_REBUILD.md`）；下一步需用该新 UEFI 重建 `default="xnu"` 完整嵌入候选，并按 `docs/T5_XNU_LOG_SINK_EVALUATION.md` 先解决 XNU 早期日志落点（当前 5 GiB 窗口预计在高 bank、`0xA2000000` 在 span 外，需显式映射，T5 仍 BLOCKED）。此前“根镜像校验后按 `stage1-gop-safe` 首刷”的条件性授权不再作为当前执行指令。
+> **当前状态（2026-12-22 更新）**：此前阶段 2 首刷计划暂停。阶段 2B 已零写入实测通过：BootShim mailbox → 补丁 `0006` 新版 `UniXNURamDiskDxe` 解包 `UNXNFAT1` → FAT → `EFI/UniXNU/unixnu.toml`（5 entries）→ UniXNU 真实启动项（hold 变体 `default="reset"` → 冷复位回 Android `_a`）。**尚未证明 DarwinBoot 执行、内核装载或 XNU 早期初始化**。2026-12-22 已用 T2 收紧后的 `0006` 在 CI 重建 UEFI（run `51007488053`，`tb321fu-uefi-lzma-boot.img` SHA-256 `2e5afcbe…95d8`，见 `docs/T6_PREREQ_UEFI_REBUILD.md`）；后续按 `docs/AGENT_EXECUTION_PLAN.md`：先并行构建 provisional candidate、审计 ADT/DRAM/ramoops 地址契约并修复 LZMA parser 测试；再实现 XNU entry marker 与 post-VM 日志；最后用该新 UEFI 重建最终 `default="xnu"` 候选。日志通道和 ADT 内存契约未通过前不得上机。此前任何首刷计划均不构成当前授权。
 
 > **Agent 执行顺序**：T0–T5 先独立收口，T6 仅主机侧构建，T7 需用户对具体零写入测试单独确认。详见 [docs/AGENT_EXECUTION_PLAN.md](./AGENT_EXECUTION_PLAN.md)。
 
 - [ ] **2.1 当前主线任务收口**：继续完成 DarwinBoot 启动能力源码审查、XNU 入口/早期日志标记核对、USB/设备身份识别与日志链路检查；当前主线工作不因路线修订而中断。仅主机/只读操作。
-- [ ] **2.2 参考项目证据复核**：审查 [REFERENCE_PROJECT_COMPARISON.md](./REFERENCE_PROJECT_COMPARISON.md)，核实各仓库 commit、关键源码、实机证据等级、许可证与 TB321FU 可复用边界；形成复用/改写/实测/暂缓清单。
+- [ ] **2.2 参考项目证据复核（后置，不阻塞当前零写入验证）**：在任何分区写入、rootfs 落盘或阶段 3 外围硬件复用前，核实各仓库 commit、关键源码、实机证据等级、许可证与 TB321FU 可复用边界；形成复用/改写/实测/暂缓清单。
 - [x] **2.3 主机侧 payload 验证**：确认 UEFI boot image 的 ramdisk/payload 传递、`UNXNFAT1` 识别、FAT 内容、kernel/ADT 哈希、boot_args、镜像大小与 ABL 临时启动缓冲限制；先运行主机测试。（阶段 2B：新 UEFI `uefi-50984400316`、补丁 `0006`、probe/hold 候选清单与哈希已校验，mailbox 解包已实机复核；T2 收紧后的 `0006` 已由 run `51007488053` 重建为 `uefi-51007488053`，补丁序列与产物哈希见 `docs/T6_PREREQ_UEFI_REBUILD.md`）
 - [ ] **2.4 `fastboot boot` 零写入实测**：只有 2.1–2.3 通过后才进行临时内存启动；测试前后确认 `current-slot=a`，严禁 `flash`、`erase`、`--set-active`、GPT 修改。目标依次为 payload 被 UEFI 识别、出现真实启动项、DarwinBoot 执行、XNU 入口与早期标记。（**部分完成**：Payload 交接与 UniXNU 真实启动项已通过；DarwinBoot 执行与 XNU 入口/早期未测）
 - [ ] **2.5 证据验收**：保存原始日志、大小、SHA-256、commit/构建产物关系。CDC 身份未确认时不能假定可用；CDC 不是 XNU 启动先决条件，必须保留 ramoops 等只读回收路径。（阶段 2B probe/hold 原始 pstore 已留存于本地 `logs/stage2c-*`）
