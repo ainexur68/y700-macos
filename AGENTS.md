@@ -45,11 +45,17 @@ README、任务计划、历史交接、恢复手册和 CI 配置均不能自行�
 - 主机侧静态分析、单元测试、脚本语法检查、镜像解析、哈希计算和可复现构建。
 - 修改源码、patch、测试、构建工具及文档。
 - 检查设备操作命令和测试方案，但不实际连接或操作设备。
+- **零写入无人值守测试（用户明确授权，2026-12-23）**：在严格保持**零分区写入**的前提下，允许无人值守自动执行只读 ADB/Fastboot/Windows USB 状态探测、日志回收（`pstore`/`dropbox`/CDC）、`adb reboot`、`adb reboot bootloader` 及已通过主机校验的零写入 `fastboot boot`，无需每次向用户二次确认。
+
+### 无人值守测试与 USB 可恢复硬性要求（2026-12-23）
+
+- 所有用于零写入 `fastboot boot` 的测试候选镜像（UEFI 与 XNU），必须内置**有界自动恢复到 USB 可识别状态（Android ADB `_a` 或 Fastboot）的兜底机制**，不得依赖人工按键重启或停留在无响应死循环中：
+  - UEFI 阶段：异常、启动超时或退出项必须通过 `EfiResetCold` / `PSCI SYSTEM_RESET` 自动回落到 Android `_a`。
+  - XNU 早期阶段：早期的异常向量（`LowExceptionVectorBase`）、pre-CDC panic 及分阶段检查点必须具备 `PSCI SYSTEM_RESET`（`0x84000009`）热复位回 Android `_a` 的路径；不得以无超时阻塞死等作为默认测试行为。
+  - 若当前候选镜像尚未具备自动恢复到 USB 可识别状态的能力，必须先在源码/构建侧补齐自动复位兜底，再执行无人值守上机测试。
 
 ### 必须对单次操作单独取得用户明确授权
 
-- 任何 ADB/Fastboot 设备访问或探测，包括只读查询。
-- `adb reboot`、`adb reboot bootloader`、`fastboot boot`、改变设备启动路径或其他会重启设备的操作。
 - 下载大型私有镜像、rootfs、KDK、IPSW 或其他显著消耗流量/存储的资产。
 - 任何分区写入、擦除、切槽、GPT/分区表修改、recovery_b、ABL/XBL 写入或恢复操作。
 
