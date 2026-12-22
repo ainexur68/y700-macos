@@ -1,30 +1,39 @@
 diff --git a/BootShim/BootShim.S b/BootShim/BootShim.S
-index 5a41cc1..b431dbc 100644
+index 5a41cc1..c0601c1 100644
 --- a/BootShim/BootShim.S
 +++ b/BootShim/BootShim.S
-@@ -17,12 +17,70 @@ _StackSize:
+@@ -17,12 +17,79 @@ _StackSize:
  #endif
  
  _Start:
 +  /*
-+   * Embedded UNXNFAT1 payload support (TB321FU boot.img v4 candidates):
-+   * the payload is appended after BootShim + UEFI FD in the kernel image.
-+   * Publish it to the reserved window and hand it to UniXNURamDiskDxe
-+   * through the mailbox page at 0xA70FF000.
-+   *
-+   * If the FD copy destination lies between the loaded FD source and the
-+   * end of the source image, copying the FD first would overwrite the
-+   * payload source; publish the payload before that copy in this case.
-+   * x7 records whether the payload was already considered.
++   * Emit a small diagnostic snapshot into the unused tail of the mailbox
++   * page before touching anything else. UniXNURamDiskDxe only reads the
++   * first three words; the remaining words help recover the loaded layout
++   * through the UEFI serial log.
 +   */
 +  mov   x7, #0
 +  adr   x12, _Head
 +  ldr   x13, [x12, #0x10]
-+  add   x13, x12, x13          /* source_end = _Head + image_size */
++  ldr   x14, =0xA70FF000
++  ldr   x15, =FD_SIZE
++  add   x15, x1, x15
++  ldr   x16, [x15]
++  str   x1, [x14, #0x18]
++  str   x12, [x14, #0x20]
++  str   x13, [x14, #0x28]
++  str   x16, [x14, #0x30]
++  dc    civac, x14
++  dsb   sy
++
++  /*
++   * If the loaded FD source sits below FD_BASE, copy the embedded payload
++   * first: the FD relocation could otherwise overwrite its source. The
++   * target window is above FD_BASE, so this order cannot touch the FD
++   * source. x7 records that the payload was already handled.
++   */
 +  ldr   x14, =FD_BASE
 +  cmp   x1, x14
-+  b.hs  _PrePublishDone
-+  cmp   x14, x13
 +  b.hs  _PrePublishDone
 +  bl    _PublishPayload
 +  mov   x7, #1
@@ -59,7 +68,7 @@ index 5a41cc1..b431dbc 100644
 +  add   x11, x4, x6
 +  cmp   x11, x5
 +  b.ls  _CopyForward
-+
+ 
 +  add   x4, x4, x6
 +  add   x5, x5, x6
 +_CopyBackLoop:
@@ -69,12 +78,12 @@ index 5a41cc1..b431dbc 100644
 +  b.ne  _CopyBackLoop
 +  ldr   x5, =FD_BASE
 +  b     _Entry
- 
++
 +_CopyForward:
  _CopyLoop:
    ldp   x2, x3, [x4], #16
    stp   x2, x3, [x5], #16
-@@ -31,6 +89,9 @@ _CopyLoop:
+@@ -31,6 +98,9 @@ _CopyLoop:
    ldr   x5, =FD_BASE
  
  _Entry:
@@ -84,7 +93,7 @@ index 5a41cc1..b431dbc 100644
    /* Publish the copied instructions before executing them. */
    dsb   sy
    mrs   x9, ctr_el0
-@@ -53,6 +114,75 @@ _CleanLoop:
+@@ -53,6 +123,80 @@ _CleanLoop:
    isb
    br    x5
  
@@ -92,28 +101,33 @@ index 5a41cc1..b431dbc 100644
 + * Copy an embedded UNXNFAT1 payload (appended after BootShim + FD) to
 + * 0xAC400000 and write the UniXNURamDiskDxe mailbox. Preserves x0, x1,
 + * x5, x7 and the link register. Returns without changes when no valid
-+ * payload is present.
++ * payload is present. The transfer length comes from the UNXNFAT1 chunk
++ * table itself, matching the upstream BootShim contract.
 + */
 +_PublishPayload:
-+  adr   x12, _Head
-+  ldr   x13, [x12, #0x10]      /* ARM64 image_size */
-+  add   x13, x12, x13          /* source_end */
-+  ldr   x15, =FD_SIZE
-+  sub   x6, x13, x1
-+  sub   x6, x6, x15            /* payload length after shim + FD */
-+  cmp   x6, #16
-+  b.lo  _PubRet
-+  tst   x6, #15
-+  b.ne  _PubRet
-+  ldr   x15, =0x04000000
-+  cmp   x6, x15
-+  b.hi  _PubRet
 +  ldr   x15, =FD_SIZE
 +  add   x4, x1, x15            /* payload source */
 +  ldr   x15, =0x315441464E584E55 /* "UNXNFAT1" */
 +  ldr   x16, [x4]
 +  cmp   x16, x15
 +  b.ne  _PubRet
++  ldr   w16, [x4, #20]         /* chunk count */
++  cbz   w16, _PubRet
++  cmp   w16, #1024
++  b.hi  _PubRet
++  sub   w16, w16, #1
++  add   x15, x4, #24
++  add   x15, x15, x16, lsl #3  /* last chunk table entry */
++  ldr   w17, [x15]
++  ldr   w16, [x15, #4]
++  add   x16, x16, x17
++  add   x16, x16, #4095
++  bic   x16, x16, #4095        /* page-rounded packed size */
++  cbz   x16, _PubRet
++  ldr   x15, =0x04000000
++  cmp   x16, x15
++  b.hi  _PubRet
++  mov   x6, x16
 +  mov   x8, x6                 /* preserve payload length */
 +  ldr   x2, =0xAC400000        /* payload window */
 +  add   x14, x4, x6            /* source end */

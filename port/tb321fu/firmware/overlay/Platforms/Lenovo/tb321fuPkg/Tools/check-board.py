@@ -31,7 +31,7 @@ def main():
     regions = []
     for name, base, size, hob, resource, attributes, kind, arm in re.findall(pattern, text):
         regions.append({'name': name, 'base': int(base, 16), 'size': int(size, 16), 'hob': hob, 'resource': resource, 'attributes': attributes, 'kind': kind, 'arm': arm})
-    require(len(regions) == 49, f'Expected 49 regions; found {len(regions)}')
+    require(len(regions) == 50, f'Expected 50 regions; found {len(regions)}')
     require(len({r['name'] for r in regions}) == len(regions), 'Duplicate memory region name')
     for region in regions:
         require(region['size'] > 0 and region['base'] + region['size'] <= 1 << 64, 'Invalid range: ' + region['name'])
@@ -40,7 +40,8 @@ def main():
         require(left['base'] + left['size'] <= right['base'], 'Overlapping map regions: ' + left['name'] + '/' + right['name'])
     by_name = {r['name']: r for r in regions}
     expected = {
-        'FD_Reserved': (0xA7000000, 0x100000),
+        'FD_Reserved': (0xA7000000, 0xFF000),
+        'Mailbox_Reserved': (0xA70FF000, 0x1000),
         'UEFI_FD': (0xA7100000, 0x300000),
         'Payload_Reserved': (0xAC400000, 0x04000000),
         'Display_Demura': (0xA3600000, 0x2B00000),

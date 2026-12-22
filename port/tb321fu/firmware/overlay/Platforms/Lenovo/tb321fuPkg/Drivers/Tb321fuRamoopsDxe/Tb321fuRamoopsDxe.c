@@ -705,6 +705,21 @@ Tb321fuRamoopsEntry (
 
   DumpLiveFdtMemorySummary ();
 
+  {
+    volatile UINT64  *Mailbox;
+    volatile UINT8   *Payload;
+
+    Mailbox = (volatile UINT64 *)(UINTN)0xA70FF000ULL;
+    Payload = (volatile UINT8 *)(UINTN)0xAC400000ULL;
+    DEBUG ((DEBUG_ERROR,
+      "TB321FU: shim mailbox=%016lx ptr=%016lx len=%016lx dbg=%016lx/%016lx/%016lx/%016lx\n",
+      Mailbox[0], Mailbox[1], Mailbox[2], Mailbox[3], Mailbox[4], Mailbox[5], Mailbox[6]));
+    DEBUG ((DEBUG_ERROR,
+      "TB321FU: payload head=%02x%02x%02x%02x%02x%02x%02x%02x\n",
+      Payload[0], Payload[1], Payload[2], Payload[3],
+      Payload[4], Payload[5], Payload[6], Payload[7]));
+  }
+
   /* Capture the ramoops console before BDS/payload loading. Never clear it. */
   mSnapshot = AllocatePool (TR_ZONE_BYTES);
   if (mSnapshot == NULL) {

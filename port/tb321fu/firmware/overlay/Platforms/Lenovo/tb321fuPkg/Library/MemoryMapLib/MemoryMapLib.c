@@ -29,7 +29,11 @@ gMemoryDescriptor[] = {
   {"Ramoops_Linux",       0xA2000000, 0x00400000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   {"Display_Demura",      0xA3600000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},
   {"DBI_Dump",            0xA6100000, 0x00F00000, NoHob,  MMAP_IO, INITIALIZED, Conv,   UNCACHED_UNBUFFERED_XN},
-  {"FD_Reserved",         0xA7000000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
+  {"FD_Reserved",         0xA7000000, 0x000FF000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
+  // Last page of FD_Reserved: UniXNURamDiskDxe embedded-payload mailbox
+  // (magic "UNXNRDK1" + payload base/length written by BootShim). Keep it
+  // reserved so DXE allocations cannot overwrite it before the driver runs.
+  {"Mailbox_Reserved",    0xA70FF000, 0x00001000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK},
   {"UEFI_FD",             0xA7100000, 0x00300000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
   {"UEFI_FD_Reserved",    0xA7400000, 0x00200000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK},
   {"Info_Blk",            0xA7601000, 0x00001000, AddMem, SYS_MEM, SYS_MEM_CAP, RtData, WRITE_BACK_XN},
