@@ -6,10 +6,12 @@
 
 > **下一轮 Agent 执行粒度与能力边界**：按 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) 分包执行；T1 采集器、T2 mailbox 协议、T3 构建复现、T4 DarwinBoot 审计、T5 日志保全分别验收，T6/T7 不得提前。
 >
-> **阶段 2C 任务包进度（2026-12-22，T1–T5 完成，T4 前置 packed 修复完成）**：
+> **阶段 2C 任务包进度（2026-12-22，T1–T5 完成，T4 前置 packed 修复完成，T2 后 UEFI 重建与 T5 落点补充评估完成）**：
 > - ✅ T0 基线核验；T1 采集器加固与 mock 测试（`f2743ed`）；T2 mailbox 协议边界审查 + `0006` consumer 收紧 + 边界测试（`3ec94a4`）；T3 构建器去 `/tmp` 工具路径依赖/可复现性 + 112 项主机检查（`57458fe`）；T4 DarwinBoot 执行链只读审计（`e0d05e2`，`docs/T4_DARWINBOOT_EXECUTION_AUDIT.md`）；T5 XNU 日志保全只读设计（`2110a4f`，`docs/T5_XNU_LOG_PRESERVATION_PLAN.md`）。本地提交均未 push。
 > - ✅ **T4 前置 ADT/FAT 修复已完成（主机侧，未上机）**：`port/tb321fu/board.toml [payload.adt]` 新增 `packed_data_ramdisk = true`；新增 `scripts/payload_checks.py` 与 `tests/test_packed_data_ramdisk.py`（236 项，含可选 pinned DarwinBoot `AdtNode`/`RamdiskLayout` C 校验），生成器/候选校验器对 `RAMDisk`/非法 `DBRDISK1` fail closed；重建产物在 `inputs/vendor_boot_b/stage1-gop-safe-packed/`（image `28537f58…`、ADT `97fdaf1c…`，boot args/kernel/seed 与旧 `stage1-gop-safe` 逐字节一致）与 `inputs/candidates/stage2-packed/`（`payload.fat` `7bbf534b…`、`default="xnu"` embed `8f7929b2…`、hold `d893ecd2…`、probe `c226080c…`）；新旧 ADT 差异仅 `/chosen/memory-map` 属性名 `RAMDisk`→`PackedRAMDisk` 与重新生成的 `random-seed`；详见 `docs/T6_PREREQ_PACKED_RAMDISK_FIX.md`。
-> - ⛔ **T6/T7 之前仍存在的主机侧阻塞（未上机）**：① ✅ 已解除：T4 的 `RAMDisk`/`DBRDISK1` 语义缺口已按上述主机任务修复并重建 packed 候选（**仍需用 T2 收紧后的 `0006` 重建 UEFI 并核对补丁后才能上机**）；② T4 发现 DarwinBoot `Test/test-kernel-parser.py` 在应用 0002 后编译失败（未覆盖 LZMA parser；基线可过）；③ T5 结论：`0xA2000000` ramoops 仅由 UEFI 写入，XNU entry/early 无已验证日志通道，CDC 未在 TB321FU 实测且 worker 在 `bsd_init` 启动，**完整 XNU 证据测试条件不足（BLOCKED）**。
+> - ✅ **T2 后 UEFI 重建（CI，2026-12-22）**：推送 `d7ef63c..1bc9bf1` 触发 UEFI run **`51007488053`** 与 Preflight **`51007488014`**，均 `completed/success`。`check-patches` 与构建日志确认 UniXNU `0003/0005/0006`、SimpleFb `0001/0002`、DarwinBoot `0002/0004` 均 cleanly 应用；新产物 `inputs/ci/uefi-51007488053/tb321fu-uefi-lzma-boot.img`（3,153,920 B，SHA-256 `2e5afcbe471ef29e0591cf2bd80f1973db150cedb9be4e7e5496babc4b5095d8`）、`SILICIUM_UEFI.fd` `61c27752…a8b2`、`SILICIUM_UEFI_LZMA.fd` `b3bde911…a5fb`；详见 `docs/T6_PREREQ_UEFI_REBUILD.md`。现有 `inputs/candidates/stage2-packed/` 仍基于旧 UEFI `8c2c283a…7f47`，T6 前必须用新 UEFI 重建。
+> - ✅ **T5 落点补充评估（只读）**：新增 `docs/T5_XNU_LOG_SINK_EVALUATION.md`。确认 TB321FU prelink 已含并消费 `darwinboot-memory-excluded`（`window-memory-excluded-ranges.patch`），但该契约只覆盖 `[gPhysBase, gPhysBase+5GiB)`；按 `MemoryMapLib` 高 bank `RAM_High 0x8C0000000+0x140000000` 与 DarwinBoot 选窗规则，预计 5 GiB 窗口约 `0x8C0004000..0xA00004000`，`0xA2000000` 在其下约 32.47 GiB，无法通过 excluded/physmap 直接写入；XNU 首次 `kprintf` 也在 `arm_vm_init` 返回之后。**结论仍 BLOCKED**，首选方向是 XNU entry marker + 显式映射 `0xA2000000` 的主机侧最小补丁/测试。
+> - ⛔ **T6/T7 之前仍存在的主机侧阻塞（未上机）**：① ✅ 已解除：T4 的 `RAMDisk`/`DBRDISK1` 语义缺口已按上述主机任务修复并重建 packed 候选；T2 后 UEFI 重建/补丁序列核对也已完成（`docs/T6_PREREQ_UEFI_REBUILD.md`），但 `stage2-packed` 候选仍需用新 UEFI `2e5afcbe…` 在 T6 重建；② T4 发现 DarwinBoot `Test/test-kernel-parser.py` 在应用 0002 后编译失败（未覆盖 LZMA parser；基线可过）；③ T5 结论：`0xA2000000` ramoops 仅由 UEFI 写入，XNU entry/early 无已验证日志通道；XNU 已消费 `darwinboot-memory-excluded`，但当前 5 GiB 窗口预计在高 bank、`0xA2000000` 在 span 外，仍需显式映射；CDC 未在 TB321FU 实测且 worker 在 `bsd_init` 启动，**完整 XNU 证据测试条件不足（BLOCKED）**。
 > - 证据等级仍为 `device-UEFI-verified`（payload/启动项层）；无 DarwinBoot/XNU 实机证据；全程零分区写入。
 **目标设备**：联想拯救者 Y700 8 Gen 3（实机已验证：`TB321FU` / `TB321FU_PRC` / `Prc_Kirby PVT2` / Snapdragon 8 Gen 3 SM8650 / 12 GiB RAM + 256 GiB UFS / `CSOT` `NT36523N` 面板）  
 **整体计划**：完整四阶段路线与验收门槛见 [docs/ROADMAP.md](file:///home/k/01-code/y700-macos/docs/ROADMAP.md)  
@@ -147,7 +149,7 @@
    - [ ] 旧的条件性首刷授权已暂停；本阶段先审查 `docs/REFERENCE_PROJECT_COMPARISON.md`，完成 payload/RamDisk/ABL 缓冲主机侧核验，再做 `fastboot boot` 零写入测试。
    - [x] 零写入主链路已验证（见上文“阶段 2B 零写入 `fastboot boot` 成果”）：BootShim mailbox → 新版 `UniXNURamDiskDxe` 解包 `UNXNFAT1` → FAT → `EFI/UniXNU/unixnu.toml`（5 entries）→ `default='reset'` 冷复位回 Android `_a`；探针与 hold 两份 pstore 原始日志均已留存。
    - [x] **T4 前置 ADT/FAT 修复（主机侧）**：`board.toml` 增加 `packed_data_ramdisk = true`，生成器/校验器 fail-closed，重建 packed `vendor_boot_b`/payload/candidates（`stage1-gop-safe-packed`、`stage2-packed`，详见 `docs/T6_PREREQ_PACKED_RAMDISK_FIX.md`）；未连接设备。
-   - [ ] 下一步（待用户继续指示）：① 用 T2 收紧后的 `0006` 重建 UEFI 并核对补丁序列（当前 `uefi-50984400316` 仍为 T2 前 consumer）；② 继续评估 T5 指出的 XNU 早期日志落点方案（`docs/T5_XNU_LOG_PRESERVATION_PLAN.md`，仍 BLOCKED）。两点完成前不执行 `default="xnu"` 设备测试；T6/T7 保持在门禁之外；不得刷写/切槽。
+   - [x] 下一步（2026-12-22 已执行）：① 用 T2 收紧后的 `0006` 重建 UEFI 并核对补丁序列与哈希（见 run `51007488053`、`docs/T6_PREREQ_UEFI_REBUILD.md`；`uefi-50984400316` 仍为 T2 前旧镜像，仅作阶段 2B 历史证据）；② T5 XNU 早期日志落点补充评估（`docs/T5_XNU_LOG_SINK_EVALUATION.md`，结论仍 BLOCKED）。后续 `default="xnu"` 设备测试前仍需先完成 XNU 早期日志落点主机侧设计/实现与候选重建；T6/T7 保持门禁之外；不得刷写/切槽。
    - [ ] 暂停根镜像下载；不得以 SHA-256 校验通过作为当前刷写许可。
 
 ---

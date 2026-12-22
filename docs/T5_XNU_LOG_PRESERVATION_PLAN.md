@@ -3,6 +3,8 @@
 > **状态**：PASS（只读设计/证据核验；无设备操作、无代码改动）。
 > **任务范围**：`docs/AGENT_EXECUTION_PLAN.md` §3 T5。
 > **基线**：起始 HEAD `e0d05e2a89ebecd34ac8f8e8d78ab3c44c4e0e78`。
+> **后续更新**：2026-12-22 补充评估见 [docs/T5_XNU_LOG_SINK_EVALUATION.md](T5_XNU_LOG_SINK_EVALUATION.md)：确认 TB321FU prelink 已消费 `darwinboot-memory-excluded`，但当前 5 GiB 窗口预计位于高 bank（约 `0x8C0004000..0xA00004000`），`0xA2000000` 在 span 下约 32.47 GiB，需显式映射；XNU 首次 `kprintf` 在 `arm_vm_init` 返回后。本报告结论仍 BLOCKED。
+>
 > **结论先行**：**当前不具备可证明 XNU entry / XNU early-init 的完整日志通道。** 现有已验证的 `0xA2000000` ramoops 只能由 UEFI 侧写入，进入 XNU 后没有已知写入者；CDC 仅为未在 TB321FU 实测的候选并行通道，且其 worker 在 `bsd_init` 才启动。不得用“ADB 最终上线”推断日志完整，也不得据此升级任何证据等级。
 
 ## 1. 已核实的 ramoops / 日志区域事实

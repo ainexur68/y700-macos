@@ -26,7 +26,8 @@
 | `inputs/ci/seed-50807925456/data.dbr` | 21,635,232 | `f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467` | Data Seed |
 | `inputs/vendor_boot_b/stage1-gop-safe/kernel.macho.adt` | 17,308 | `54ff9311605b310a0232cae451060b939ac24163c0ed6e31b04c2e43fa0c1680` | ADT 身份数据 |
 | `inputs/vendor_boot_b/stage1-gop-safe/vendor_boot_b.img` | 100,663,296 | `6de513ca48e7f8289ad7be0c7de4db671dfdc8f808f6d7a8720b20fd1c7d36c9` | 阶段 2 首启保守 payload 容器（**未刷入**） |
-| `inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img` | 3,153,920 | `8c2c283a4a8cd6614af5e241883cb49e784314001fa71c416be783fbcebe7f47` | **阶段 2B 当前 UEFI**：固定 UniXNU + 补丁 `0006`（含 mailbox/解包 RamDisk 驱动），UEFI-only，用于重建嵌入候选 |
+| `inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img` | 3,153,920 | `8c2c283a4a8cd6614af5e241883cb49e784314001fa71c416be783fbcebe7f47` | 阶段 2B 历史 UEFI：固定 UniXNU + 补丁 `0006`（T2 收紧前的 consumer），用于重建阶段 2B 嵌入候选；已被下一行 T2 后重建镜像取代 |
+| `inputs/ci/uefi-51007488053/tb321fu-uefi-lzma-boot.img` | 3,153,920 | `2e5afcbe471ef29e0591cf2bd80f1973db150cedb9be4e7e5496babc4b5095d8` | **T2 收紧 `0006` 后重建的当前 UEFI 基线**（CI run `51007488053`，`SILICIUM_UEFI.fd` `61c27752…a8b2`；`check-patches` 与构建日志核对见 `docs/T6_PREREQ_UEFI_REBUILD.md`；尚未上机） |
 | `inputs/candidates/tb321fu-boot-v4-embedded-payload-probe.img` | 3,158,016 | `c226080cdb17affca500e7877041d7cac0c3aae2768fdc0b36ea5c4be5c06ad6` | 阶段 2B 探针候选（1 MiB 全零 FAT；`embed-probe-manifest.json`，已零写入热启） |
 | `inputs/candidates/tb321fu-boot-v4-embedded-payload-hold.img` | 40,943,616 | `0adf0f9c3874b56f40760ee472c28721cc88675b61beac38267eff0d221937ca` | 阶段 2B hold 候选（真实 payload FAT，`default="reset"`；`embed-hold-manifest.json`，已零写入热启） |
 
@@ -91,7 +92,7 @@
 1. **新固件与补丁**：`port/tb321fu/firmware/patches/0006-unixnu-ramdisk-embedded-payload-mailbox.patch`（commit `68ef1ec`）为固定版 `UniXNURamDiskDxe` 增加 mailbox 优先选择（`0xA70FF000`，magic `UNXNRDK1`）与 `UNXNFAT1` packed chunk 解压（`gEfiDecompressProtocolGuid`）；UEFI CI run `50984400316` 产物 `inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img`（SHA-256 `8c2c283a…7f47`）。
 2. **探针轮（06:26:15Z 发起，06:27:34Z 回 Android）**：`fastboot boot` 3,158,016 B 候选 → `pstore` 显示 `UNIXNURAMDISK: using embedded payload mailbox 0xAC400000-0xAC401000`、`packed 4096 decoded 1048576 chunks 1`、`initrd block device 0xAC400000 ... Success`；零 FAT 无法挂载，UniXNU 回退 built-in `4 entries` / `default 0 'Exit'` → `boot: entry 'Exit'` / `action: Exit` → `[Bds] Unable to boot!` → `TB321FU: PlatformBootManagerUnableToBoot -> EfiResetCold` → `DXE ResetSystem: ResetType Cold, CallDepth = 1`（日志 `logs/stage2c-probe-pstore-20261222T062615Z.raw`，SHA-256 `17a23d35…c758`）。
 3. **hold 轮（06:30:42Z 发起，06:31:49Z 回 Android）**：`fastboot boot` 40,943,616 B 候选（真实 86 MiB FAT，`unixnu.toml default="reset"`）→ `pstore` 显示 `using embedded payload mailbox 0xAC400000-0xAE80A000`、`packed 37789696 decoded 90177536 chunks 86`、`initrd block device ... size 0x240A000 Success`（`LastBlock 0x2AFFF`）；FAT 正常挂载，`FS: Open '\EFI\UniXNU\unixnu.toml' Success`、`config: 5 entries`、`menu: shown 5 entries, default 1 'Reset', timeout ~3000 ms` → `menu: Timeout, booting default 1` → `boot: entry 'Reset'` → `UNIXNU: action: reset` → `DXE ResetSystem: ResetType Cold, CallDepth = 1`，自动重启回 Android（日志 `logs/stage2c-hold-pstore-20261222T063042Z.raw`，SHA-256 `bab384a1…cf72`）。
-4. **边界**：以上两条为 `device-UEFI-verified`（payload 交接 + 真实启动项）；**无任何 `DarwinBoot` 执行标记、`kernel.macho`/`boot_args`/`ADT` 装载、XNU 入口或早期输出**。下一轮必须用新 UEFI 重建 `default="xnu"` 完整嵌入候选并规划 XNU 覆盖 ramoops 时的日志回收。
+4. **边界**：以上两条为 `device-UEFI-verified`（payload 交接 + 真实启动项）；**无任何 `DarwinBoot` 执行标记、`kernel.macho`/`boot_args`/`ADT` 装载、XNU 入口或早期输出**。下一轮必须用新 UEFI `2e5afcbe…` 重建 `default="xnu"` 完整嵌入候选，并按 `docs/T5_XNU_LOG_SINK_EVALUATION.md` 先解决 XNU 早期日志落点（预计 `0xA2000000` 位于高 bank 5 GiB 窗口之外，需显式映射；见该文档）。
 
 ---
 
