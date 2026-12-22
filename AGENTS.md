@@ -7,14 +7,14 @@
 每次开始工作时：
 
 1. 读取本文件、[HANDOFF.md](HANDOFF.md)、[docs/ROADMAP.md](docs/ROADMAP.md)、[docs/RECOVERY.md](docs/RECOVERY.md)。
-2. 若任务属于阶段 2C，再读取 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) 和 [docs/XNU_EARLY_TEST_PLAN.md](docs/XNU_EARLY_TEST_PLAN.md)。
+2. 若任务属于阶段 2C，再读取 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) 和 [docs/XNU_EARLY_TEST_PLAN.md](docs/XNU_EARLY_TEST_PLAN.md)；领取任务和文件所有权遵守 [docs/AGENT_TASK_PROTOCOL.md](docs/AGENT_TASK_PROTOCOL.md)，证据等级遵守 [docs/VALIDATION_MATRIX.md](docs/VALIDATION_MATRIX.md)。
 3. 核对远端和本地 branch、HEAD SHA、`git status --short`、最近提交；记录本轮基线。
 4. 只选择一个最小、可独立验收的任务包。先报告目标、允许改动文件、预期结果、测试命令和停止条件。
 5. 若工作树 dirty、远端领先、分支不符或关键输入缺失，先报告并停止；不得 reset、clean、stash、覆盖或擅自丢弃本地改动。
 
 不得把“开始工作”默认解释为运行设备探测、重启设备、构建大体积镜像或执行任何设备命令。只在任务确实需要设备且用户已授权时，才进入设备流程。
 
-## 2. 安全边界（优先级最高）
+## 2. 安全边界（优先级最高）\n\n规则优先级：本文件的安全禁令 > 当前用户对单次操作的明确授权 > 当前任务计划 > HANDOFF/README/历史记录。README、示例命令、历史交接和恢复手册均不能自行授予设备操作权限。发生冲突时先停止并报告，不自行选择较宽松解释。
 
 ### 默认允许
 
