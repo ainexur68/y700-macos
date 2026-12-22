@@ -50,7 +50,7 @@ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 index c3b6ac2..fed5fb4 100644
 --- a/osfmk/kern/debug.c
 +++ b/osfmk/kern/debug.c
-@@ -1370,6 +1370,16 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+@@ -1370,6 +1370,19 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
  void __attribute__((noinline, optnone))
  panic_spin_forever(void)
  {
@@ -62,12 +62,15 @@ index c3b6ac2..fed5fb4 100644
 +		if (tb710fu_cdc_panic_drain(6000u)) {
 +			tb710fu_cdc_panic_loop();
 +		}
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++		__asm__ volatile ("dsb sy\n\tmovz w0, #0x0009\n\tmovk w0, #0x8400, lsl #16\n\tsmc #0\n\tb ." ::: "x0");
++#endif
 +	}
 +#endif
  	for (;;) {
  #if defined(__arm__) || defined(__arm64__)
  		/* On arm32, which doesn't have a WFE timeout, this may not return.  But that should be OK on this path. */
-@@ -1390,6 +1400,13 @@ panic_stackshot_release_lock(void)
+@@ -1390,6 +1403,13 @@ panic_stackshot_release_lock(void)
  static void
  kdp_machine_reboot_type(unsigned int type, uint64_t debugger_flags)
  {
@@ -81,7 +84,7 @@ index c3b6ac2..fed5fb4 100644
  	if ((type == kPEPanicRestartCPU) && (debugger_flags & DEBUGGER_OPTION_SKIP_PANICEND_CALLOUTS)) {
  		PEHaltRestart(kPEPanicRestartCPUNoCallouts);
  	} else {
-@@ -1544,6 +1561,17 @@ debugger_collect_diagnostics(unsigned int exception, unsigned int code, unsigned
+@@ -1544,6 +1564,17 @@ debugger_collect_diagnostics(unsigned int exception, unsigned int code, unsigned
  		}
  	}
  
