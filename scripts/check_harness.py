@@ -47,7 +47,7 @@ def main() -> int:
 
     # Relative links in the project introduction and harness policy must resolve.
     for source_name, source_text in (("README.md", readme), ("AGENTS.md", agents)):
-        for target in re.findall(r"\\]\\(([^)#]+)(?:#[^)]+)?\\)", source_text):
+        for target in re.findall(r"\]\(([^)#]+)(?:#[^)]+)?\)", source_text):
             if "://" not in target and not target.startswith(("mailto:", "#")):
                 require((ROOT / target).is_file(),
                         f"broken {source_name} link: {target}")
