@@ -71,7 +71,7 @@
 ### 当前待完成（阶段 2 门禁）
 - [x] **阶段 1 全部收口**：调试版 live FDT UEFI 实机验证 + `macos-kernel` prelink 产物 + `data.dbr` 均已就绪；`userdata-root.img` 按流量约束暂留云端。
 - [x] **阶段 2 写入前工具链全部补齐**：root-partition 重编 + `vendor_boot_b` 打包脚本与两个已校验变体。
-- [x] **阶段 2 授权已取得**：用户 2026-12-22 确认根镜像 SHA-256 通过后按 `stage1-gop-safe` 首次刷写；当前正在下载 artifact `17441971139`（zip 14,135,017,540 B；解压后 `userdata-root.img` 17,466,130,432 B，期望 SHA-256 `221d18c76ccd6bcc0ec9141508ef109a254783d029b04e3401993450440ccc7a`）。
+- [ ] **阶段 2 首刷暂停**：此前条件性授权已被当前路线修订暂停；不再下载根镜像，不执行 `fastboot flash`、`erase`、`--set-active`、GPT 修改或 `flash_stage2.sh --apply`。待参考项目复核与零写入 DarwinBoot/XNU 证据完成后，重新提交写入方案并取得用户明确确认。
 - [x] **首启日志脚本就绪（设备身份与驱动绑定仍属待确认事实）**：C1 USB CDC 抓包脚本 `scripts/capture_cdc.ps1` + 按 `1209:0001` 编写的绑定 INF 已落盘，但 **TB321FU 实机 VID/PID、接口类/端点、序列号均未实测**；该 VID/PID 与 `TB710FUCDC001` 是从 TB710FU 参考包原样拷贝的常量，不能视为 TB321FU 已知事实。Windows 当前仅枚举到 `QDLoader 9008 COM10` 与蓝牙 `COM3/4`，未观察到 USB Serial 绑定。备槽 `recovery_b` TWRP 离线回收脚本 `scripts/capture_ramoops_recovery_b.sh` 仅完成干跑前置检查，尚未实机执行。
 - [ ] **先完成零写入前置验证**：主线源码/日志任务与参考项目报告复核 → 主机侧 payload/镜像结构验证 → `fastboot boot` 临时载荷测试 → DarwinBoot/XNU 入口证据核验。任何一步失败均记录证据并停止该变体，不得以刷写绕过。
 
@@ -110,8 +110,8 @@
 4. **阶段 2 首刷暂停；改为零写入验证**：
    - [x] 将 `port/tb321fu/board.toml` 的 `tb710fu-root-partition=unixnu` 改为 `userdata`（commit `bf2e2ea`），push 触发 UEFI run `50825918802` 成功；已确认 boot-arg 实际落在 payload FAT 而非 UEFI 二进制，并在 `vendor_boot_b` 产物中逐字节核验。
    - [x] 编写 `scripts/build_vendor_boot_b.py` 并本地产出/验证两个 96 MiB `vendor_boot_b.img`（默认与首启保守 GOP 变体）。
-   - [x] 用户已授权：根镜像下载并 SHA-256 校验通过后，按 `stage1-gop-safe` 直接执行 `fastboot flash userdata` / `boot_b` / `vendor_boot_b` / `vbmeta_b` 与 `--set-active=b`。
-   - [ ] 根镜像下载中（后台断点续传）；通过后核对 17,466,130,432 B 与 SHA-256 `221d18c7…ccc7a`，再按第 6 节执行。**校验通过前禁止任何写入**。
+   - [ ] 旧的条件性首刷授权已暂停；本阶段先审查 `docs/REFERENCE_PROJECT_COMPARISON.md`，完成 payload/RamDisk/ABL 缓冲主机侧核验，再做 `fastboot boot` 零写入测试。
+   - [ ] 暂停根镜像下载；不得以 SHA-256 校验通过作为当前刷写许可。
 
 ---
 
