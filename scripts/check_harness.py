@@ -45,10 +45,12 @@ def main() -> int:
             and "阶段 2 当前状态" not in agents,
             "AGENTS.md must not duplicate project intro, reference catalog, host facts, or live status")
 
-    # Every relative Markdown link in AGENTS.md must resolve inside this checkout.
-    for target in re.findall(r"\]\(([^)#]+)(?:#[^)]+)?\)", agents):
-        if "://" not in target and not target.startswith(("mailto:", "#")):
-            require((ROOT / target).is_file(), f"broken AGENTS.md link: {target}")
+    # Relative links in the project introduction and harness policy must resolve.
+    for source_name, source_text in (("README.md", readme), ("AGENTS.md", agents)):
+        for target in re.findall(r"\\]\\(([^)#]+)(?:#[^)]+)?\\)", source_text):
+            if "://" not in target and not target.startswith(("mailto:", "#")):
+                require((ROOT / target).is_file(),
+                        f"broken {source_name} link: {target}")
 
     for stage in ("S0", "S1", "S2", "S3", "S4", "S5"):
         require(re.search(rf"\b{stage}\b", matrix) is not None,
