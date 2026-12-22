@@ -4,7 +4,7 @@
 **最近审查的 main 基线**：`bb591e3d42c84fbb1cad1796747fc61d9782e571`（本次 Harness 整改分支从该提交创建；下方历史 commit 标签不是当前 HEAD）。
 > **权威规则**：所有 Agent 先遵守 [AGENTS.md](AGENTS.md)。文档职责：AGENTS=永久规则；HANDOFF=当前状态；[ROADMAP](docs/ROADMAP.md)=阶段目标；[执行计划](docs/AGENT_EXECUTION_PLAN.md)=任务依赖与验收；[RECOVERY](docs/RECOVERY.md)=设备恢复手册。
 > **当前阶段**：阶段 2C，零分区写入。当前证据止于 UEFI/payload/UniXNU 启动项链路；DarwinBoot 执行、XNU entry、early-init 均未取得 TB321FU 实机证据。不得将 CI 或菜单显示升级为 XNU 启动证据。
-> **当前主线**：A1 provisional candidate、A2 ADT/DRAM/ramoops 地址契约审计、A3 DarwinBoot LZMA parser 测试修复并行；A2 PASS 后依次 B1 XNU entry marker、B2 post-VM 日志、B3 最终候选。详见 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md)。
+> **当前主线**：A1/A2/A3/B1/B2/B3 主机侧全部完成（B3 候选  embed SHA ，见 ）；等待 T7 测试卡用户确认后执行零写入 ，冲击 R1（DarwinBoot 执行）/R2（XNU entry marker）/R3（postvm/kprint marker）。详见 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md)。
 > **设备权限**：默认仅主机侧工作。任何设备查询/探测/重启/`fastboot boot` 均需对该次具体操作单独确认；禁止分区写入、擦除、切槽、GPT 修改和 `recovery_b` 写入。每次临时启动需核对具体镜像 SHA、命令、serial、slot 与回退方式。
 > **下一轮执行粒度**：每个 Agent 每轮只领取一个 Task ID、声明文件所有权、使用独立 worktree/分支、一个任务一个 commit；交付 PASS/FAIL/BLOCKED 与实际验证证据。遵守 [docs/AGENT_TASK_PROTOCOL.md](docs/AGENT_TASK_PROTOCOL.md)。
 >

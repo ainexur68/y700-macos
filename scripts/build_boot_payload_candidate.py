@@ -136,7 +136,9 @@ def run_mtools(tool: str, args: list[str]) -> bytes:
 
 
 def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path: Path,
-                   seed_path: Path, report_path: Path) -> dict:
+                   seed_path: Path, report_path: Path,
+                   expected_kernel_sha256: str | None = None,
+                   expected_adt_sha256: str | None = None) -> dict:
     report = json.loads(report_path.read_text(encoding='utf-8'))
     expected_listing = set(report['payload']['files'])
     listing = run_mtools(mtools(mtools_bin, 'mdir'), ['-/', '-b', '-i', str(fat_path), '::']).decode().splitlines()
@@ -152,11 +154,12 @@ def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path:
     seed = read('EFI/UniXNU/Payloads/scratch-data.img')
     require(sha256(config) == report['payload']['readback_sha256']['unixnu.toml'], 'unixnu.toml hash mismatch')
     require(sha256(kernel_lzma) == report['payload']['readback_sha256']['Payloads/kernel.macho'], 'kernel LZMA hash mismatch')
-    require(sha256(adt) == ADT_SHA256 == report['payload']['readback_sha256']['Payloads/kernel.macho.adt'], 'ADT hash mismatch')
+    require(sha256(adt) == (expected_adt_sha256 or ADT_SHA256) == report['payload']['readback_sha256']['Payloads/kernel.macho.adt'], 'ADT hash mismatch')
     require(sha256(seed) == SEED_SHA256 == report['payload']['readback_sha256']['Payloads/scratch-data.img'], 'data seed hash mismatch')
     require(adt == adt_path.read_bytes(), 'ADT bytes differ from sidecar file')
     require(seed == seed_path.read_bytes(), 'data seed bytes differ from CI seed')
-    require(sha256_file(kernel_path) == KERNEL_SHA256, 'kernel.macho file hash differs from pinned CI hash')
+    require(sha256_file(kernel_path) == (expected_kernel_sha256 or KERNEL_SHA256),
+            'kernel.macho file hash differs from pinned CI hash')
     try:
         data_ramdisk = payload_checks.verify_data_ramdisk(adt, seed)
     except payload_checks.PayloadContractError as exc:
@@ -338,7 +341,15 @@ def main() -> int:
                         help='path to TianoCompress; defaults to '
                              'TB321FU_TIANO_COMPRESS or PATH')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'inputs/candidates/r1-provisional')
+    parser.add_argument('--expected-kernel-sha256', default=None,
+                        help='fail closed unless kernel.macho matches this SHA-256 (overrides the pinned constant)')
+    parser.add_argument('--expected-adt-sha256', default=None,
+                        help='fail closed unless kernel.macho.adt matches this SHA-256 (overrides the pinned constant)')
     args = parser.parse_args()
+    for name in ('expected_kernel_sha256', 'expected_adt_sha256'):
+        value = getattr(args, name)
+        require(value is None or (len(value) == 64 and all(c in '0123456789abcdef' for c in value.lower())),
+                f'{name} must be a SHA-256 hex digest')
 
     try:
         mtools_paths = build_tools.resolve_mtools(
@@ -364,7 +375,9 @@ def main() -> int:
     work.mkdir(parents=True, exist_ok=True)
     fat_path = work / 'payload.fat'
     fat_path.write_bytes(vendor['ramdisk'])
-    payload = verify_payload(fat_path, args.mtools_bin, args.kernel, args.adt, args.seed, args.vendor_report)
+    payload = verify_payload(fat_path, args.mtools_bin, args.kernel, args.adt, args.seed,
+                             args.vendor_report, args.expected_kernel_sha256,
+                             args.expected_adt_sha256)
     manifest = {
         'schema_version': 1,
         'stage': 'stage2c-r1-provisional-candidate',
