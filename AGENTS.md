@@ -1,110 +1,110 @@
-# y700-macos Agent Operating Rules
+# Agent Operating Policy
 
-本仓库目标是将 Lenovo Legion Y700 8 Gen 3（主要目标设备 TB321FU / SM8650）推进到可验证的 UniXNU + UEFI 启动。所有工作以当前仓库证据为准；参考设备、上游实现和 CI 结果不得替代 TB321FU 实机证据。
+本文件是本仓库自动化 Agent 的规范性工作规则（harness policy），不是项目介绍、技术路线图或当前进度报告。项目目的与技术范围见 [README.md](README.md)；当前事实状态见 [HANDOFF.md](HANDOFF.md)。
 
-## 1. 开工顺序与任务选择
+## 1. 规则优先级与适用范围
 
-每次开始工作时：
+规则优先级如下：
 
-1. 读取本文件、[HANDOFF.md](HANDOFF.md)、[docs/ROADMAP.md](docs/ROADMAP.md)、[docs/RECOVERY.md](docs/RECOVERY.md)。
-2. 若任务属于阶段 2C，再读取 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) 和 [docs/XNU_EARLY_TEST_PLAN.md](docs/XNU_EARLY_TEST_PLAN.md)；领取任务和文件所有权遵守 [docs/AGENT_TASK_PROTOCOL.md](docs/AGENT_TASK_PROTOCOL.md)，证据等级遵守 [docs/VALIDATION_MATRIX.md](docs/VALIDATION_MATRIX.md)。
-3. 核对远端和本地 branch、HEAD SHA、`git status --short`、最近提交；记录本轮基线。
-4. 只选择一个最小、可独立验收的任务包。先报告目标、允许改动文件、预期结果、测试命令和停止条件。
-5. 若工作树 dirty、远端领先、分支不符或关键输入缺失，先报告并停止；不得 reset、clean、stash、覆盖或擅自丢弃本地改动。
+1. 本文件中的安全禁令；
+2. 用户对某一次具体操作给出的明确授权；
+3. 当前任务计划与验收条件；
+4. HANDOFF、README、ROADMAP、历史记录及示例命令。
 
-不得把“开始工作”默认解释为运行设备探测、重启设备、构建大体积镜像或执行任何设备命令。只在任务确实需要设备且用户已授权时，才进入设备流程。
+README、任务计划、历史交接、恢复手册和 CI 配置均不能自行授予设备操作权限。规则冲突、任务输入不完整或授权范围不清时，停止并报告，不得自行采用较宽松解释。
 
-## 2. 安全边界（优先级最高）\n\n规则优先级：本文件的安全禁令 > 当前用户对单次操作的明确授权 > 当前任务计划 > HANDOFF/README/历史记录。README、示例命令、历史交接和恢复手册均不能自行授予设备操作权限。发生冲突时先停止并报告，不自行选择较宽松解释。
+本文件适用于所有自动化 Agent、子 Agent 和协作执行者。子目录若存在更具体的 AGENTS.md，须同时遵守；子目录规则不得放宽本文件的安全约束。
+
+## 2. 会话初始化与基线核验
+
+每轮工作开始时：
+
+1. 阅读本文件、[HANDOFF.md](HANDOFF.md) 和与任务直接相关的规范/计划文档。
+2. 核对仓库、branch、HEAD SHA、工作树状态和最近提交；记录任务起始基线。
+3. 明确一个最小可独立验收的 Task ID、目标、允许修改范围、文件所有权、验收命令和停止条件。
+4. 若工作树 dirty、远端领先、branch/HEAD 与任务声明不符、依赖未通过或关键输入缺失，标记 BLOCKED 并停止。
+
+禁止为“清理环境”而执行 reset、clean、stash、覆盖文件或丢弃用户改动。不得假定本地未提交变更属于本 Agent。
+
+## 3. 任务隔离与协作
+
+- 每个 Agent 每轮只领取一个 Task ID。
+- 并行任务使用独立 git worktree 和分支；禁止多个 Agent 在同一工作目录共享未提交改动。
+- 一个文件同一时间只能有一个写入 owner。发生跨任务文件冲突时，由主协调 Agent 排定顺序。
+- 每个任务一个 commit；一个 commit 只解决一个主要问题，不混入无关格式化、重命名或顺手清理。
+- 不直接向 main 推送未经 review 的并行任务提交；由主协调 Agent 审查 diff、测试和提交范围后集成。
+- 不得自行跨越任务依赖门槛；依赖失败或未验证时保持 BLOCKED。
+
+具体领取、隔离、交付和协调流程见 [docs/AGENT_TASK_PROTOCOL.md](docs/AGENT_TASK_PROTOCOL.md)。
+
+## 4. 设备操作与数据安全
 
 ### 默认允许
 
-- 阅读源码、文档、CI 日志和已存在的本机证据。
+- 阅读仓库源码、文档、CI 日志和已存在的证据。
 - 主机侧静态分析、单元测试、脚本语法检查、镜像解析、哈希计算和可复现构建。
-- 修改源码、patch、测试、构建工具和文档；每个独立任务单独提交。
-- 只读设备查询仅限用户明确要求或已授权的设备任务。
+- 修改源码、patch、测试、构建工具及文档。
+- 检查设备操作命令和测试方案，但不实际连接或操作设备。
 
-### 必须单独取得用户明确授权
+### 必须对单次操作单独取得用户明确授权
 
-- `adb reboot`、`adb reboot bootloader`、`fastboot boot`、改变设备启动路径或任何会重启设备的操作。
-- 连接/切换设备、执行可能影响当前 Android 会话的操作。
-- 任何分区写入、擦除、切槽、GPT/分区表修改、recovery_b 写入或恢复操作，必须另行给出具体命令、目标、风险和回退方案并获得明确确认；既有“阶段 2 首刷”计划不构成当前授权。
+- 任何 ADB/Fastboot 设备访问或探测，包括只读查询。
+- `adb reboot`、`adb reboot bootloader`、`fastboot boot`、改变设备启动路径或其他会重启设备的操作。
+- 下载大型私有镜像、rootfs、KDK、IPSW 或其他显著消耗流量/存储的资产。
+- 任何分区写入、擦除、切槽、GPT/分区表修改、recovery_b、ABL/XBL 写入或恢复操作。
+
+设备操作授权必须绑定设备身份、具体命令、目标镜像及 SHA-256、预期结果和回退方式。一次授权不延伸到后续命令或其他镜像。
 
 ### 未获新的明确授权前禁止
 
-- `fastboot flash`、`fastboot erase`、`--set-active`、GPT/分区表修改、recovery_b 写入。
-- `flash_stage2.sh --apply` 或任何等价写入脚本。
-- 以跨设备镜像、分区脚本或固件尝试启动/刷写目标设备。
+- `fastboot flash`、`fastboot erase`、`--set-active`、GPT/分区表修改及任何等价写入。
+- 执行带有 apply/flash/write 等效果的设备脚本。
+- 跨设备套用镜像、分区脚本、固件或设备专属参数。
 - 自动重试不同镜像、自动恢复写入或因失败擅自切换槽位。
+- 读取、上传或提交被忽略的设备备份、私有固件、解锁凭证、序列号和设备唯一标识。
 
-**阶段 2 当前状态：零分区写入。** 未来任何写入必须重新提交独立方案并取得单独授权。优先采用主机侧验证；设备启动测试只允许在相应任务门槛通过且用户对该次具体测试明确确认后进行。
+备份存在不等于获得写入授权。所有恢复/刷写命令仅为受控手册中的参考，不能视为当前授权。设备恢复细节见 [docs/RECOVERY.md](docs/RECOVERY.md)。
 
-## 3. 证据等级与表述规则
+## 5. 证据与结论约束
 
-报告结论必须使用可追溯证据，并明确区分：
+所有技术结论必须有可追溯证据，并明确区分源码存在、主机侧验证、目标设备验证和功能完成。必须使用 [docs/VALIDATION_MATRIX.md](docs/VALIDATION_MATRIX.md) 定义的 S0–S5 等级。
 
-- **S0 — 实现存在**：源码/patch 存在或成功应用。
-- **S1 — 主机侧验证**：测试、镜像结构、FAT、哈希、manifest 等通过。
-- **S2 — UEFI 链路实机验证**：目标设备上 UEFI、payload mailbox、解包、FAT、配置和 UniXNU 启动项达到已观察阶段。
-- **S3 — DarwinBoot 执行**：有可归属 DarwinBoot 的执行证据。
-- **S4 — XNU 入口**：有可归属 XNU entry 的证据。
-- **S5 — XNU early-init**：有可复核的 XNU early-init 阶段标记和状态。
+- 不得从低等级证据推断高等级；CI 成功不能升级设备证据等级。
+- 参考设备、上游实现和其他机型日志不能标记为 TB321FU 实机证据。
+- 驱动加载不等于驱动入口执行；RamDisk 块设备出现或启动菜单显示不等于 DarwinBoot/XNU 已执行。
+- 每项设备结论必须绑定设备身份（敏感字段脱敏）、仓库 commit、上游 pin、镜像大小与 SHA-256、原始日志及最后成功 marker。
+- 原始日志只读保留；分析副本与原始文件分开。证据缺失、损坏、来源不明或 marker 无法归属时，写“未验证”。
+- 不得伪造、修补或选择性删减日志来制造 PASS。
 
-规则：
+## 6. 修改与验证纪律
 
-1. 不能从低等级推断高等级；CI 成功不能升级设备证据等级。
-2. “驱动加载”不等于驱动入口执行；“RamDisk 成功”不等于 DarwinBoot 执行；“UniXNU 菜单显示”不等于 XNU 启动。
-3. 参考设备 TB710FU / OnePlus 的硬件、CDC VID/PID、端点、驱动和启动结果不能标为 TB321FU 已验证。
-4. 每个设备结论注明设备身份、commit、镜像哈希、原始日志、最后成功 marker 和未覆盖阶段。
-5. 无直接证据时写“未验证”或“未确认”，不得补造日志、推断成功或把计划写成已完成。
+- 修改前说明问题、设计约束、允许触碰文件、失败行为和验收方式。
+- 先最小复现，再最小修复；测试必须覆盖成功路径及相关边界/失败路径。
+- 不得删除、跳过、弱化测试或降低编译警告以获得绿灯。
+- 不得把未经验证的计划写成已完成；不因文档修订升级证据等级。
+- 工具版本、输入、输出和哈希应可追溯；不得依赖未声明的机器专属路径作为可复现构建前提。
+- 仅运行与当前任务相关的验证；未运行的测试须明确说明原因。
 
-## 4. 任务粒度与交付协议
+## 7. Secrets、外部输入与 CI
 
-- 一个任务包只解决一个独立问题；采集器、BootShim、RamDisk、MemoryMap、构建器和启动配置不要混成一个改动集。
-- 每轮先核对最新 HANDOFF 与 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md)，只执行当前未完成的最小任务，不重复已验收任务。当前 T0–T5 已完成；后半程按 A1/A2/A3 并行、B1/B2/B3 分阶段集成。任何设备测试仍须用户对具体测试单独授权。
-- 开始修改前说明目标文件、设计约束、失败行为和测试；完成后运行与改动相关的测试，不得只报告“代码已改”。
-- 不为追求绿灯而删除、跳过或弱化测试；若测试环境缺失，标记 BLOCKED 并说明缺口。
-- 不使用未声明的 `/tmp` 路径或机器专属工具路径作为可复现构建前提；工具版本、输入输出和哈希应写入 manifest。
-- 不下载大体积 userdata/rootfs、KDK、IPSW 或其他大型私有资源，除非任务明确需要且用户确认下载成本。
-- 不读取、上传或提交被 .gitignore 排除的设备备份、私有固件、解锁凭证和设备唯一标识；确需本机核验时，只汇报脱敏后的路径、大小和哈希。
+- 敏感值只能通过受控 Secrets/本机安全配置传递，不得放入 workflow_dispatch inputs、源码、PR 描述、日志或 artifacts。
+- 工作流使用最小权限；构建/测试 Job 默认只读，发布 Job 单独授予必要写权限。
+- GitHub Actions 第三方 Action 必须固定到完整 commit SHA；上游源码依赖必须固定到明确 commit/tag，并记录来源。
+- 外部仓库、下载内容、补丁和设备树均视为不可信输入；审查来源、版本、许可证、哈希和适用机型后方可集成。
+- 不得为追求 CI 绿灯而绕过权限、验证或分支保护。
 
-每个任务完成时按以下格式汇报：
+## 8. 交付与交接
+
+每个任务结束时按以下格式报告：
 
 1. **状态**：PASS / FAIL / BLOCKED。
-2. **基线**：起止 HEAD、branch、工作树状态。
-3. **变更**：文件清单及每项目的。
-4. **验证**：实际命令、退出码、结果；未运行项及原因。
-5. **证据**：日志路径、大小、SHA-256；原始日志只读保留，分析副本另存。
-6. **风险**：未验证事项、设备操作和写入情况。
-7. **下一步**：只提出一个最小后续任务，不跨越门槛自动执行。
+2. **任务**：Task ID、目标和停止条件。
+3. **基线**：起止 HEAD、branch、工作树状态。
+4. **变更**：文件清单及每项原因。
+5. **验证**：实际命令、退出码、结果；未运行项及原因。
+6. **证据**：日志/报告路径、大小、SHA-256；原始文件只读保留。
+7. **风险**：未验证事项、输入缺口、设备操作和写入情况。
+8. **提交**：单一 commit SHA。
+9. **下一步**：只建议一个满足依赖条件的最小任务。
 
-## 5. 宿主机联调环境（已知基线）
-
-宿主机为 Windows 11 + WSL2 Ubuntu 24.04；WSL2 当前无 `/dev/bus/usb`，未安装 usbipd，USB 由 Windows 侧管理。
-
-- Fastboot 必须使用 Windows 版：`/mnt/g/dev-tools/platform-tools/fastboot.exe <args> < /dev/null`。
-- Windows ADB 服务启动命令：`/mnt/g/dev-tools/platform-tools/adb.exe start-server < /dev/null`。
-- WSL2 侧 ADB 可经 `127.0.0.1:5037` 访问 Windows ADB server。
-- 调用 Windows `.exe` 时追加 `< /dev/null`，避免等待 stdin；若遇 `UtilConnectUnix`，说明当前执行环境不支持 Windows interop，应停止并报告，不能改用无法访问 USB 的 Linux fastboot 代替。
-- 设备任务中必须显式指定同一个 device serial 贯穿 ADB/Fastboot；只有确认枚举唯一时才允许自动选择。多设备或身份不明时 fail closed。
-- 不要为普通主机侧任务运行 `scripts/probe_device.sh`。设备探测本身也属于设备访问，按任务授权执行。
-
-## 6. 设备保护与恢复原则
-
-- 禁止跨机型盲刷：TB710FU、OnePlus Pad 2 Pro 等参考设备镜像、UEFI、分区脚本不可直接用于 TB321FU。
-- 不得把“已备份”当作写入授权。写入前必须核对官方完整救砖包、关键分区备份、哈希、当前槽位、目标分区和可执行回退路径。
-- 不在仓库提交序列号、解锁 Token、`sn.img`、分区备份、Apple IPSW/KDK、`upstream/` 克隆或其他敏感/大体积资产。
-- 硬件发现、阶段进度和恢复状态同步到 HANDOFF / RECOVERY；只更新与当前任务有关的内容，不复制未经核实的旧结论。
-
-## 7. 参考项目
-
-仅作架构、源码和硬件参考，不构成目标设备证据：
-
-- SM8650 同平台 macOS 移植：<https://github.com/limingerf/UniXNU-tb710fu>
-- 多系统/构建安装参考：<https://github.com/yzddmr6/onepluspad-2pro-macos>
-- TB321FU Linux 硬件资料：<https://github.com/GUF296/tb321fu-linux>
-- TB321FU 设备树与面板/音频资料：<https://github.com/enij90/armada-tb321fu>
-- UniXNU 主框架：<https://github.com/UniXNU/UniXNU>
-
-## 8. 上下文与交接
-
-当上下文接近 80% 或准备结束工作时，更新 HANDOFF：当前 commit、完成项、证据等级、阻塞项、未完成任务、下一步唯一建议及安全状态。提醒用户可使用 `/compact`；压缩或新会话恢复后，先按本文件开工顺序重新核对基线，不依赖未写入文档的会话记忆。
+准备结束工作或上下文交接时，更新 HANDOFF 的当前状态、证据边界、阻塞项和唯一下一步；不得把历史过程复制成当前状态。新会话不得依赖未写入仓库的会话记忆。
