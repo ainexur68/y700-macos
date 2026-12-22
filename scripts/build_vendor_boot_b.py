@@ -47,6 +47,9 @@ from unixnu import devicetree, profiles  # noqa: E402
 from unixnu.config import load_toml  # noqa: E402
 from check_adt_identity import inspect as inspect_adt  # noqa: E402
 
+sys.path.insert(0, str(ROOT / 'scripts'))
+import payload_checks  # noqa: E402
+
 PAGE = 4096
 HEADER_MAGIC = b'VNDRBOOT'
 FOOTER_MAGIC = b'AVBf'
@@ -389,6 +392,10 @@ def build(args: argparse.Namespace) -> dict:
         identity = inspect_adt(adt, expected_model)
         failures = [item['check'] for item in identity['findings'] if item['result'] == 'FAIL']
         require(not failures, 'ADT identity checks failed: ' + ', '.join(failures))
+        try:
+            data_ramdisk = payload_checks.verify_data_ramdisk(adt, seed)
+        except payload_checks.PayloadContractError as error:
+            raise ValueError('ADT/data-seed ramdisk contract violated: ' + str(error)) from error
         stage = work / 'stage'
         for relative in ('EFI/UniXNU/Payloads',):
             (stage / relative).mkdir(parents=True)
@@ -457,7 +464,8 @@ def build(args: argparse.Namespace) -> dict:
                 'board': {'path': str(Path(args.board).resolve()), 'sha256': sha_file(Path(args.board))},
             },
             'adt': {'bytes': len(adt), 'sha256': sha(adt), 'unique_chip_id': args.unique_chip_id,
-                    'source': 'minimal bring-up DTB from board.toml; no hardware nodes exported'},
+                    'source': 'minimal bring-up DTB from board.toml; no hardware nodes exported',
+                    'data_ramdisk': data_ramdisk},
             'kernel_lzma': {'bytes': len(encoded), 'sha256': sha(encoded), 'raw_roundtrip': 'PASS'},
             'payload': {'bytes': len(fat_bytes), 'sha256': sha(fat_bytes), 'files': sorted(listing),
                         'readback_sha256': {name: sha(value) for name, value in readbacks.items()}},

@@ -240,8 +240,8 @@ def discover_real_tools() -> tuple[str | None, str | None]:
 def test_reproducible_builds() -> None:
     mtools_dir, tiano = discover_real_tools()
     uefi = ROOT / 'inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img'
-    payload_fat = ROOT / 'inputs/candidates/payload.fat'
-    payload_manifest = ROOT / 'inputs/candidates/manifest.json'
+    payload_fat = ROOT / 'inputs/candidates/stage2-packed/payload.fat'
+    payload_manifest = ROOT / 'inputs/candidates/stage2-packed/manifest.json'
     missing = []
     if not mtools_dir or not Path(mtools_dir, 'mtype').is_file() or not Path(mtools_dir, 'mcopy').is_file():
         missing.append('mtools')

@@ -132,6 +132,8 @@
 
 ## 5. T6/T7 前置阻塞：`RAMDisk` 与 `DBRDISK1` 语义不一致（重点）
 
+> **后续状态（2026-12-22）**：该主机侧缺口已由独立任务修复并重建 packed payload（`board.toml` 增加 `packed_data_ramdisk = true`，生成器/校验器 fail-closed，新产物 `inputs/vendor_boot_b/stage1-gop-safe-packed/`、`inputs/candidates/stage2-packed/`），详见 [docs/T6_PREREQ_PACKED_RAMDISK_FIX.md](T6_PREREQ_PACKED_RAMDISK_FIX.md)。本节保留修复前的只读审计记录，未上机验证。
+
 源码依据：
 
 - `DB:DarwinBoot.c:454-462`：`AdtNode` 识别 `RAMDisk` 或 `PackedRAMDisk`；只有属性名为 **`PackedRAMDisk`** 时才把 `*KeepPacked = TRUE`。当前 ADT 只有 `RAMDisk`。

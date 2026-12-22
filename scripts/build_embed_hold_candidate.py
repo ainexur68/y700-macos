@@ -17,7 +17,7 @@ closed.  The config file timestamp is pinned (`--source-date-epoch`,
 `SOURCE_DATE_EPOCH`, or the FAT epoch) and copied with `mcopy -m`, so repeated
 builds produce byte-identical FAT and candidate images.
 
-Outputs (under --output-dir, default inputs/candidates):
+Outputs (under --output-dir, default inputs/candidates/stage2-packed):
   payload-hold.fat
   tb321fu-boot-v4-embedded-payload-hold.img
   embed-hold-manifest.json
@@ -38,7 +38,7 @@ SCRIPTS = ROOT / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 import build_tools  # noqa: E402
 
-CANDIDATES = ROOT / 'inputs/candidates'
+CANDIDATES = ROOT / 'inputs/candidates/stage2-packed'
 UEFI_BOOT = ROOT / 'inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img'
 UEFI_BOOT_SHA256 = '8c2c283a4a8cd6614af5e241883cb49e784314001fa71c416be783fbcebe7f47'
 CONFIG_PATH = 'EFI/UniXNU/unixnu.toml'

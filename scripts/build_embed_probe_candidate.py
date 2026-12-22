@@ -24,7 +24,7 @@ SCRIPTS = ROOT / 'scripts'
 sys.path.insert(0, str(SCRIPTS))
 import build_tools  # noqa: E402
 
-CANDIDATES = ROOT / 'inputs/candidates'
+CANDIDATES = ROOT / 'inputs/candidates/stage2-packed'
 UEFI_BOOT = ROOT / 'inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img'
 UEFI_BOOT_SHA256 = '8c2c283a4a8cd6614af5e241883cb49e784314001fa71c416be783fbcebe7f47'
 

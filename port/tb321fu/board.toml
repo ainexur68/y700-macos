@@ -149,3 +149,7 @@ owned_memory_size = "0x140000000"
 owned_memory_excluded_ranges = 64
 owned_memory_outside_ranges = 64
 owned_memory_outside_reserved = ["0xa6100000:0xf00000", "0xd0000000:0x10000"]
+# The Data seed is a DBRDISK1 sparse container (120 GiB logical). DarwinBoot
+# only keeps it packed when the ADT declares /chosen/memory-map/PackedRAMDisk;
+# RAMDisk would ask it to expand 120 GiB densely into the 5 GiB window.
+packed_data_ramdisk = true

@@ -3,7 +3,7 @@
 
 Inputs come only from local files. The script never opens a device and never
 modifies an input image. It verifies the UEFI-only v4 boot image and the
-stage1-gop-safe vendor_boot_b payload FAT against recorded hashes, then emits
+stage1-gop-safe-packed vendor_boot_b payload FAT against recorded hashes, then emits
 two kinds of v4 boot image candidates for `fastboot boot` only:
 
 * ramdisk: the 86 MiB raw payload FAT in the boot v4 ramdisk field. On TB321FU
@@ -28,6 +28,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_tools  # noqa: E402
+import payload_checks  # noqa: E402
 PAGE = 4096
 ABL_BOOT_BUFFER_BYTES = 0x6000000  # 96 MiB observed ABL fastboot boot limit
 BOOT_ARGS_BUDGET = 1020
@@ -41,7 +42,7 @@ UNXNFAT1 = struct.Struct('<8sQII')
 UNXNFAT1_ENTRY = struct.Struct('<II')
 CHUNK = 1024 * 1024
 KERNEL_SHA256 = '6f9a3a85775e5f6e93321ac1696414154cbd0eac00b223f9b9b79973ee6b3a27'
-ADT_SHA256 = '54ff9311605b310a0232cae451060b939ac24163c0ed6e31b04c2e43fa0c1680'
+ADT_SHA256 = '97fdaf1cf3948909670463a82da9e39a7770ad8a5b32f43db625fff0998c5279'
 SEED_SHA256 = 'f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467'
 
 
@@ -137,6 +138,10 @@ def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path:
     require(adt == adt_path.read_bytes(), 'ADT bytes differ from sidecar file')
     require(seed == seed_path.read_bytes(), 'data seed bytes differ from CI seed')
     require(sha256_file(kernel_path) == KERNEL_SHA256, 'kernel.macho file hash differs from pinned CI hash')
+    try:
+        data_ramdisk = payload_checks.verify_data_ramdisk(adt, seed)
+    except payload_checks.PayloadContractError as exc:
+        require(False, 'ADT/data-seed ramdisk contract violated: ' + str(exc))
 
     text = config.decode('utf-8')
     require('type = "xnu"' in text and 'path = "Payloads/kernel.macho"' in text, 'unixnu.toml entry missing')
@@ -166,6 +171,7 @@ def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path:
         'kernel_macho_sha256': sha256(raw),
         'adt_bytes': len(adt),
         'adt_sha256': sha256(adt),
+        'data_ramdisk': data_ramdisk,
         'data_seed_bytes': len(seed),
         'data_seed_sha256': sha256(seed),
         'checks': 'PASS',
@@ -292,11 +298,11 @@ def build_embed_candidate(uefi_boot: dict, fat: bytes, packed: bytes) -> tuple[b
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=('ramdisk', 'embed', 'both'), default='both')
-    parser.add_argument('--uefi-boot', type=Path, default=ROOT / 'inputs/ci/uefi-50825918802/tb321fu-uefi-lzma-boot.img')
-    parser.add_argument('--vendor-boot', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe/vendor_boot_b.img')
-    parser.add_argument('--vendor-report', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe/vendor_boot_b.json')
+    parser.add_argument('--uefi-boot', type=Path, default=ROOT / 'inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img')
+    parser.add_argument('--vendor-boot', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe-packed/vendor_boot_b.img')
+    parser.add_argument('--vendor-report', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe-packed/vendor_boot_b.json')
     parser.add_argument('--kernel', type=Path, default=ROOT / 'inputs/ci/prelink-50815881824/kernel/kernel.macho')
-    parser.add_argument('--adt', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe/kernel.macho.adt')
+    parser.add_argument('--adt', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe-packed/kernel.macho.adt')
     parser.add_argument('--seed', type=Path, default=ROOT / 'inputs/ci/seed-50807925456/data.dbr')
     parser.add_argument('--mtools-bin', default=None,
                         help='directory containing mtools executables; defaults to '
@@ -304,7 +310,7 @@ def main() -> int:
     parser.add_argument('--tiano', default=None,
                         help='path to TianoCompress; defaults to '
                              'TB321FU_TIANO_COMPRESS or PATH')
-    parser.add_argument('--output-dir', type=Path, default=ROOT / 'inputs/candidates')
+    parser.add_argument('--output-dir', type=Path, default=ROOT / 'inputs/candidates/stage2-packed')
     args = parser.parse_args()
 
     try:
