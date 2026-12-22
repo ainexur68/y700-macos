@@ -1,7 +1,7 @@
 # 交接文档（HANDOFF）
 
-**交接时间**：2026-12-22 00:45（阶段 1 全部完成；阶段 2 工具链已完成；用户已授权“下载并 SHA-256 校验通过后，按保守 GOP 变体 `stage1-gop-safe` 直接首次刷写”。根镜像正在后台下载，日志回收方案已改为 C1 USB CDC 实时抓包 + 备槽 recovery_b TWRP 离线拉取，严禁 `erase userdata` 捞日志。当前尚未触碰闪存）  
-> **当前事实提醒**：截至本文件更新，**尚未证明已进入 XNU 早期**；完整实机证据链、CDC 身份校正与零刷写下一步测试/日志捕获方案见 [docs/XNU_EARLY_TEST_PLAN.md](file:///home/k/01-code/y700-macos/docs/XNU_EARLY_TEST_PLAN.md)。  
+**交接时间**：2026-12-22（路线修订；阶段 2 首刷暂停，当前保持零分区写入）
+> **当前权威路线**：此前“根镜像校验后直接首刷”的待办已暂停。现阶段禁止刷写、擦除、切槽和 GPT 修改；先完成主线源码/日志工作、参考项目报告复核、主机侧 payload 验证，再进行 `fastboot boot` 零写入测试。只有取得可追溯的 DarwinBoot/XNU 证据并完成风险复核后，才重新提交阶段 2 写入方案供用户单独确认。详见 `docs/ROADMAP.md` 与 `docs/XNU_EARLY_TEST_PLAN.md`。
 **目标设备**：联想拯救者 Y700 8 Gen 3（实机已验证：`TB321FU` / `TB321FU_PRC` / `Prc_Kirby PVT2` / Snapdragon 8 Gen 3 SM8650 / 12 GiB RAM + 256 GiB UFS / `CSOT` `NT36523N` 面板）  
 **整体计划**：完整四阶段路线与验收门槛见 [docs/ROADMAP.md](file:///home/k/01-code/y700-macos/docs/ROADMAP.md)  
 **用户诉求与约束**：  
@@ -13,7 +13,7 @@
 
 ---
 
-## 1. 当前项目状态（阶段 1 已完成，阶段 2 门禁待确认；全程零分区写入）
+## 1. 当前项目状态（阶段 1 已完成；阶段 2 首刷暂停；全程零分区写入）
 
 ### 阶段 0（已完成 ✅）
 - [x] 已在 `/home/k/01-code/y700-macos` 建立独立工作区、文档与自动化脚本，远程仓库指向 `git@github.com:ainexur68/y700-macos.git`。
@@ -73,7 +73,7 @@
 - [x] **阶段 2 写入前工具链全部补齐**：root-partition 重编 + `vendor_boot_b` 打包脚本与两个已校验变体。
 - [x] **阶段 2 授权已取得**：用户 2026-12-22 确认根镜像 SHA-256 通过后按 `stage1-gop-safe` 首次刷写；当前正在下载 artifact `17441971139`（zip 14,135,017,540 B；解压后 `userdata-root.img` 17,466,130,432 B，期望 SHA-256 `221d18c76ccd6bcc0ec9141508ef109a254783d029b04e3401993450440ccc7a`）。
 - [x] **首启日志脚本就绪（设备身份与驱动绑定仍属待确认事实）**：C1 USB CDC 抓包脚本 `scripts/capture_cdc.ps1` + 按 `1209:0001` 编写的绑定 INF 已落盘，但 **TB321FU 实机 VID/PID、接口类/端点、序列号均未实测**；该 VID/PID 与 `TB710FUCDC001` 是从 TB710FU 参考包原样拷贝的常量，不能视为 TB321FU 已知事实。Windows 当前仅枚举到 `QDLoader 9008 COM10` 与蓝牙 `COM3/4`，未观察到 USB Serial 绑定。备槽 `recovery_b` TWRP 离线回收脚本 `scripts/capture_ramoops_recovery_b.sh` 仅完成干跑前置检查，尚未实机执行。
-- [ ] **执行阶段 2 首刷**：校验通过后按第 6 节顺序写入 `userdata` / `boot_b` / `vendor_boot_b` / `vbmeta_b` 并 `--set-active=b`；此前保持零写入。
+- [ ] **先完成零写入前置验证**：主线源码/日志任务与参考项目报告复核 → 主机侧 payload/镜像结构验证 → `fastboot boot` 临时载荷测试 → DarwinBoot/XNU 入口证据核验。任何一步失败均记录证据并停止该变体，不得以刷写绕过。
 
 ### 证据边界（2026-12-22 核对，防止把推断当事实）
 - **尚未证明已进入 XNU 早期（当前事实）**：现有 TB321FU 实机日志（`logs/uefi-livefdt-last-kmsg-20261221.clean.txt`、`logs/livefdt-pstore-20261221.txt`）只到 UEFI/`UniXNU` 内置菜单并选择 `exit`（`UNIXNU: config: no boot entry found` → `menu: shown 4 entries, default 0 (exit)` → `boot: entry 'exit'` → `[Bds] Unable to boot!` → `TB321FU: PlatformBootManagerUnableToBoot -> EfiResetCold` 回到 Android）；检索 `kernel.macho`、`boot_args`、`mach_kernel`、`UNXNFAT1`、`kprintf`、`panic` 均 0 命中，`DarwinBoot.efi` 仅见驱动加载记录，未见其执行、内核装载或 XNU 早期初始化输出。当前已实测的失败回收路径仅到 UEFI 冷复位，不含 XNU panic 回收。完整证据链与零刷写下一步方案见 [docs/XNU_EARLY_TEST_PLAN.md](file:///home/k/01-code/y700-macos/docs/XNU_EARLY_TEST_PLAN.md)。
@@ -85,12 +85,14 @@
 
 ## 2. 已确定的整体策略与风险护栏（详见 [docs/ROADMAP.md](file:///home/k/01-code/y700-macos/docs/ROADMAP.md)）
 
-**主攻策略**：先以“**零动 `slot_a` 引导分区 + 保守启动参数**”在 `slot_b` 跑通首次点亮 macOS 桌面，再按收益从高到低逐项拉满外设体验。阶段 1 已用轻量产物（3 MB 调试 UEFI + 143 MB prelink `kernel.macho` + 21 MB `data.dbr`）充分验证；**阶段 2 采用“不改 GPT”方案**：把启动参数 `tb710fu-root-partition` 改为 `userdata`，将镜像直接刷入现有整段 `userdata` 分区，避免拆 `unixnu` 所需的 GPT 改写风险。14.13 GB `userdata-root.img` 仍在云端，进入正式落盘前再一次性下载。
+**当前主攻策略**：先证明 TB321FU 能在不写入任何分区的情况下从临时 UEFI payload 进入 DarwinBoot，并取得 XNU 入口/早期执行的可追溯证据。参考项目对照报告先由主线复核，形成“可复用/需改写/必须实测/暂不采用”清单。此前 `userdata` + `slot_b` 首刷方案仅保留为候选，不是当前执行计划；根镜像暂不下载，任何写入需在零写入验证通过后重新审批。
 
 | 阶段 | 核心目标 | 关键约束 / 风险点 |
 | --- | --- | --- |
 | **阶段 1（已完成 ✅）** | 调试 UEFI 实采 live FDT + 收口绿色 `macos-kernel` prelink 产物 | 已全程零分区写入；`userdata-root.img` 未下载；实测读到非零 live `/memory/reg`，无需退回 TWRP |
-| **阶段 2（核心，已授权待执行）** | 根镜像下载并校验通过后，刷 `userdata` + `slot_b` 三件套，用 `stage1-gop-safe` 首次点亮桌面 | 不改 GPT；`slot_a` 引导分区不动；首启用 `gpu-metal=0` / `dpu-scanout=0` 纯 GOP；日志走 C1 CDC 实时抓包，失败时备槽 TWRP 回收 ramoops；首启暂保留 5 GiB 保守内存窗口 |
+| **阶段 2A（当前）** | 主线源码/日志任务、参考项目复核、主机侧 payload 验证 | 只读/主机操作；不下载大根镜像、不刷写、不切槽；CDC 身份未确认，不作为唯一日志通道 |
+| **阶段 2B（下一门槛）** | `fastboot boot` 临时载荷测试，验证真实启动项、DarwinBoot 执行与 XNU 入口/早期标记 | 零分区写入；先核对镜像大小/ABL 缓冲/ramdisk 交接 |
+| **阶段 2C（尚未批准）** | 证据通过后重新评审 `userdata` + `slot_b` 写入方案 | 需新的用户明确确认；`slot_a`、GPT、原厂备份保护要求不变 |
 | **阶段 3（体验）** | Adreno 750 NativeMetal + DPU 直出 & 横屏/120-165 Hz → 释放 12 GiB 内存 → `WCN7850` Wi-Fi/BT → 电池与 `platform-sleep` 唤醒 | 已提取本机 `gen70900_zap.mbn` 等签名固件至 `backups/.../vendor_firmware/`；逐项打开、每项可通过 boot-arg 回退 |
 | **阶段 4（完善）** | 2×`AW882xx` 音频 + `WCD9395` → 双 Type-C OTG（`tlmm 58`/`29`）→ 传感器（`lsm6dso`/`stk_stk3a5x`）→ Iris33 硬解 & 双系统切换工具 | 已提取 `aw882xx_acf.bin`、`vpu33_4v.mbn`、`acdbdata`、`sensors`；参考 `onepluspad-2pro-macos` 沉淀可复现一键打包与切换脚本 |
 
@@ -100,12 +102,12 @@
 
 > **注意流量与零写入约束**：禁止在未完成前序验证前下载 `tb321fu-macos-userdata-50805173259`（14.13 GB）；禁止在未获用户明确确认前执行任何 `fastboot flash` / `--set-active` / 分区修改操作。
 >
-> **2026-12-22 00:45 更新**：原第 1–3 步与两项工具链均已完成，用户已授权按 `stage1-gop-safe` 首刷。**当前唯一待办是第 4 步**：等根镜像下载 + SHA-256 校验通过后执行首刷；日志方案见第 6 节。
+> **路线修订（2026-12-22）**：旧版“根镜像下载后首刷”指令已作废。当前优先完成零写入前置验证与参考项目复核；根镜像下载、刷写和切槽全部暂停。主线正在进行的源码/日志任务不因本次文档修订而中断。
 
 1. ✅ **拉取调试 UEFI 并重触发 `macos-kernel.yml`**（已完成）：UEFI 来自 `uefi-ci-latest` release 中与 run `50811208800` 同源的 `tb321fu-uefi-lzma-boot.img`（SHA-256 `27b3fef8…6a12`）；内核 CI run `50815881824` 已 `completed/success`。
 2. ✅ **热启调试版 `--lzma` UEFI 读取 live FDT**（已完成）：`fastboot.exe boot` 无损热启，从 `/sys/fs/pstore/console-ramoops-0`（非 dropbox）读到 `LIVEFDT: x0=0xB73BF000 totalsize=102369` 及非零 `/memory/reg`，无需退回 TWRP；原始日志见 `logs/livefdt-pstore-20261221.txt`。
 3. ✅ **收口 prelink 产物**（已完成）：`inputs/ci/prelink-50815881824/kernel/kernel.macho`（143,278,080 B，SHA-256 `6f9a3a85…b3a27`，与 `build-result.json` 一致），`l2-gpu-verify.json=PASS`，`prelink.log` 显示 0 unresolved / 0 stubbed。
-4. **阶段 2 首刷（工具链与授权均已完成）**：
+4. **阶段 2 首刷暂停；改为零写入验证**：
    - [x] 将 `port/tb321fu/board.toml` 的 `tb710fu-root-partition=unixnu` 改为 `userdata`（commit `bf2e2ea`），push 触发 UEFI run `50825918802` 成功；已确认 boot-arg 实际落在 payload FAT 而非 UEFI 二进制，并在 `vendor_boot_b` 产物中逐字节核验。
    - [x] 编写 `scripts/build_vendor_boot_b.py` 并本地产出/验证两个 96 MiB `vendor_boot_b.img`（默认与首启保守 GOP 变体）。
    - [x] 用户已授权：根镜像下载并 SHA-256 校验通过后，按 `stage1-gop-safe` 直接执行 `fastboot flash userdata` / `boot_b` / `vendor_boot_b` / `vbmeta_b` 与 `--set-active=b`。
@@ -150,33 +152,21 @@
 
 ---
 
-## 6. 阶段 2 方案修正与写入前四项核对（2026-12-22 00:45 更新）
+## 6. 当前阶段门禁与执行边界（2026-12-22 路线修订）
 
-**用户决定**：选择“不改 GPT”方案；阶段 2 先用整段 `userdata` 验证启动，**暂不做 16 GiB 拆分**。2026-12-22 00:39 用户已明确授权：**根镜像 SHA-256 校验通过后，按 `stage1-gop-safe` 直接首次刷写**。同时更正日志回收方案：**严禁 `erase userdata` 捞 ramoops**，改为 C1 USB CDC 实时抓包优先、备槽 recovery_b TWRP 离线拉取兜底。校验通过前不得动闪存。
+### 当前执行顺序
+1. 主线当前任务继续：完成 DarwinBoot 启动能力源码审查、XNU 入口/早期日志标记核对、设备/USB 识别与日志链路检查；不刷写、不切槽。
+2. 复核 `docs/REFERENCE_PROJECT_COMPARISON.md`：确认仓库 commit、源码路径、证据等级、许可证与 TB321FU 适用性；不得把参考设备结果记为 TB321FU 证据。
+3. 主机侧验证 payload FAT、`kernel.macho`、ADT、RamDisk 格式、镜像 header/大小与 ABL 缓冲限制。
+4. 前述通过后才执行 `fastboot boot <candidate.img>` 零写入测试；测试前后确认 `current-slot=a`，禁止 flash/erase/切槽/GPT 修改。
+5. 只有 DarwinBoot 执行和 XNU 入口/早期证据可复核、恢复路径重新审查后，才提交阶段 2 写入方案并取得新的用户明确确认。
 
-**执行入口**：`scripts/flash_stage2.sh`。先无参数干跑（校验四件套哈希/大小、备份清单、设备槽位与解锁状态），全部通过后以 `--apply` 执行；脚本固定使用 `stage1-gop-safe` 变体，不会触碰 `slot_a`。
+### CDC 与日志策略
+- TB321FU 的 USB CDC VID/PID、接口、端点和序列号尚未实测；CDC 是并行验证目标，不是进入 XNU 的先决条件，也不是唯一日志通道。
+- UEFI ramoops/Android 只读回收继续保留；不得为取日志清除 userdata 或写入 recovery_b。
+- `capture_ramoops_recovery_b.sh` 仅允许静态审查/干跑，当前禁止 `--apply`。
 
-### 修正后的分区/启动参数方案
-- 原方案的 16 GiB 尾段拆分与现有镜像不兼容：`ci_userdata.py` / `board.toml [userdata]` 把整段 LBA `3613096..60884986`（218.5 GiB）作为根分区几何，`tb710fu-root-partition=unixnu` 要求 GPT 中存在名为 `unixnu` 的分区；仓库内没有验证过的 GPT 改写工具链。
-- 新方案：将 `board.toml` 的 `tb710fu-root-partition=unixnu` 改为 `tb710fu-root-partition=userdata`，经 GitHub API 提交后重编 UEFI/载荷；镜像直接用 `fastboot flash userdata <userdata-root.img>` 写入现有 `userdata` 分区，**不修改 GPT**。
-- UFS 适配器已应用 `0014-tb710fu-split-root-data-partition.patch`，支持 `tb710fu-data-partition` 分离根/数据分区；本阶段不启用该参数，保持根与 Data 同分区。
-
-### 核对 1：首启日志回收（用户 2026-12-22 更正，已闭环）
-- **禁止 `erase userdata` 捞日志**：清完 `userdata` 后 ADB 默认关闭且无授权，格式化触发的额外重启会覆盖 `console-ramoops-0`，且每次都要重刷 14.13 GB 镜像。该路径已从方案中删除。
-- **首选：长边口 C1 USB CDC 实时串口（身份与驱动绑定待确认）**。TB710FU 上游参考实现写死 `VID 1209 / PID 0001`、串口 `TB710FUCDC001`；本仓 `port/tb321fu/package/Tb710fuUsbCdc/CdcXnu.c`（拷贝自 `Tb710fuUsbCdc`，本地未改身份）仍使用相同常量。**这些不是 TB321FU 实机实测值**：TB321FU 实际枚举 VID/PID、接口类/端点、序列号及 Windows 驱动绑定均未验证，当前 Windows 只有 `QDLoader 9008 (COM10)` 与蓝牙 COM3/4，`scripts/capture_cdc.ps1 -ListOnly` 未发现 CDC 端口。Windows 内置 `usbser.inf` 仅说明对标准 CDC-ACM 类可能适用，不等于 TB321FU 已绑定；`scripts/usb_cdc_1209_0001.inf` 仅为候选绑定文件。待 XNU 实际启动 CDC 后以 Windows PnP 与串口实测确认。启动前尝试在 Windows 后台运行：
-  ```powershell
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File '\\wsl$\Ubuntu-24.04\home\k\01-code\y700-macos\scripts\capture_cdc.ps1' -Seconds 0 -Echo
-  ```
-  脚本把原始字节写入 `logs/c1-cdc-<时间戳>.log` 并附 `.meta.json`；DTR 置位、115200 8N1，启动机器前先开抓包以捕获早期日志。
-- **离线备选：备槽 recovery_b 刷入已校验 TWRP 拉取 ramoops**。`scripts/capture_ramoops_recovery_b.sh` 已完成：事前核对 TWRP `0d7cf6d0…c3c6` 与原厂 `recovery_b.img` `57da0d3c…14a47`，要求当前槽位为 `b` 且已解锁；`--apply` 后依次 `flash recovery_b <TWRP>` → `reboot recovery` → root ADB 拉取 `console-ramoops-0` 等节点 → 自动恢复原厂 `recovery_b`。**全程不擦 `userdata`、不改槽位、不改 GPT**；首次刷写时 `vbmeta_b` 已 `--disable-verity --disable-verification`，故 recovery 校验不会阻断。干跑已验证前置检查生效（当前设备在 Android，脚本正确报 `no device in fastboot`）。
-
-### 核对 2：镜像空间处理与 data.dbr / PARTLABEL 一致性
-- CI run `50805173259` 构建日志实测：`image_bytes = 17,466,130,432`（16.27 GiB），`userdata_bytes = 234,585,665,536`（218.5 GiB），`image_sha256 = 221d18c7...ccc7a`；上游 `docs/concepts/userdata.md` 明确 `flash_command = fastboot flash userdata <image>`。
-- 镜像只占分区前部；持久化 Data 存储窗口位于分区尾段，与根镜像和 1 GiB 日志保留区不重叠，符合设计。
-- `data.dbr`：`data_gib = 120`，卷 UUID `A7B321F0-8650-4D27-9A01-26C5035F0001` 与 `port/tb321fu/configs/tb321fu_macos_defconfig` 的 `CONFIG_XNU_OWNER_DATA_VOLUME_UUID` **完全一致**；`data.dbr` 按 ROADMAP 计划打包进 `vendor_boot_b`，不由 GPT PARTLABEL 定位，因此与 `board.toml` 的分区名无耦合。
-- **已闭环（原未闭环项）**：`scripts/build_vendor_boot_b.py` 已生成并校验两个 96 MiB 镜像；`tb710fu-root-partition=userdata` 已提交、UEFI 已重编、boot-arg 已在 payload FAT 中核验。
-- **首启已知限制**：当前 ADT 由最小 bring-up DTB 生成，macOS 身份（Mac17,11 / K114cAP）和 `/chosen` 全部通过校验，但 `/arm-io` 硬件节点为 0（与 TB710FU 早期 bring-up 相同）。阶段 3 需补板级 `unixnu,adt-name` 导出节点才能启用 NativeMetal/Wi-Fi 等硬件驱动；首启建议用 `stage1-gop-safe` 变体。
-
-### 核对 3：GPT 备份与校验
-- `backups/TB321FU-ZUXOS-1.5.10.184/hw/` 下 `gpt_main0..5.bin` 与 `gpt_backup0..5.bin` **共 12 份齐全**。
-- 已用本地 SHA-256 重新逐文件比对 `SHA256SUMS.txt`：**12/12 全部一致，0 处不匹配**；可随时据此恢复原厂 GPT 与 Android。
+### 旧指令处置
+- 旧版“根镜像 SHA-256 通过后即可首刷”的条件性授权已暂停；写入阶段必须重新展示精确操作、风险、备份与回退步骤并取得用户明确确认。
+- `stage1-gop-safe` 只是候选保守参数集，不代表已批准刷入或已验证 XNU 启动。
+- 不修改 GPT、不触碰 `slot_a`、不擦除 userdata 的要求继续有效。
