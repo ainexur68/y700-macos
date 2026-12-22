@@ -1,23 +1,46 @@
 # y700-macos
 
-面向 **Lenovo Legion Y700 8 Gen 3（常见型号 `TB321FU`，Qualcomm SM8650 / Adreno 750）** 的原生 macOS（UniXNU）移植工程与安全推进工作区。
+**Lenovo Legion Y700 8 Gen 3（TB321FU / Qualcomm SM8650）原生 macOS 移植与平台适配项目。**
 
-## 目标与定位
+本项目探索在 TB321FU 上通过 UEFI 启动 UniXNU/XNU，并逐步实现可验证的 macOS 内核启动及硬件支持。目标不是制作通用 Android ROM，也不是将其他设备的现成镜像直接移植到本机。
 
-- **目标体验**：参考 `yzddmr6/onepluspad-2pro-macos` 的原生裸机 macOS 启动体验（UEFI → UniXNU / XNU 内核 → GPU 硬件加速与高刷触控），尽量保持 **Android / macOS 双系统可回退**。
-- **核心策略**：本项目以同芯片同厂商的 `limingerf/UniXNU-tb710fu` 为软件骨架，结合 `GUF296/tb321fu-linux` 与 TB321FU 实测硬件信息完成板级适配。
-- **安全底线**：当前阶段保持零分区写入；备份和救砖能力不构成设备操作授权。所有设备访问、重启、临时启动和写入均遵守 [AGENTS.md](AGENTS.md)。
-- **当前状态**：阶段 2C 主线为主机侧 candidate 准备、ADT/DRAM/ramoops 地址契约审计、DarwinBoot LZMA parser 测试修复；DarwinBoot/XNU 入口实机证据仍未取得。以 [HANDOFF.md](HANDOFF.md) 的状态快照和 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) 为准。
+## 项目目标
 
-## 新会话接手顺序
+- **启动链路**：设备固件/UEFI → UniXNU 启动环境 → DarwinBoot → XNU。
+- **平台适配**：围绕 SM8650、Adreno 750、TB321FU 设备树、内存布局、显示、输入、存储与电源管理开展板级适配。
+- **阶段目标**：先取得 DarwinBoot 执行、XNU 入口和 early-init 的可复核证据，再逐步推进 GPU、显示、触控、无线、音频及其他外设。
+- **系统策略**：以可回退的 Android/macOS 双系统为长期方向；不把启动成功等同于完整硬件支持。
 
-1. 阅读 [AGENTS.md](AGENTS.md)，再读 [HANDOFF.md](HANDOFF.md)、[docs/ROADMAP.md](docs/ROADMAP.md) 与 [docs/RECOVERY.md](docs/RECOVERY.md)。
-2. 阶段 2C 任务另读 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) 和 [docs/XNU_EARLY_TEST_PLAN.md](docs/XNU_EARLY_TEST_PLAN.md)。
-3. 核对本地与远端 branch、HEAD SHA、`git status --short` 和最近提交；工作树 dirty 或基线不一致时停止并报告，不得清理或覆盖用户改动。
-4. 领取一个最小任务，声明 Task ID、文件所有权、验收命令和停止条件；遵守 [docs/AGENT_TASK_PROTOCOL.md](docs/AGENT_TASK_PROTOCOL.md)。
-5. 默认只做文档、源码审查和主机侧验证。**不得将设备探测作为快速开始步骤**；只有任务明确需要且用户对具体设备操作单独授权后，才可执行设备命令。
-6. 完成后按 AGENTS.md 的七项交付协议汇报，并更新交接状态。
+## 技术来源
 
-设备连接说明、探测脚本和恢复命令属于受控操作手册，不是新会话初始化命令。当前阶段禁止任何分区写入、擦除、切槽或 GPT 修改。
+本项目基于 UniXNU 及同平台/同设备的公开资料开展适配。参考项目仅提供代码、架构和硬件信息线索；其设备上的成功结果不代表 TB321FU 已验证。
 
-CI 私有参数配置见 [docs/CI_SECRETS.md](docs/CI_SECRETS.md)。
+- [UniXNU](https://github.com/UniXNU/UniXNU) — 内核与启动框架。
+- [UniXNU-tb710fu](https://github.com/limingerf/UniXNU-tb710fu) — SM8650 同平台移植参考。
+- [onepluspad-2pro-macos](https://github.com/yzddmr6/onepluspad-2pro-macos) — 多系统与 macOS 移植参考。
+- [tb321fu-linux](https://github.com/GUF296/tb321fu-linux) — TB321FU Linux 设备资料。
+- [armada-tb321fu](https://github.com/enij90/armada-tb321fu) — TB321FU 设备树及外设资料。
+
+## 当前状态
+
+当前处于 **阶段 2C：DarwinBoot/XNU 早期启动验证准备**。主线工作聚焦于启动候选产物、ADT/DRAM/ramoops 地址契约，以及 DarwinBoot LZMA parser 的主机侧验证。**TB321FU 实机 DarwinBoot 执行、XNU entry 和 early-init 证据尚未取得。**
+
+项目实时进度、已完成事项、阻塞项和当前唯一下一步以 [HANDOFF.md](HANDOFF.md) 为准；阶段目标见 [ROADMAP.md](docs/ROADMAP.md)，当前任务依赖见 [AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md)。
+
+## 文档导航
+
+| 文档 | 内容 |
+|---|---|
+| [HANDOFF.md](HANDOFF.md) | 当前状态快照、证据边界、交接信息 |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | 项目阶段目标与验收门槛 |
+| [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) | 当前技术任务、依赖关系与执行顺序 |
+| [docs/XNU_EARLY_TEST_PLAN.md](docs/XNU_EARLY_TEST_PLAN.md) | DarwinBoot/XNU 早期启动验证方案 |
+| [docs/REFERENCE_PROJECT_COMPARISON.md](docs/REFERENCE_PROJECT_COMPARISON.md) | 参考项目技术差异与可复用性审查 |
+| [docs/RECOVERY.md](docs/RECOVERY.md) | 设备备份、回退和救砖资料 |
+| [AGENTS.md](AGENTS.md) | 自动化 Agent 的强制工作规则 |
+
+## 项目边界
+
+- 只将 TB321FU 的直接实机日志作为 TB321FU 设备行为证据；上游代码、参考设备和 CI 结果不能替代实机验证。
+- 当前默认保持零分区写入。设备探测、重启、临时启动及任何写入均受独立授权约束，详见 [AGENTS.md](AGENTS.md) 与 [docs/RECOVERY.md](docs/RECOVERY.md)。
+- 不在仓库提交设备唯一标识、凭证、私有备份或大型私有固件资产。
