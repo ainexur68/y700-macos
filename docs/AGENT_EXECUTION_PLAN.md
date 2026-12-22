@@ -1,9 +1,9 @@
 # 阶段 2C 后半程：加速 XNU 首次实测执行计划
 
-> **技术审查基线**：`main` HEAD `9ffa9dfc9ba00952ebfec5f5b68bd6685edf1b2a`（2026-12-22）；本执行计划随后在 `0c742c8` 建立、在 `ccac7f6` 对齐 Agent 规则。**本地 Agent 开工时必须重新执行 T0，并以远端当前 `main` HEAD 为实际起始基线**。
-> **目标**：在零分区写入前提下，尽快取得 TB321FU 的 DarwinBoot、XNU entry、early-init 分段实机证据；先拿阶段性反馈，不等待外围硬件完善。
-> **状态**：T0–T5 已完成；PackedRAMDisk 前置修复、T2 后 UEFI 重建已完成。不得重复执行已验收的 T1–T5。
-> **授权**：本计划不授权设备访问、ADB/Fastboot、重启或 `fastboot boot`。每轮设备启动须用户对具体镜像 SHA、命令、serial、slot 和回退方式单独确认。
+> **最新状态基线**：`main` HEAD `77b0dd5a73bc31ddb6bd429c775a37d4a3d5bf67`（2026-12-23）；T0–T5、A1、A3、B1–B3 及 `0029` 早段自动复位均已合入；`r1-diag` 已取得 R1 白栏视觉交接实证，`r1-auto` 已实证 55s 无人值守自动热复位回到 Android（pstore 仍为空，`77b0dd5` 已修复 PSCI `x1-x3=0` 与 `0027` 偏移并触发 CI `51124564023`）。
+> **目标**：在零分区写入与**内置 USB 可恢复自动复位**前提下，取得 TB321FU 的 `XNUMARK1 v2`（`entry`/`mmupre`/`postvm`/`kprint`）可复核文本证据；先拿阶段性反馈，不等待外围硬件完善。
+> **状态**：T0–T5、A1/A3/B1/B2/B3 已完成；A2 环契约 PASS（`dram-size` 常量待无误码 FDT 仍 BLOCKED）；T7 R1 视觉手交通过，R2/R3 文本待测。
+> **授权**：按 [AGENTS.md](../AGENTS.md) §4（2026-12-23），零写入只读探测、`adb reboot bootloader` 及**内置有界 PSCI/ColdReset 自动恢复**的 `fastboot boot` 已授权无人值守执行；所有分区写入、擦除、切槽及 `userdata-root.img` 下载仍严格禁止。
 
 ## 1. 已完成项与当前阻塞
 
@@ -80,9 +80,14 @@
 
 R1–R3 以早期反馈为目标，不要求首轮点亮桌面。R4 才是 macOS 用户空间目标。R1–R3 未取得稳定证据前，不下载 14.13 GB `userdata-root.img`；进入 R4 前再核对版本、容量、流量并由用户确认下载。data seed 不等于完整 rootfs。
 
-## 4. T7 设备测试门槛
+## 4. T7 设备测试门槛与无人值守规则
 
-B3 通过后，先提交单次测试卡：设备身份/serial、候选路径/大小/SHA/manifest/commit、唯一 Windows Fastboot `fastboot.exe -s <serial> boot <candidate.img> < /dev/null` 命令、测试前后 slot `_a`、Android boot_completed、日志回收与失败停止策略。用户明确确认后才执行一次。禁止 flash/erase/切槽/GPT/recovery_b；失败不自动重试。
+所有上机候选必须先满足 [AGENTS.md](../AGENTS.md) §4（2026-12-23）的**强制 USB 可恢复约束**（UEFI 异常/退出走 `EfiResetCold`；XNU 早段 `LowExceptionVectorBase`、pre-CDC panic 与检查点走 PSCI `SYSTEM_RESET` `0x84000009` 且清零 `x1-x3`），随后可无人值守执行 `capture_pstore_after_boot.sh`（`adb reboot bootloader` → `fastboot.exe -s <serial> boot <candidate.img> < /dev/null` → 0.2s 轮询回收 pstore → 核对 `slot=_a` 与 `boot_completed=1`）。禁止 flash/erase/切槽/GPT/`recovery_b`；失败时记录最后成功 marker 与原始日志后停止。
+
+**最新实测进展（截至 `77b0dd5`）**：
+- `r1-final`（`fb291c3c…b8d`）：超时未回（需手动恢复，已停用无自动复位候选）。
+- `r1-diag`（`bc74fbdd…2f6b`，UEFI `51091908227`）：屏幕顶部 1/16 **纯白横条**（`e3b3febe…jpg`），证实 DarwinBoot 5 色交接阶段全通过并到达 `br x1`（R1 视觉通过）。
+- `r1-auto`（`b25a2ba6…9a533`，Kernel `51116968945` + `0029` `tb321fu-early-reset=2`）：**55s 无人值守自动热复位回到 Android `HA25G8YB`**，但 `/sys/fs/pstore/console-ramoops-0` 不存在（`last_size=65`）。`77b0dd5` 已补清零 `x1-x3` 并修正 `0027` 非回绕偏移，待 CI `51124564023` 后继续验证。
 
 ## 5. 参考项目与外围功能重新排序
 
@@ -103,8 +108,8 @@ B3 通过后，先提交单次测试卡：设备身份/serial、候选路径/大
 ## 7. 绝对边界
 
 - 零分区写入：不 flash、不 erase、不切槽、不改 GPT、不触碰 recovery_b。
-- 未获本轮明确授权，不运行 ADB/Fastboot、设备探测、重启或 `fastboot boot`。
-- 不自动重试镜像；失败保留证据并停止。
+- 未内置 USB 可恢复自动复位机制的候选镜像禁止无人值守上机。
+- 失败保留完整原始日志、大小与 SHA-256。
 - 不下载 14.13 GB rootfs，直到 R1–R3 达标且用户确认进入 R4。
-- CI green、驱动加载、RamDisk 成功、UniXNU 菜单或参考设备结果不能代替 DarwinBoot/XNU 实机证据。
+- CI green、驱动加载、RamDisk 成功、UniXNU 菜单或参考设备结果不能代替 XNU `entry`/early-init 文本实机证据。
 - 不启动阶段 3/4 外围硬件移植。

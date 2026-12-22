@@ -50,6 +50,9 @@ python3 scripts/build_boot_payload_candidate.py \
 - 复现性：同命令二次构建 `payload.fat` 与 embed 候选哈希逐字节一致。
 - 回归：mailbox 57、packed 226、builder 112、pstore 101、r1-provisional 64、lzma parser 27、early-log marker 41、boot-mark 检查全部 PASS。
 
-## 4. 证据边界
+## 4. 证据边界与后续实测更新（2026-12-23，截至 `77b0dd5`）
 
-本候选为 `host-verified-xnu-candidate`：CI 绿灯 + 主机结构/哈希/回读校验，**不含任何设备证据**；R1（DarwinBoot 执行）/R2（XNU entry marker）/R3（postvm/kprint marker）仍需 T7 零写入实测。`dram-base/dram-size` 常量问题未修（A2 BLOCKED），`ml_io_map` post-VM 路径仍属 S0 判断——两者均为已知风险，失败模式与定位见 `docs/B1_B2_XNU_EARLY_LOG.md` §3。
+B3 初始产物 `r1-final`（`fb291c3c…b8d`）为 `host-verified-xnu-candidate`；随后实机测试演进如下（全程零分区写入）：
+- `r1-diag`（UEFI `51091908227` `fed48ada…68766` + `0004` 5 色条带，SHA-256 `bc74fbdd…2f6b`）：实拍 `e3b3febe…1f1f.jpg` 显示屏幕顶部 1/16 **亮白横条**，证实 DarwinBoot 完成 `ExitBootServices()` 与 `DarwinEnter` 收尾并准备 `br x1` 跳转。
+- `r1-auto`（Kernel `51116968945` `823d8b65…740b3` + `0029` PSCI 早段自动复位，SHA-256 `b25a2ba6…9a533`）：`17:23:29Z` `fastboot boot` 后 **55 秒无人值守自动热复位回到 Android `HA25G8YB`**（`slot=_a`、`boot_completed=1`），但 `/sys/fs/pstore/console-ramoops-0` 不存在（`last_size=65`）。
+- **`77b0dd5` 已补全 `0014`/`0029` 的 PSCI `x1-x3=0` 并修正 `0027` 偏移 `x11 -> x12`**；待 CI `51124564023`（`queued`）完成后重建下一候选验证 `console-ramoops-0` 与 `XNUMARK1 v2`（`entry`/`mmupre`/`postvm`/`kprint`）文本证据。

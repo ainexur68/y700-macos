@@ -1,16 +1,12 @@
 # TB321FU 实机验证证据链与零刷写 XNU 早期测试方案
 
-> **编写时间**：2026-12-22  
+> **编写时间**：2026-12-23（HEAD `77b0dd5`）  
 > **适用设备**：Lenovo Legion Y700 8 Gen 3（`TB321FU`，SM8650，12 GiB，CSOT `NT36523N`）  
-> **当前结论（事实边界，2026-12-22 06:32Z 更新）**：**尚未证明已进入 XNU 早期**。阶段 2B 已获 TB321FU 零写入 `device-UEFI-verified` 证据：**UEFI 启动 → BootShim mailbox（`UNXNRDK1`/`0xAC400000`）→ 补丁 `0006` 新版 `UniXNURamDiskDxe` 解包 `UNXNFAT1` → FAT → `\EFI\UniXNU\unixnu.toml`（5 entries）→ UniXNU 真实启动项/菜单 → `default="reset"` 冷复位回原厂 Android 的 `slot_a`**。此前 UEFI-only 阶段（无内核 payload）的日志只到 `UniXNU` 内置 4 项菜单 `exit` → `[Bds] Unable to boot!` → `EfiResetCold`；该历史证据保留在 §1–§3，不再代表当前候选状态。所有结论仅来自 TB321FU 本机，不引用 TB710FU 结果作为已证据。
->
-> **当前执行基线（2026-12-22，计划修订 commit 0c742c8）**：T0–T5 已完成，不再重复执行。T2 后 UEFI 已重建（Run 51007488053，SHA-256 `2e5afcbe…95d8`），PackedRAMDisk 前置修复已完成。后半程按 [docs/AGENT_EXECUTION_PLAN.md](./AGENT_EXECUTION_PLAN.md)：A1/A2/A3 并行，A2 PASS 后 B1/B2，最后 B3 最终候选。当前阻塞是 XNU early log sink、ADT DRAM 范围语义和 DarwinBoot LZMA parser 测试；不得直接上机。
->
-> **2026-12-22 06:32Z 更新摘要（阶段 2B，零写入）**：根因是 CI 固定的 UniXNU `0c1bac3d…`（实际提交日期 2026-11-14）中 `UniXNURamDiskDxe` 无 mailbox/`UNXNFAT1` 解包支持（上游 2026-12-19 `400ef2f6…` 才引入）；新增本地补丁 `0006-unixnu-ramdisk-embedded-payload-mailbox.patch`（commit `68ef1ec`）回移该能力，UEFI CI run `50984400316` 成功（`tb321fu-uefi-lzma-boot.img` 3,153,920 B，SHA-256 `8c2c283a4a8cd6614af5e241883cb49e784314001fa71c416be783fbcebe7f47`）。阶段 2B 结果：
-> - 探针 pstore（`logs/stage2c-probe-pstore-20261222T062615Z.raw`，81,393 B，SHA `17a23d35…c758`）：`using embedded payload mailbox 0xAC400000-0xAC401000`、`packed 4096 decoded 1048576 chunks 1`、`initrd block device 0xAC400000 ... Success`，随后 built-in 4 项菜单 `Exit` → `[Bds] Unable to boot!` → `EfiResetCold`。
-> - hold pstore（`logs/stage2c-hold-pstore-20261222T063042Z.raw`，76,800 B，SHA `bab384a1…cf72`）：`using embedded payload mailbox 0xAC400000-0xAE80A000`、`packed 37789696 decoded 90177536 chunks 86`、`initrd block device ... size 0x240A000 Success`；UniXNU `FS: Open '\EFI\UniXNU\unixnu.toml' Success`、`config: 5 entries`、`menu: shown 5 entries, default 1 'Reset', timeout ~3000 ms` → `action: reset` → `DXE ResetSystem: ResetType Cold`，自动回 Android，`slot=_a`、`boot_completed=1`。
->
-> 因此“嵌入式 payload 经 BootShim mailbox → UniXNURamDiskDxe 解包 → FAT → 真实 `unixnu.toml` → UniXNU 真实启动项”已获 TB321FU `device-UEFI-verified` 证据；**DarwinBoot 执行与 XNU 入口/早期仍待测试**（下一步为 `default="xnu"` 完整嵌入候选，见文末清单）。
+> **当前结论（事实边界，2026-12-23 更新）**：
+> 1. **阶段 2B / UEFI+payload 链路**（`device-UEFI-verified`）已证通（mailbox + `0006` 解包 + FAT + `unixnu.toml`）。
+> 2. **R1（DarwinBoot 交接视觉证据）**：`r1-diag`（`bc74fbdd…2f6b`，UEFI `51091908227` + `0004` 5 色交接条带）在实机停于屏幕顶部约 1/16 **纯白横条**（`e3b3febe16b3ef0d7e485d46682e1f1f.jpg`），证明 `ExitBootServices()` 与所有 `DarwinEnter` cache/MMU/TLB 收尾通过并执行 `br x1` 跳转。
+> 3. **XNU 早段无人值守自动热复位已打通**：合入 `077871d`（`0029`：转发 `-DXNU_TB710FU_EARLY_LOG=1` 到 `SFLAGS_GEN`、将 `LowExceptionVectorBase`/早段 `b .` 替换为 PSCI `0x84000009`）与 Kernel `51116968945` 后，`r1-auto`（`b25a2ba6…9a533`）在 55 秒内自动热复位回到 Android `HA25G8YB`（`slot=_a`、`boot_completed=1`），**但 `console-ramoops-0` 不存在（`last_size=65, tries=240`）**。
+> 4. **R2/R3 文本证据仍未取得**：`77b0dd5` 已补全 `0014`/`0029` PSCI `x1-x3=0` 并修正 `0027` 非回绕偏移 `x11 -> x12`；CI `51124564023` 当前处于 `queued`，待恢复后完成验证。所有测试全程零分区写入。
 
 ---
 
@@ -30,6 +26,11 @@
 | `inputs/ci/uefi-51007488053/tb321fu-uefi-lzma-boot.img` | 3,153,920 | `2e5afcbe471ef29e0591cf2bd80f1973db150cedb9be4e7e5496babc4b5095d8` | **T2 收紧 `0006` 后重建的当前 UEFI 基线**（CI run `51007488053`，`SILICIUM_UEFI.fd` `61c27752…a8b2`；`check-patches` 与构建日志核对见 `docs/T6_PREREQ_UEFI_REBUILD.md`；尚未上机） |
 | `inputs/candidates/tb321fu-boot-v4-embedded-payload-probe.img` | 3,158,016 | `c226080cdb17affca500e7877041d7cac0c3aae2768fdc0b36ea5c4be5c06ad6` | 阶段 2B 探针候选（1 MiB 全零 FAT；`embed-probe-manifest.json`，已零写入热启） |
 | `inputs/candidates/tb321fu-boot-v4-embedded-payload-hold.img` | 40,943,616 | `0adf0f9c3874b56f40760ee472c28721cc88675b61beac38267eff0d221937ca` | 阶段 2B hold 候选（真实 payload FAT，`default="reset"`；`embed-hold-manifest.json`，已零写入热启） |
+| `inputs/ci/uefi-51091908227/tb321fu-uefi-lzma-boot.img` | 3,153,920 | `fed48adacad90391088d2afe58e52361f310a25174664c60eb80372db8f68766` | 恢复 `0004` 5 色交接条带的诊断 UEFI（`f41a36d`，`r1-diag`/`r1-auto` 底座） |
+| `inputs/ci/prelink-51116968945/kernel/kernel.macho` | 143,278,080 | `823d8b65df862979c3a5d43b68cd7661db5eb341a3b576994dd7e473dd5740b3` | 含 `0029`（`SFLAGS_GEN` + PSCI 早段陷阱复位 + 蓝/黄/mmupre）的内核（`077871d`） |
+| `inputs/candidates/r1-final/tb321fu-boot-v4-embedded-payload.img` | 40,955,904 | `fb291c3cbef20bc3669cfcb5f9b1434ace0ab5368172492d04c7a2bc5c298b8d` | B3 初始候选（无 5 色条与 PSCI 自动复位；已超时失败停用） |
+| `inputs/candidates/r1-diag/tb321fu-boot-v4-embedded-payload.img` | 40,951,808 | `bc74fbdd5ba5ee9479cefe808d6a90899add182d0b9e48d39eecd5ac5a6d2f6b` | R1 视觉诊断候选：实拍证实停在顶部**白色**交接条（`e3b3febe…jpg`） |
+| `inputs/candidates/r1-auto/tb321fu-boot-v4-embedded-payload.img` | 40,980,480 | `b25a2ba62ee17d56161c08500324c3a7162cbed61026635a61912280d529a533` | 无人值守自动复位候选（`0029`，`tb321fu-early-reset=2`）：55s 自动回 Android，pstore `last_size=65` |
 
 ### 1.2 实机日志与哈希
 
@@ -168,11 +169,11 @@
 - 禁止将参考设备的运行结果记为 TB321FU 证据。
 
 ## 5. 下一轮测试验收清单
-- [ ] 主线源码/日志任务完成并有 commit/文件证据。
-- [ ] `REFERENCE_PROJECT_COMPARISON.md` 复核完成，形成可复用/需改写/必须实测/暂缓清单。
-- [x] 主机侧 payload、RamDisk、镜像 header、ABL 缓冲限制与哈希验证通过（`embed-probe-manifest.json` / `embed-hold-manifest.json`；mailbox/解包已实机验证）。
-- [x] 零写入 `fastboot boot` 后 UEFI 能识别嵌入式 payload 并出现真实启动项（`using embedded payload mailbox`、`packed ... chunks 86`、`unixnu.toml` 加载、`5 entries`；零分区写入）。
-- [ ] DarwinBoot 有执行阶段标记，而不只是驱动加载记录（下一步：用新 UEFI 重建 `default="xnu"` 完整嵌入候选并零写入热启）。
-- [ ] XNU 自身入口和早期初始化标记可在原始日志中检索并复核。
-- [x] 测试前后 current-slot 仍为 `a`，没有 flash/erase/切槽/GPT 写入（截至 2026-12-22 06:32Z，`slot=_a`、`boot_completed=1`）。
+- [x] 主线源码/日志任务完成并有 commit/文件证据（`0027`、`0028`、`0029`、`0014` 及 `77b0dd5`）。
+- [ ] `REFERENCE_PROJECT_COMPARISON.md` 复核完成，形成可复用/需改写/必须实测/暂缓清单（后置至任何写入前）。
+- [x] 主机侧 payload、RamDisk、镜像 header、ABL 缓冲限制与哈希验证通过（`embed-probe-manifest.json` / `embed-hold-manifest.json` / `r1-auto` manifest）。
+- [x] 零写入 `fastboot boot` 后 UEFI 能识别嵌入式 payload 并出现真实启动项，且满足内置 USB 可恢复自动复位约束（`r1-auto` 55s 自动热复位回 Android `_a`）。
+- [x] DarwinBoot 交接视觉证据已取得（`r1-diag` 实拍白色顶栏，证明 `ExitBootServices()` 与 `DarwinEnter` 收尾后跳转 XNU）；原始 pstore 文本待恢复获取。
+- [ ] XNU 自身 `XNUMARK1 v2` 入口和早期初始化标记可在原始日志中检索并复核（待 CI `51124564023` 后验证 `x1-x3=0`）。
+- [x] 测试前后 current-slot 仍为 `a`，没有 flash/erase/切槽/GPT 写入（2026-12-23 `HA25G8YB device`）。
 - [ ] 只有以上门槛通过后，才提交阶段 2 写入计划重新审批。

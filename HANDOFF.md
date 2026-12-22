@@ -1,16 +1,35 @@
 # 交接文档（HANDOFF）
 
-**状态快照更新时间**：2026-12-22 20:43 (UTC+8)
-**最近审查的 main 基线**：`830aa83913b7b649677a2369777fffedcb876440`（`main` = `origin/main`；本次交接更新前已核对 `git status --short`，工作树仅 `HANDOFF.md` 一处未提交改动，其余为未跟踪的 `logs/` 与 `.workbuddy/`；下方历史 commit 标签不是当前 HEAD）。
+**状态快照更新时间**：2026-12-23 01:42 (UTC+8)
+**当前 main 基线**：`77b0dd5a73bc31ddb6bd429c775a37d4a3d5bf67`（`main` = `origin/main`；本次文档收口前追踪文件工作树干净，其余为未跟踪的 `logs/` 与 `.workbuddy/`；下文历史阶段记录中的旧 commit 标签仅作历史对照）。
 > **权威规则**：所有 Agent 先遵守 [AGENTS.md](AGENTS.md)。文档职责：AGENTS=永久规则；HANDOFF=当前状态；[ROADMAP](docs/ROADMAP.md)=阶段目标；[执行计划](docs/AGENT_EXECUTION_PLAN.md)=任务依赖与验收；[RECOVERY](docs/RECOVERY.md)=设备恢复手册。
-> **当前阶段**：阶段 2C，零分区写入。最高实机证据仍为 `device-UEFI-verified`（UEFI/payload/UniXNU 启动项链路）；主机侧新增 `host-verified-xnu-candidate`（B3）。DarwinBoot 执行、XNU entry、early-init 均未取得 TB321FU 实机证据；不得将 CI 绿灯、镜像结构校验或菜单显示升级为 XNU 启动证据。
-> **当前主线**：A1/A2/A3/B1/B2/B3 主机侧全部完成并已 push（最新 commit `830aa83`）；B3 最终候选 `inputs/candidates/r1-final/`，embed 镜像 40,955,904 B SHA-256 `fb291c3c…b8d`，见 `docs/B3_FINAL_CANDIDATE.md`。T7 测试卡（单次零写入 `fastboot boot`）已按门槛提交用户，但**确认环节被用户中断，未获得授权**；设备侧未执行任何命令。确认后冲击 R1（DarwinBoot 执行）/R2（XNU entry marker）/R3（postvm/kprint marker）。详见 [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md)。
-> **设备权限**：默认仅主机侧工作。任何设备查询/探测/重启/`fastboot boot` 均需对该次具体操作单独确认；禁止分区写入、擦除、切槽、GPT 修改和 `recovery_b` 写入。每次临时启动需核对具体镜像 SHA、命令、serial、slot 与回退方式。
+> **当前阶段**：阶段 2C，**全程零分区写入**。已获 **R1（DarwinBoot 交接视觉确认：S3 阶段白色顶栏，未附原始文本 pstore）** 及 **XNU 早期阶段无人值守热复位回 Android（55 秒闭环，`console-ramoops-0` 尚未捕获）**。**R2（XNU `entry`）与 R3（`postvm`/`kprint`）尚未取得可复核文本证据**；不得将白栏或自动重启推断为已完成 `kprintf` / 用户态启动。
+> **当前主线（HEAD `77b0dd5`）**：
+> 1. **规则与脚本修复**：`AGENTS.md` §4 已合入用户明确授权的**零写入无人值守测试**与**所有测试镜像必须内置有界自动恢复到 USB 可识别状态**的硬性约束（`c07542e`）；`scripts/capture_pstore_after_boot.sh` 已修复 WSL2 `< /dev/null` 枚举挂死（`c723ba4`，101 项单测 PASS）；`scripts/build_boot_payload_candidate.py` 新增 `--expected-uefi-sha256`（`744dcdf`，64 项单测 PASS）。
+> 2. **R1 诊断与硬件验证**：`0004-darwinboot-handoff-stages.patch` 恢复 5 色交接条带（`f41a36d`），UEFI CI `51091908227` 构建成功（`tb321fu-uefi-lzma-boot.img` 3,153,920 B，SHA-256 `fed48adacad90391088d2afe58e52361f310a25174664c60eb80372db8f68766`）。实机测试 `r1-diag`（`bc74fbdd…2f6b`）停在屏幕顶部约 1/16 **纯白横条**（`e3b3febe16b3ef0d7e485d46682e1f1f.jpg`），直接证实 DarwinBoot 完成 `ExitBootServices()` 与所有 `DarwinEnter` cache/MMU/TLB 收尾并准备 `br x1` 跳入 XNU。
+> 3. **XNU 静音卡死根因与无人值守复位闭环**：分析 `start.s`/`kernel.macho` 发现两大漏洞——① `makedefs/MakeInc.def` 的 `SFLAGS_GEN` 未转发 `-DXNU_TB710FU_EARLY_LOG=1`，导致 `start.s` 中 `0027` entry marker 调用被编空；② `LowExceptionVectorBase`（16 个槽位）与早段失败路径均为 `b .` 死循环。合入 `0029-tb321fu-early-sflags-and-trap-reset.patch`（`077871d`）转发宏、将异常向量/早段陷阱及 `tb321fu-early-reset=1|2` 改为 `PSCI SYSTEM_RESET`（`0x84000009`）、增加 `Blue`（`start_first_cpu`）与 `Yellow + mmupre` 检查点。内核 CI `51116968945` 成功，候选 `r1-auto`（`b25a2ba6…9a533`）实测 `fastboot boot` 后 **55 秒自动热复位回到 Android `HA25G8YB`**（`17:23:29Z -> 17:24:35Z`，`slot=_a`、`boot_completed=1`），但 `/sys/fs/pstore/console-ramoops-0` 返回不存在（`last_size=65, tries=240`）。
+> 4. **PSCI 寄存器规范修复与待建 CI**：对比 `ResetSystemRuntimeDxe`（`ArmCallSmc` 清零 `x1..x17`）后，合入 `77b0dd5` 在 `0014` 与 `0029` 的所有 `smc #0`（`0x84000009`）前显式清零 `x1-x3`，同时修正 `0027` 非回绕追加写入偏移（`x11 -> x12`）；`test_xnu_early_log_marker.py` 41 项、零 fuzz 补丁检查与 GNU aarch64 汇编检查全部 PASS。已触发 `macos-kernel.yml` prelink CI run `51124564023`（当前 GitHub 状态 `queued`）；按用户最新“先暂停”指令，已中止后台等待监听，待恢复后直接检查该 run 结果。
+> **设备权限**：按 `AGENTS.md` §4（2026-12-23），在严格保持**零分区写入**且候选镜像内置**有界自动恢复至 USB 可识别状态**的前提下，已授权无人值守只读探测、pstore/dropbox/CDC 回收、`adb reboot`、`adb reboot bootloader` 及已校验的零写入 `fastboot boot`。任何分区写入、擦除、切槽、GPT 修改及 `userdata-root.img` 下载仍严格禁止，须每次单独取得明确授权。
 > **下一轮执行粒度**：每个 Agent 每轮只领取一个 Task ID、声明文件所有权、使用独立 worktree/分支、一个任务一个 commit；交付 PASS/FAIL/BLOCKED 与实际验证证据。遵守 [docs/AGENT_TASK_PROTOCOL.md](docs/AGENT_TASK_PROTOCOL.md)。
 >
-> **技术状态历史快照（非仓库 HEAD）**：下方阶段 2B/2C 记录保留当时的技术依据和日志引用；如与当前执行计划或后续提交冲突，以最新代码、执行计划和经审查的状态快照为准。不要把其中的历史 HEAD 标签当作当前仓库基线。
+> **技术状态历史快照（非仓库 HEAD）**：下方阶段 2B/2C 历史记录保留当时的技术依据和日志引用；如与当前执行计划或后续提交冲突，以最新代码、`77b0dd5` 状态块及 [AGENTS.md](AGENTS.md) 为准。
 
-> **阶段 2C 当前进度（2026-12-22，HEAD 830aa83，main = origin/main）**：
+> **阶段 2C 后续推进记录（2026-12-22 22:43 ~ 2026-12-23 01:42，HEAD `830aa83` → `77b0dd5`，`main = origin/main`）**：
+> - ✅ **WSL2 脚本与构建器修复**：`c723ba4` 修复 `scripts/capture_pstore_after_boot.sh` 对 Windows `adb.exe`/`fastboot.exe` 缺 `< /dev/null` 导致挂死的问题（`tests/test_capture_pstore_after_boot.sh` 101 项 PASS）；`744dcdf` 为 `scripts/build_boot_payload_candidate.py` 新增 `--expected-uefi-sha256`（`tests/test_r1_provisional_candidate.py` 64 项 PASS）。
+> - ✅ **零写入测试与 `r1-diag` 证实 DarwinBoot 交接白栏（R1 视觉证据）**：
+>   - `r1-final`（`inputs/candidates/r1-final/tb321fu-boot-v4-embedded-payload.img`，40,955,904 B，SHA-256 `fb291c3cbef20bc3669cfcb5f9b1434ace0ab5368172492d04c7a2bc5c298b8d`）零写入热启卡在早期界面（`stage2c-r1-final` `exit_code=5` 等待 ADB 超时；手动重启后 `logs/stage2c-r1-final-after-reboot-pstore.raw` 为后一次 Android/charger 日志，无 UEFI/XNU marker）。
+>   - 合入 `f41a36d` 恢复 `0004-darwinboot-handoff-stages.patch` 5 色横条（绿/橙/黄/青/白），UEFI CI `51091908227` 产出 `inputs/ci/uefi-51091908227/tb321fu-uefi-lzma-boot.img`（3,153,920 B，SHA-256 `fed48adacad90391088d2afe58e52361f310a25174664c60eb80372db8f68766`）；以之重建 `r1-diag`（`inputs/candidates/r1-diag/tb321fu-boot-v4-embedded-payload.img`，40,951,808 B，SHA-256 `bc74fbdd5ba5ee9479cefe808d6a90899add182d0b9e48d39eecd5ac5a6d2f6b`）。实机零写入启动停在屏幕顶部约 1/16 **亮白色横条**（实拍 `e3b3febe16b3ef0d7e485d46682e1f1f.jpg`，`stage2c-r1-diag` `exit_code=5` 超时），证明 `ExitBootServices()` 与 `DarwinEnter` cache/MMU/TLB 收尾全部通过、已准备 `br x1` 跳转 XNU；随后长按电源键触发充电器模式并重启回 Android（`logs/stage2c-r1-diag-after-reboot-pstore.raw` 为 charger 日志，已覆盖 ramoops）。
+> - ✅ **无人值守自动恢复闭环验证（`077871d` + `r1-auto`）**：
+>   - `ba54d38` 在 `0014` 加入 pre-CDC panic 的 PSCI `SYSTEM_RESET`；`c07542e` 修订 `AGENTS.md` §4，明确要求所有上机镜像必须内置可回到 USB 可识别状态的自动复位兜底。
+>   - 反汇编 `kernel.macho` 发现 `SFLAGS_GEN` 未转发 `-DXNU_TB710FU_EARLY_LOG=1`（`0027` entry marker 从未被编译进 `start.s`），且 `LowExceptionVectorBase` 全为 `b .`；`077871d` 合入 `0029-tb321fu-early-sflags-and-trap-reset.patch`，内核 CI `51116968945` 构建 `inputs/ci/prelink-51116968945/kernel/kernel.macho`（143,278,080 B，SHA-256 `823d8b65df862979c3a5d43b68cd7661db5eb341a3b576994dd7e473dd5740b3`）。
+>   - 候选 `r1-auto`（`inputs/candidates/r1-auto/tb321fu-boot-v4-embedded-payload.img`，40,980,480 B，SHA-256 `b25a2ba62ee17d56161c08500324c3a7162cbed61026635a61912280d529a533`，`tb321fu-early-reset=2`）于 `17:23:29Z` 执行零写入 `fastboot boot`，设备 **在 55 秒内无人值守自动热重启回到 Android**（`adb_online_at=17:24:35Z`，`slot=_a`、`boot_completed=1`），**但 `/sys/fs/pstore/console-ramoops-0` 不存在（`last_size=65, tries=240`）**，见 `logs/stage2c-r1-auto-pstore-20261222T172329Z-2148236-19683.json`。
+> - 🔄 **已修复待测项（`77b0dd5` + CI `51124564023`）**：`77b0dd5` 为 `0014` 与 `0029` 所有 PSCI `0x84000009` 调用补全 `x1=x2=x3=0`（对齐 UEFI `ResetSystemRuntimeDxe` `ArmCallSmc` ABI），并修正 `0027` 非回绕追加偏移 `x11 -> x12`；已触发 `macos-kernel.yml` run `51124564023`（`queued`），按用户“先暂停”指令暂停等待。
+> - ⛔ **仍未验证/阻塞项**：① `console-ramoops-0` 在 `r1-auto` 缺失的原因（待验证 `77b0dd5` 清零 `x1-x3` 后是否恢复，若仍丢失需排查 `ExitBootServices()`/关 MMU 后 PSCI `0x84000009` 对 `0xA2000000` DRAM 保留行为或改用色带/CDC 遥测）；② **R2（XNU `entry`）与 R3（`postvm`/`kprint`）文本 marker 仍未取得**；③ A2 `dram-size=0xC000000000` 常量修正仍受阻于无误码 live FDT。
+> - ▶ **下一步唯一建议**：恢复后查询 CI `51124564023` 结果（若因排队取消则 `gh run rerun`）→ 下载 `kernel.macho` 重建 `r1-auto2` 候选 → 执行一次零写入无人值守 `capture_pstore_after_boot.sh` 验证 `console-ramoops-0` 与 `XNUMARK1 v2`（`entry`/`mmupre`/`postvm`/`kprint`）。
+> - 🔒 **安全状态**：全程零分区写入；无 `fastboot flash`/`erase`/`--set-active`/GPT 修改/`recovery_b` 写入；未下载 14.13 GB `userdata-root.img`；9008 救砖底座与 96 分区备份完好；截至 2026-12-23 01:42（UTC+8），`adb.exe devices -l` 实测 `HA25G8YB device product:TB321FU_PRC model:TB321FU`。
+> - 证据等级：`device-UEFI-verified`（完整 payload 交接与 UniXNU 菜单）+ **DarwinBoot 交接白栏视觉实证 + XNU 早段无人值守自动热复位**（文本 pstore 待验证）；无 R2/R3/macOS 用户态证据；全程零分区写入。
+
+> **阶段 2C 早期历史记录（2026-12-22，HEAD 830aa83，main = origin/main）**：
 > - ✅ T0–T5 已完成：T1 `f2743ed`；T2 `3ec94a4`；T3 `57458fe`；T4 `e0d05e2`；T5 `2110a4f`。不再重复执行。
 > - ✅ PackedRAMDisk 前置修复：`1bc9bf1`；T2 收紧后的 UEFI：CI Run `51007488053`，LZMA boot image SHA-256 `2e5afcbe…95d8`。旧候选仍使用旧 UEFI，不可上机。
 > - ✅ A1 provisional XNU candidate（`967b771`）：候选 `inputs/candidates/r1-provisional/`（embed SHA `50afc8f5…76a`，`device_boot_allowed=false` 不可上机），见 `docs/R1_PROVISIONAL_CANDIDATE.md`。
@@ -122,12 +141,14 @@
 8. **旧候选清单被覆盖的风险**：重建候选会覆盖 `inputs/candidates/embed-*-manifest.json`；已在重建前把旧 UEFI `50974508900` 的清单归档为 `embed-probe-manifest-50974508900.json` / `embed-hold-manifest-50974508900.json`，再生成新 UEFI `50984400316` 对应清单。
 9. **安全核对**：本会话所有设备操作仅 `adb reboot bootloader`、`fastboot boot`（临时内存启动）及只读 `adb` 查询/抓取；未运行任何 `fastboot flash`/`erase`/`--set-active`/GPT 修改。误操作待机轮及两轮成功测试后设备均回到 Android `slot=_a`；最终核对 `HA25G8YB device`、`ro.boot.slot_suffix=_a`、`sys.boot_completed=1`、未 Root。
 
-### 证据边界（2026-12-22 06:32Z 更新，防止把推断当事实）
-- **当前已证边界（阶段 2B 后）**：TB321FU 零写入实测已打通 **UEFI → BootShim `_PublishPayload`（`UNXNRDK1` mailbox + `0xAC400000` 复制 `UNXNFAT1`）→ 补丁 `0006` 新版 `UniXNURamDiskDxe`（`using embedded payload mailbox` + `packed … decoded … chunks` 解压）→ FAT 块设备 → `\EFI\UniXNU\unixnu.toml`（5 entries）→ UniXNU 真实启动项/菜单**；hold 变体（`default="reset"`）执行 `UNIXNU: action: reset` → `DXE ResetSystem: ResetType Cold` 后自动回 Android `_a`（`logs/stage2c-hold-pstore-20261222T063042Z.raw`，76,800 B，SHA-256 `bab384a1…cf72`）；probe 探针因零 FAT 回退 built-in 4 项菜单 `Exit`，随后 `[Bds] Unable to boot!` → `TB321FU: PlatformBootManagerUnableToBoot -> EfiResetCold`（`logs/stage2c-probe-pstore-20261222T062615Z.raw`，81,393 B，SHA-256 `17a23d35…c758`）。两份 raw 均保留串口位误码，未人工修补。
-- **尚未证明已进入 DarwinBoot/XNU（当前事实）**：截至 2026-12-22 06:32Z，**没有**任何 TB321FU 原始日志出现 `DarwinBoot` 执行/交接标记、`kernel.macho` 装载、`boot_args`、`mach_kernel`、`kprintf` 或 `panic`；既有日志中 `DarwinBoot.efi` 仅为 DXE 驱动加载记录。阶段 2B 只测试了 1 MiB 零 FAT 探针与 `default="reset"` 的 hold 变体，**尚未执行** `default="xnu"` 完整嵌入候选的零写入 `fastboot boot`。因此当前最高仅到 `device-UEFI-verified`（payload/启动项层），不含 DarwinBoot/XNU 证据，也不含 XNU panic 回收证据；完整方案见 [docs/XNU_EARLY_TEST_PLAN.md](file:///home/k/01-code/y700-macos/docs/XNU_EARLY_TEST_PLAN.md)。
-- **早期 UEFI-only 镜像是历史证据，不代表当前候选**：`inputs/ci/uefi-50825918802/tb321fu-uefi-lzma-boot.img` 与 `uefi-50811208800` 均 `ramdisk_size = 0`、无 `UNXNFAT1`，其日志只到内置菜单 `exit` 与 `EfiResetCold`；这些旧镜像和旧 pstore（`logs/uefi-livefdt-last-kmsg-20261221.clean.txt`、`logs/livefdt-pstore-20261221.txt`）仅用于历史阶段 1 的 live FDT 与 UEFI 链路证明。当前嵌入候选基于新 UEFI `inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img`（SHA-256 `8c2c283a…7f47`）重建；另 `inputs/candidates/tb321fu-boot-v4-embedded-payload.img`（`default="xnu"` 旧清单）仍需用该新 UEFI 重建后才能用于下一步。
-- **DarwinBoot 能力目前仍只有源码/主机测试级证据**：`port/tb321fu/firmware/patches/0002-darwinboot-lzma-kernel.patch` 明确注明 “host-reviewed source only. No device has booted this path”；`upstream/UniXNU/scripts/test-darwinboot.py` 与 `probe-darwinboot-xnu.py` 属主机侧测试/探针，不能替代 TB321FU 实机启动证据。
-- **日志链路覆盖**：UEFI 阶段仍可由 `Tb321fuRamoopsDxe` 写入 `console-ramoops-0` 并在 Android 侧经 ADB 在短窗口内只读回收（`scripts/capture_pstore_after_boot.sh`；存在比特误码与环形旋转）；**XNU 早期/DarwinBoot 交接可能覆盖 ramoops 或改变串口输出**，在跑 `default="xnu"` 前需先设计保护/并行回收方案。`kernel.macho`/ADT 装载、C1 USB CDC 实时串口与备槽 TWRP 回收仍无实机成功证据；`1209:0001`/`TB710FUCDC001` 仍只是未在 TB321FU 验证的候选常量。
+### 证据边界（2026-12-23 01:42 更新，防止把推断当事实）
+- **新增已证事实（2026-12-23 `f41a36d` / `077871d`）**：
+  - `r1-diag`（`bc74fbdd…2f6b`，UEFI `51091908227` `fed48ada…68766`）实拍 `e3b3febe16b3ef0d7e485d46682e1f1f.jpg` 显示顶部亮白色横条，证实 `0004-darwinboot-handoff-stages.patch` 5 阶段全部越过、`ExitBootServices()` 返回且已行至 `br x1` 跳入 XNU。因随后人工长按电源键触发充电器模式，该轮原始 pstore 已被 charger 日志覆盖（`logs/stage2c-r1-diag-after-reboot-pstore.raw`，380,376 B，SHA-256 `fcd3e355…49cb4`）。
+  - `r1-auto`（`b25a2ba6…9a533`，Kernel `51116968945` `823d8b65…740b3` + `0029` `tb321fu-early-reset=2`）于 `17:23:29Z` 执行零写入 `fastboot boot` 后 **55 秒无人值守自动热复位回到 Android `HA25G8YB`**（`adb_online_at=17:24:35Z`，`slot=_a`），但 `/sys/fs/pstore/console-ramoops-0` 返回不存在（`last_size=65, tries=240`）。
+  - **严格保留的未验证项**：因 `r1-auto` 未回收到 `console-ramoops-0` 文本缓冲，**XNU `entry`（R2 / S4）与 `postvm`/`kprint`（R3 / S5）仍无文本日志证据**，暂无法排除 `r1-auto` 是在 `LowExceptionVectorBase`、`tb321fu_early_psci_reset` 还是 `tb321fu_early_maybe_reset(2)` 触发复位。
+- **阶段 2B 已证边界（继续有效）**：TB321FU 零写入实测已打通 **UEFI → BootShim `_PublishPayload`（`UNXNRDK1` mailbox + `0xAC400000` 复制 `UNXNFAT1`）→ 补丁 `0006` 新版 `UniXNURamDiskDxe`（`using embedded payload mailbox` + `packed … decoded … chunks` 解压）→ FAT 块设备 → `\EFI\UniXNU\unixnu.toml`（5 entries）→ UniXNU 真实启动项/菜单**；hold 变体（`default="reset"`）执行 `UNIXNU: action: reset` → `DXE ResetSystem: ResetType Cold` 后自动回 Android `_a`（`logs/stage2c-hold-pstore-20261222T063042Z.raw`，76,800 B，SHA-256 `bab384a1…cf72`）。
+- **尚未取得 `XNUMARK1 v2` / `DARWINBOOT:` 文本证据**：截至 `77b0dd5`，尚无一份带完整 `XNUMARK1 v2` 文本的原始 pstore/CDC 日志；`77b0dd5`（PSCI `x1-x3=0` + `0027` 偏移修复）已入库并触发 `51124564023` 待实测。
+- **日志链路现状与风险**：`capture_pstore_after_boot.sh` 已验证可完成无人值守 `adb reboot bootloader` → `fastboot boot` → ADB 上线轮询；但在 post-`ExitBootServices()`/关 MMU 后经 `smc #0`（`0x84000009`）重启回 Android 时，`0xA2000000` ramoops 在 `r1-auto` 未留存。下一步先验证 `x1-x3=0`（`77b0dd5`）能否恢复 ramoops，否则需补充其它可视化/USB 遥测或排查高通 TZ 复位语义。
 
 ---
 
@@ -164,7 +185,7 @@
    - [x] 下一步（2026-12-22 已执行）：① 用 T2 收紧后的 `0006` 重建 UEFI 并核对补丁序列与哈希（见 run `51007488053`、`docs/T6_PREREQ_UEFI_REBUILD.md`；`uefi-50984400316` 仍为 T2 前旧镜像，仅作阶段 2B 历史证据）；② T5 XNU 早期日志落点补充评估（`docs/T5_XNU_LOG_SINK_EVALUATION.md`，结论仍 BLOCKED）。后续 `default="xnu"` 设备测试前仍需先完成 XNU 早期日志落点主机侧设计/实现与候选重建；T6/T7 保持门禁之外；不得刷写/切槽。
    - [ ] 暂停根镜像下载；不得以 SHA-256 校验通过作为当前刷写许可。
 
-> **接手指针（2026-12-22 20:43 交接收口）**：上述 1–4 项清单均为已完成的历史阶段记录；当前真实状态以本文顶部“阶段 2C 当前进度（HEAD `830aa83`）”块为准。新会话恢复后先按 [AGENTS.md](AGENTS.md) §1 重新核对 branch/HEAD/`git status`/最近提交，再读取最新 HANDOFF 与执行计划；**不要依赖会话记忆、不要把历史 HEAD 标签当基线**。当前所有主机侧任务（T0–T5、A1–A3、B1–B3）已完成，唯一未完成门槛是 T7 零写入设备测试，且必须等用户对该次测试明确确认。上下文接近 80% 时可用 `/compact`。
+> **接手指针（2026-12-23 01:42 暂停交接，HEAD `77b0dd5`）**：上述 1–4 项清单均为已完成的历史阶段记录；当前真实状态以本文顶部“当前主线（HEAD `77b0dd5`）”与“阶段 2C 后续推进记录”为准。新会话恢复后先按 [AGENTS.md](AGENTS.md) §2 核对 branch/HEAD/`git status`/最近提交，再读取最新 HANDOFF 与执行计划；**不要依赖未落盘的会话记忆**。当前在零写入且内置 PSCI 自动复位兜底前提下已授权无人值守测试，唯一待延续项是等待/重触发 `macos-kernel.yml` run `51124564023` 后构建 `r1-auto2` 并执行零写入 pstore 回收。上下文接近 80% 时可用 `/compact`。
 
 ---
 
@@ -205,21 +226,18 @@
 
 ---
 
-## 6. 当前阶段门禁与执行边界（2026-12-22 路线修订）
+## 6. 当前阶段门禁与执行边界（2026-12-23 修订，对齐 [AGENTS.md](AGENTS.md)）
 
-### 当前执行顺序
-1. 主线当前任务继续：完成 DarwinBoot 启动能力源码审查、XNU 入口/早期日志标记核对、设备/USB 识别与日志链路检查；不刷写、不切槽。
-2. 复核 `docs/REFERENCE_PROJECT_COMPARISON.md`：确认仓库 commit、源码路径、证据等级、许可证与 TB321FU 适用性；不得把参考设备结果记为 TB321FU 证据。
-3. 主机侧验证 payload FAT、`kernel.macho`、ADT、RamDisk 格式、镜像 header/大小与 ABL 缓冲限制。
-4. 前述通过后才执行 `fastboot boot <candidate.img>` 零写入测试；测试前后确认 `current-slot=a`，禁止 flash/erase/切槽/GPT 修改。
-5. 只有 DarwinBoot 执行和 XNU 入口/早期证据可复核、恢复路径重新审查后，才提交阶段 2 写入方案并取得新的用户明确确认。
+### 当前授权与无人值守规则
+- **零写入无人值守测试已授权（`AGENTS.md` §4，2026-12-23）**：在严格保持**零分区写入**的前提下，允许自动执行只读 ADB/Fastboot/USB 探测、`pstore`/`dropbox`/CDC 日志回收、`adb reboot`、`adb reboot bootloader` 及经过主机校验的 `fastboot boot`。
+- **USB 可恢复硬性要求**：所有用于 `fastboot boot` 的 UEFI 与 XNU 测试镜像必须内置有界自动恢复至 USB 可识别状态（Android `_a` 或 Fastboot）的路径（UEFI 阶段 `EfiResetCold` / PSCI；XNU 早段 `LowExceptionVectorBase`、pre-CDC panic 及 `tb321fu-early-reset` 检查点通过 PSCI `0x84000009` 热复位），禁止以无超时 `b .` 死循环上机。
+- **当前执行顺位**：等待/复核 `macos-kernel.yml` `51124564023`（`77b0dd5`）→ 重建 `r1-auto2` → 零写入 `capture_pstore_after_boot.sh` 验证 `console-ramoops-0` 与 `XNUMARK1 v2` → 若能取得可复核的 `entry`/`postvm`/`kprint` 文本证据后再评估后续步骤；所有分区写入、切槽及 `userdata-root.img`（14.13 GB）下载继续暂停。
 
 ### CDC 与日志策略
 - TB321FU 的 USB CDC VID/PID、接口、端点和序列号尚未实测；CDC 是并行验证目标，不是进入 XNU 的先决条件，也不是唯一日志通道。
-- UEFI ramoops/Android 只读回收继续保留；不得为取日志清除 userdata 或写入 recovery_b。
+- UEFI/XNU ramoops 只读回收继续优先使用；不得为取日志清除 userdata 或写入 `recovery_b`。
 - `capture_ramoops_recovery_b.sh` 仅允许静态审查/干跑，当前禁止 `--apply`。
 
-### 旧指令处置
-- 旧版“根镜像 SHA-256 通过后即可首刷”的条件性授权已暂停；写入阶段必须重新展示精确操作、风险、备份与回退步骤并取得用户明确确认。
-- `stage1-gop-safe` 只是候选保守参数集，不代表已批准刷入或已验证 XNU 启动。
+### 写入阶段绝对禁令
+- 任何分区写入、`fastboot flash`/`erase`/`--set-active`、GPT 修改或下载 14.13 GB `userdata-root.img` 仍须单独提交精确操作与回退方案并取得用户明确确认。
 - 不修改 GPT、不触碰 `slot_a`、不擦除 userdata 的要求继续有效。

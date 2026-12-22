@@ -34,6 +34,7 @@
 4. pstore 可见窗口极短（T1 脚本已按 0.2 s 轮询抓取）；串口位误码与环形旋转照旧，判读必须基于原始 raw。
 5. `dram-base/dram-size` 常量问题未修（A2 BLOCKED），与本 marker 无交互（default 属性路径不读 `is_dram_addr`）；仍登记在 provisional 候选 blocker。
 
-## 4. 下一步
+## 4. 后续进展（2026-12-23，截至 `77b0dd5`）
 
-唯一路径：push 触发 `macos-kernel.yml`（stage=prelink）重建内核 → B3 用新内核/新 UEFI 重建最终 `default="xnu"` 候选 → 提交 T7 单次测试卡（具体镜像 SHA/命令/serial/slot/回退）→ 用户逐项确认后执行零写入 `fastboot boot`，按 R1（DarwinBoot 执行标记）/R2（XNU entry marker）/R3（postvm/kprint marker）分段回收 pstore。当前 gh 令牌失效，推送/CI 与设备测试均需用户先重新授权。
+1. **`SFLAGS_GEN` 漏转发与早段自动复位修复（`077871d`）**：实测发现 XNU `makedefs/MakeInc.def` 的 `SFLAGS_GEN` 未转发 `CFLAGS_EXTRA` 中的 `-DXNU_TB710FU_EARLY_LOG=1`，导致 `start.s` 中 `0027` entry marker 调用被编空，且 `LowExceptionVectorBase` 全为 `b .` 死循环；已由 `0029-tb321fu-early-sflags-and-trap-reset.patch` 修复，CI `51116968945` 验证链接及实机 55s 自动热复位闭环成功，但 `r1-auto` 实测 `console-ramoops-0` 不存在（`last_size=65`）。
+2. **`0027` 非回绕追加偏移与 PSCI `x1-x3=0` 修复（`77b0dd5`）**：发现 `0027` 非回绕分支写入地址误用 `x11`（`start`）而非 `x12`（`size`），且 `0014`/`0029` 调用 `smc #0`（`0x84000009`）未清零 `x1-x3`；已在 `77b0dd5` 修复并触发 CI `51124564023`（`queued`），待完成后重建候选重测以取得 `XNUMARK1 v2` 文本证据。
