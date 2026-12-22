@@ -1,6 +1,6 @@
 # 交接文档（HANDOFF）
 
-**交接时间**：2026-12-22（路线修订；阶段 2 首刷暂停，当前保持零分区写入）
+**交接时间**：2026-12-22（阶段 2B 零写入验证停点；路线修订后阶段 2 首刷暂停，当前保持零分区写入）
 > **当前权威路线**：此前“根镜像校验后直接首刷”的待办已暂停。现阶段禁止刷写、擦除、切槽和 GPT 修改；先完成主线源码/日志工作、参考项目报告复核、主机侧 payload 验证，再进行 `fastboot boot` 零写入测试。只有取得可追溯的 DarwinBoot/XNU 证据并完成风险复核后，才重新提交阶段 2 写入方案供用户单独确认。详见 `docs/ROADMAP.md` 与 `docs/XNU_EARLY_TEST_PLAN.md`。
 **目标设备**：联想拯救者 Y700 8 Gen 3（实机已验证：`TB321FU` / `TB321FU_PRC` / `Prc_Kirby PVT2` / Snapdragon 8 Gen 3 SM8650 / 12 GiB RAM + 256 GiB UFS / `CSOT` `NT36523N` 面板）  
 **整体计划**：完整四阶段路线与验收门槛见 [docs/ROADMAP.md](file:///home/k/01-code/y700-macos/docs/ROADMAP.md)  
@@ -99,11 +99,12 @@
 8. **旧候选清单被覆盖的风险**：重建候选会覆盖 `inputs/candidates/embed-*-manifest.json`；已在重建前把旧 UEFI `50974508900` 的清单归档为 `embed-probe-manifest-50974508900.json` / `embed-hold-manifest-50974508900.json`，再生成新 UEFI `50984400316` 对应清单。
 9. **安全核对**：本会话所有设备操作仅 `adb reboot bootloader`、`fastboot boot`（临时内存启动）及只读 `adb` 查询/抓取；未运行任何 `fastboot flash`/`erase`/`--set-active`/GPT 修改。误操作待机轮及两轮成功测试后设备均回到 Android `slot=_a`；最终核对 `HA25G8YB device`、`ro.boot.slot_suffix=_a`、`sys.boot_completed=1`、未 Root。
 
-### 证据边界（2026-12-22 核对，防止把推断当事实）
-- **尚未证明已进入 XNU 早期（当前事实）**：现有 TB321FU 实机日志（`logs/uefi-livefdt-last-kmsg-20261221.clean.txt`、`logs/livefdt-pstore-20261221.txt`）只到 UEFI/`UniXNU` 内置菜单并选择 `exit`（`UNIXNU: config: no boot entry found` → `menu: shown 4 entries, default 0 (exit)` → `boot: entry 'exit'` → `[Bds] Unable to boot!` → `TB321FU: PlatformBootManagerUnableToBoot -> EfiResetCold` 回到 Android）；检索 `kernel.macho`、`boot_args`、`mach_kernel`、`UNXNFAT1`、`kprintf`、`panic` 均 0 命中，`DarwinBoot.efi` 仅见驱动加载记录，未见其执行、内核装载或 XNU 早期初始化输出。当前已实测的失败回收路径仅到 UEFI 冷复位，不含 XNU panic 回收。完整证据链与零刷写下一步方案见 [docs/XNU_EARLY_TEST_PLAN.md](file:///home/k/01-code/y700-macos/docs/XNU_EARLY_TEST_PLAN.md)。
-- **当前临时启动镜像不含内核载荷**：`inputs/ci/uefi-50825918802/tb321fu-uefi-lzma-boot.img` 与 `uefi-50811208800` 均为 `ramdisk_size = 0`、无 `UNXNFAT1`；且临时启动只用过 UEFI-only 镜像，尚未验证从 `fastboot boot` 进入 DarwinBoot/XNU 的无损路径。
-- **DarwinBoot 能力目前只有源码/主机测试级证据**：`port/tb321fu/firmware/patches/0002-darwinboot-lzma-kernel.patch` 明确注明 “host-reviewed source only. No device has booted this path”；`upstream/UniXNU/scripts/test-darwinboot.py` 与 `probe-darwinboot-xnu.py` 属主机侧测试/探针，不能替代 TB321FU 实机启动证据。
-- **日志链路覆盖**：UEFI 关键阶段已可由 `Tb321fuRamoopsDxe` 写入 `console-ramoops-0` 并在 Android 侧经 ADB 读出（存在比特误码）；XNU 早期、DarwinBoot 交接、kernel.macho/ADT 装载、C1 USB CDC 实时串口与备槽 TWRP 回收均尚无实机成功证据。
+### 证据边界（2026-12-22 06:32Z 更新，防止把推断当事实）
+- **当前已证边界（阶段 2B 后）**：TB321FU 零写入实测已打通 **UEFI → BootShim `_PublishPayload`（`UNXNRDK1` mailbox + `0xAC400000` 复制 `UNXNFAT1`）→ 补丁 `0006` 新版 `UniXNURamDiskDxe`（`using embedded payload mailbox` + `packed … decoded … chunks` 解压）→ FAT 块设备 → `\EFI\UniXNU\unixnu.toml`（5 entries）→ UniXNU 真实启动项/菜单**；hold 变体（`default="reset"`）执行 `UNIXNU: action: reset` → `DXE ResetSystem: ResetType Cold` 后自动回 Android `_a`（`logs/stage2c-hold-pstore-20261222T063042Z.raw`，76,800 B，SHA-256 `bab384a1…cf72`）；probe 探针因零 FAT 回退 built-in 4 项菜单 `Exit`，随后 `[Bds] Unable to boot!` → `TB321FU: PlatformBootManagerUnableToBoot -> EfiResetCold`（`logs/stage2c-probe-pstore-20261222T062615Z.raw`，81,393 B，SHA-256 `17a23d35…c758`）。两份 raw 均保留串口位误码，未人工修补。
+- **尚未证明已进入 DarwinBoot/XNU（当前事实）**：截至 2026-12-22 06:32Z，**没有**任何 TB321FU 原始日志出现 `DarwinBoot` 执行/交接标记、`kernel.macho` 装载、`boot_args`、`mach_kernel`、`kprintf` 或 `panic`；既有日志中 `DarwinBoot.efi` 仅为 DXE 驱动加载记录。阶段 2B 只测试了 1 MiB 零 FAT 探针与 `default="reset"` 的 hold 变体，**尚未执行** `default="xnu"` 完整嵌入候选的零写入 `fastboot boot`。因此当前最高仅到 `device-UEFI-verified`（payload/启动项层），不含 DarwinBoot/XNU 证据，也不含 XNU panic 回收证据；完整方案见 [docs/XNU_EARLY_TEST_PLAN.md](file:///home/k/01-code/y700-macos/docs/XNU_EARLY_TEST_PLAN.md)。
+- **早期 UEFI-only 镜像是历史证据，不代表当前候选**：`inputs/ci/uefi-50825918802/tb321fu-uefi-lzma-boot.img` 与 `uefi-50811208800` 均 `ramdisk_size = 0`、无 `UNXNFAT1`，其日志只到内置菜单 `exit` 与 `EfiResetCold`；这些旧镜像和旧 pstore（`logs/uefi-livefdt-last-kmsg-20261221.clean.txt`、`logs/livefdt-pstore-20261221.txt`）仅用于历史阶段 1 的 live FDT 与 UEFI 链路证明。当前嵌入候选基于新 UEFI `inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img`（SHA-256 `8c2c283a…7f47`）重建；另 `inputs/candidates/tb321fu-boot-v4-embedded-payload.img`（`default="xnu"` 旧清单）仍需用该新 UEFI 重建后才能用于下一步。
+- **DarwinBoot 能力目前仍只有源码/主机测试级证据**：`port/tb321fu/firmware/patches/0002-darwinboot-lzma-kernel.patch` 明确注明 “host-reviewed source only. No device has booted this path”；`upstream/UniXNU/scripts/test-darwinboot.py` 与 `probe-darwinboot-xnu.py` 属主机侧测试/探针，不能替代 TB321FU 实机启动证据。
+- **日志链路覆盖**：UEFI 阶段仍可由 `Tb321fuRamoopsDxe` 写入 `console-ramoops-0` 并在 Android 侧经 ADB 在短窗口内只读回收（`scripts/capture_pstore_after_boot.sh`；存在比特误码与环形旋转）；**XNU 早期/DarwinBoot 交接可能覆盖 ramoops 或改变串口输出**，在跑 `default="xnu"` 前需先设计保护/并行回收方案。`kernel.macho`/ADT 装载、C1 USB CDC 实时串口与备槽 TWRP 回收仍无实机成功证据；`1209:0001`/`TB710FUCDC001` 仍只是未在 TB321FU 验证的候选常量。
 
 ---
 

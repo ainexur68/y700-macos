@@ -1,6 +1,8 @@
 # TB321FU UniXNU 移植外部参考项目横向研究报告
 
 > **当前路线适用性声明（2026-12-22）**：本报告是参考项目只读快照，不构成代码合入或设备写入授权。主线必须复核本报告中的 commit、源码与证据等级，再决定通用逻辑是否可复用。所有板级值（内存、ADT/DTB、IRQ、时钟、电源、USB VID/PID/端点、显示、UFS/APFS）不得直接照搬；必须由 TB321FU 自身证据确认。阶段 2 当前保持零分区写入，参考项目研究完成不等于允许刷写。
+>
+> **2026-12-22 06:32Z 后记（TB321FU 主线状态更新；正文其余 TB321FU 现状陈述保留为 00:45 快照）**：本报告撰写时依据 `HANDOFF.md` 00:45 版（当时为 UEFI-only 阶段且阶段 2 曾获条件性首刷授权）。随后主线修订为**零写入路线、首刷暂停**，并在阶段 2B 零写入实测通过：BootShim mailbox（`UNXNRDK1`/`0xAC400000`）→ 补丁 `0006` 新版 `UniXNURamDiskDxe` 解包 `UNXNFAT1` → FAT → `\EFI\UniXNU\unixnu.toml`（5 entries）→ UniXNU 真实启动项（hold `default="reset"` 冷复位回 Android `_a`）；新 UEFI `uefi-50984400316` SHA-256 `8c2c283a…7f47`，原始日志 `logs/stage2c-{probe,hold}-pstore-*.raw`。**仍未证明 DarwinBoot 执行与 XNU 入口/早期**。正文中“尚未证明进入 XNU 早期”“临时镜像不含内核载荷”“仍处 UEFI-only 阶段”“首刷已授权”等 TB321FU 现状描述均以最新 `HANDOFF.md`、`docs/XNU_EARLY_TEST_PLAN.md`、`docs/ROADMAP.md` 为准；参考仓库 commit 快照与源码分析不受影响。
 
 > **报告性质**：第三线程只读、源码级横向研究，供 Lenovo Legion Y700 三代（`TB321FU`，SM8650 / Adreno 750）的 UniXNU/macOS 移植做技术决策；不构成任何实机验证结论。  
 > **检查日期**：2026-12-22（所有参考仓库固定到该日读取的提交；之后的上游变化不在本报告内）。  
@@ -179,8 +181,8 @@
 ### 2.4 TB321FU 只读基线（供 §8–§12 对照）
 
 - **已验证（TB321FU 实机或明确产物哈希）**：解锁 BL；96 个原厂关键分区 + 12 份 GPT 备份（SHA-256 校验）；`fastboot boot` UEFI 热启与 `--lzma` UEFI 启动；`LIVEFDT: x0=0xB73BF000 totalsize=102369` 与非零 `/memory/reg`；`UniXNURamDiskDxe`（device tree at `0xB33BF000`）与 `DarwinBoot.efi` 加载到 `UniXNU.efi`；`Tb321fuRamoopsDxe` 经 `console-ramoops-0` 回收 UEFI 日志（有少量位翻转）；`kernel.macho` 143,278,080 B（SHA-256 `6f9a3a85…b3a27`，prelink `0 unresolved / 0 stubbed`，`l2-gpu-verify.json=PASS`）；`data.dbr` 21,635,232 B（SHA `f00cb9e6…9467`）；`userdata-root.img` 云端未下载（14.13 GB zip / 期望 SHA `221d18c7…ccc7a`）；`vendor_boot_b.img`（默认/`stage1-gop-safe`）本地打包并逐字节核验。
-- **尚未证实**：进入 XNU（入口/早期）；DarwinBoot 执行与内核装载；ADT 装载/`UNXNFAT1`；C1 USB CDC 枚举（VID/PID/接口/端点/序列号/PHY 未实测）；备份槽 TWRP 回收（仅干跑）；面板 DPU 时序；12 GiB 完整可用内存窗口（当前保守 `0x140000000` = 5 GiB，`chip_id=0x6050`）；`gpu-metal=1`/`dpu-scanout=2` 仅为参数存在，无 TB321FU 验证；`tb710fu-root-partition=userdata`、`tb710fu-*` 前缀参数名沿用 A，尚未证明在 TB321FU 生效。
-- **主线当前门禁（读取时）**：用户已授权在 `userdata-root.img` 下载并 SHA-256 校验通过后按 `stage1-gop-safe` 首刷（`gpu-metal=0`/`dpu-scanout=0` 纯 GOP、保守 5 GiB、不改 GPT、不动 `slot_a`）；此前零写入。该状态可能已被主任务推进，需以主线最新 `HANDOFF.md` 为准。**写作期间主线再更新（只读复核）**：阶段 2 授权已取得并正在下载 artifact `17441971139`（zip 14,135,017,540 B；解压后 `userdata-root.img` 17,466,130,432 B；期望 SHA-256 `221d18c76ccd6bcc0ec9141508ef109a254783d029b04e3401993450440ccc7a`），校验通过前不得落盘；本报告的“尚未证实”结论不因下载动作而改变。
+- **尚未证实**：进入 XNU（入口/早期）；DarwinBoot 执行与内核装载；ADT 装载（`UNXNFAT1` 经 BootShim mailbox 解包与 FAT/`unixnu.toml` 读取已在阶段 2B 验证，但内核/ADT 装载未验证）；C1 USB CDC 枚举（VID/PID/接口/端点/序列号/PHY 未实测）；备份槽 TWRP 回收（仅干跑）；面板 DPU 时序；12 GiB 完整可用内存窗口（当前保守 `0x140000000` = 5 GiB，`chip_id=0x6050`）；`gpu-metal=1`/`dpu-scanout=2` 仅为参数存在，无 TB321FU 验证；`tb710fu-root-partition=userdata`、`tb710fu-*` 前缀参数名沿用 A，尚未证明在 TB321FU 生效。
+- **主线当前门禁（读取时，历史快照）**：用户曾授权在 `userdata-root.img` 下载并 SHA-256 校验通过后按 `stage1-gop-safe` 首刷；**该条件性授权已按最新 `HANDOFF.md` 暂停，当前为零写入路线，禁止刷写/擦除/切槽/GPT 修改**；仅零写入 `fastboot boot` 已验证 payload 交接与 UniXNU 启动项，DarwinBoot/XNU 仍待测。本报告“尚未证实”结论不因下载动作或阶段 2B 进展而变为已证实。
 
 ---
 
@@ -763,6 +765,7 @@ first_lba = 3613096; last_lba = 60884986; lba_bytes = 4096
 | T2 | UEFI 仅到内置菜单并选 `exit`；`kernel.macho`/`boot_args`/`UNXNFAT1`/`kprintf`/`panic` 0 命中；`DarwinBoot.efi` 仅驱动加载记录 | `HANDOFF.md` “证据边界”节；`docs/XNU_EARLY_TEST_PLAN.md` | 尚未证明进入 XNU 早期 |
 | T3 | prelink `kernel.macho` 143,278,080 B（SHA `6f9a3a85…b3a27`）、`data.dbr` 21,635,232 B（SHA `f00cb9e6…9467`） | `HANDOFF.md` 第 4 节；`build-result.json`、`l2-gpu-verify.json` | 主机构建（H），非 XNU 启动 |
 | T4 | C1 CDC 身份未实测；`1209:0001/TB710FUCDC001` 为复制常量；备槽 TWRP 仅干跑 | `HANDOFF.md` 00:45 版第 1/3 节；`scripts/capture_cdc.ps1`、`usb_cdc_1209_0001.inf` | 尚待验证 |
+| T5 | 阶段 2B（06:27–06:32Z）：新 UEFI `uefi-50984400316` + 补丁 `0006` + 嵌入候选零写入 `fastboot boot`，观察 `using embedded payload mailbox`、`packed … decoded … chunks`（probe 1 chunk / hold 86 chunks）、`\EFI\UniXNU\unixnu.toml` 5 entries、`default 1 'Reset'` → `action: reset` → 冷复位回 Android `_a`；DarwinBoot/XNU 未测 | `HANDOFF.md` 阶段 2B 节；`logs/stage2c-probe-pstore-20261222T062615Z.raw`、`logs/stage2c-hold-pstore-20261222T063042Z.raw` | TB321FU 实机 `device-UEFI-verified`（payload/启动项层） |
 
 
 ---
