@@ -1,14 +1,5 @@
 # 交接文档（HANDOFF）
 
-> **当前主线（2026-12-23 文档基线）**：开发原则见 [docs/DEVELOPMENT_PRINCIPLES.md](docs/DEVELOPMENT_PRINCIPLES.md)。目标调整为第一次实机启动尽可能进入 XNU 后期初始化，第二次尽可能进入 macOS 用户空间。旧阶段 2C 记录仅为历史证据，不再定义当前任务顺序。
->
-> **当前 READY 任务**：RESEARCH-PLATFORM-001、RESEARCH-HARDWARE-001、RESEARCH-MACOS-001，分别见 [平台调研](docs/research/RESEARCH-PLATFORM-001.md)、[硬件调研](docs/research/RESEARCH-HARDWARE-001.md)、[macOS 调研](docs/research/RESEARCH-MACOS-001.md)。三项可并行只读研究，独立 worktree/branch 和文件 owner，报告写入 `docs/research/reports/`。
->
-> **后续门槛**：ARCH-REVIEW-001 等三份报告完成后统一架构/接口/风险；EP-PLAN-001 再细化 [EP-1](docs/engineering/EP-1-BOOT-PLATFORM.md) 至 [EP-4](docs/engineering/EP-4-MACOS-USERLAND.md) 实施任务。调研评审前不启动四工程包大规模代码实现。
->
-> **技术基线与安全边界**：技术代码基线仍为 `77b0dd5`；`965d629` 及本次文档提交不改变技术代码。既有零写入授权和绝对禁止项仍以 AGENTS.md §4 为准，本次计划不扩大设备权限。
-
-
 **状态快照更新时间**：2026-12-23 01:42 (UTC+8)
 **当前 main 基线**：`77b0dd5a73bc31ddb6bd429c775a37d4a3d5bf67`（`main` = `origin/main`；本次文档收口前追踪文件工作树干净，其余为未跟踪的 `logs/` 与 `.workbuddy/`；下文历史阶段记录中的旧 commit 标签仅作历史对照）。
 > **权威规则**：所有 Agent 先遵守 [AGENTS.md](AGENTS.md)。文档职责：AGENTS=永久规则；HANDOFF=当前状态；[ROADMAP](docs/ROADMAP.md)=阶段目标；[执行计划](docs/AGENT_EXECUTION_PLAN.md)=任务依赖与验收；[RECOVERY](docs/RECOVERY.md)=设备恢复手册。

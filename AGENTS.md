@@ -13,7 +13,7 @@
 
 README、任务计划、历史交接、恢复手册和 CI 配置均不能自行授予设备操作权限。规则冲突、任务输入不完整或授权范围不清时，停止并报告，不得自行采用较宽松解释。
 
-本文件适用于所有自动化 Agent、子 Agent 和协作执行者。子目录若存在更具体的 AGENTS.md，须同时遵守；子目录规则不得放宽本文件的安全约束。
+本文件适用于所有自动化 Agent、子 Agent 和协作执行者。子目录若存在更具体的 AGENTS.md，须同时遵守；子目录规则不得放宽本文件的安全约束。项目开发目标见 [docs/DEVELOPMENT_PRINCIPLES.md](docs/DEVELOPMENT_PRINCIPLES.md)；三层调研任务书见 [docs/research/](docs/research/)，四工程包计划见 [docs/engineering/](docs/engineering/)。这些技术计划不得放宽本文件安全约束。
 
 ## 2. 会话初始化与基线核验
 
