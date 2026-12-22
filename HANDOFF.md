@@ -16,8 +16,11 @@
 > - ✅ PackedRAMDisk 前置修复：`1bc9bf1`，`PackedRAMDisk` / `DBRDISK1` 合约及 236 项测试通过（主机侧）。
 > - ✅ T2 收紧后的 UEFI：CI Run `51007488053`；LZMA boot image SHA-256 `2e5afcbe471ef29e0591cf2bd80f1973db150cedb9be4e7e5496babc4b5095d8`。旧候选仍使用旧 UEFI，不可上机。
 > - ✅ A1 provisional XNU candidate（主机侧，2026-12-22，本提交）：使用新 UEFI `2e5afcbe…95d8` 与现有 `stage1-gop-safe-packed` payload 重建 `default="xnu"`、保守 GOP 参数候选至 `inputs/candidates/r1-provisional/`；`tb321fu-boot-v4-embedded-payload.img` 40,943,616 B SHA-256 `50afc8f5ca7ad7a72c6effc1522df3a3956a4da2c60bccb8ac17afc5ce68d76a`，`manifest.json` SHA-256 `83ad9660e05c3bf4001fd37022cca2cb5f7d476255243ee13d09c7045a6b5396`；显式标记 `candidate_class=provisional-host-verified-not-for-device`、`device_boot_allowed=false`；**不可上机**。新测试 `tests/test_r1_provisional_candidate.py` 69 项与既有回归通过，详见 `docs/R1_PROVISIONAL_CANDIDATE.md`。
-> - ⛔ 当前阻塞：XNU early logger 未实现；`0xA2000000` 预计在 DarwinBoot 5 GiB span 外；ADT `dram-size=0xC000000000`（768 GiB）语义/数值待审计；DarwinBoot LZMA parser 测试有补丁后编译缺口。
-> - ▶ 新主线：A1 已完成；A2 ADT/DRAM/ramoops 地址契约、A3 LZMA parser 测试可并行；A2 PASS 后依次 B1 XNU entry marker、B2 post-VM 日志、B3 最终候选。详见 `docs/AGENT_EXECUTION_PLAN.md`。
+> - ✅ A2 地址契约审计（commit `79a7a28`，只读主机侧）：`dram-base/dram-size` 语义澄清（`is_dram_addr` 单连续区间，不影响 XNU 管理 span）；`dram-size=0xC000000000` 常量错误确认但修正 BLOCKED（缺无误码 live FDT，不改常量）；marker 相关环契约 PASS，见 `docs/A2_ADDR_CONTRACT_AUDIT.md`。
+> - ✅ A3 DarwinBoot LZMA parser 测试修复（commit `0a2aea1`）：新增 `tests/test_darwinboot_lzma_parser.py`（27 项，覆盖探针/扩展/解析与失败注入），替代失效的 pinned harness；见 `docs/A3_LZMA_PARSER_TEST_FIX.md`。
+> - ✅ B1/B2 XNU 早期日志 marker（commits `1d83baa`/`bbdb515`）：新增 `0027`（start.s MMU-off entry marker，seq=01）与 `0028`（arm_init postvm/kprint marker，seq=02/03，`ml_io_map` 映射）补丁 + series + `XNU_TB710FU_EARLY_LOG=1` defconfig；41 项主机测试 + pinned apply dry-run + aarch64 汇编检查通过；见 `docs/B1_B2_XNU_EARLY_LOG.md`。
+> - ⛔ 当前阻塞（更新）：B3 需要 push 触发 `macos-kernel.yml` 重建 prelink 内核，但 gh 令牌已失效、SSH 无凭证（需用户重新授权 GitHub）；T7 设备测试需用户对具体测试卡单独确认；R1/R2 设备证据仍未取得。
+> - ▶ 新主线：A1/A2/A3/B1/B2 主机侧全部完成；下一步为 GitHub 重新授权 → push 触发 kernel CI → B3 最终候选重建 → T7 测试卡确认 → R1/R2/R3 零写入实测。详见 `docs/AGENT_EXECUTION_PLAN.md`。
 > - 参考项目复核延后到任何分区写入、rootfs 落盘或阶段 3 外围硬件复用前；不阻塞当前零写入 XNU 早期验证。
 > - 证据等级仍为 `device-UEFI-verified`（payload/启动项层）；没有 DarwinBoot 执行、XNU entry 或 early-init 实机证据；全程零分区写入。
 =======
