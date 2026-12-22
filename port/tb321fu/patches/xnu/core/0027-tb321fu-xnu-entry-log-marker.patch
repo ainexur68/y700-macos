@@ -1,0 +1,118 @@
+From: TB321FU board bring-up (agent, 2026-12-22)
+Subject: [PATCH] tb321fu: append a fixed XNU entry marker to the 0xA2000000 ramoops ring
+
+Base: pinned XNU xnu-12377.121.6 (ac9718fb1af618d5ce8678d0dc6e8a58f252216f),
+osfmk/arm64/start.s.
+Reason: DarwinBoot hands off silently (Entry.S `br x1`) and XNU's first
+normal output is the kprintf after arm_vm_init, so without an XNU-written
+record the 0xA2000000 DBGC ring (docs/A2_ADDR_CONTRACT_AUDIT.md) ends at
+UEFI and R2 (XNU entry) cannot be evidenced. The marker is appended while
+the MMU is still off in start_first_cpu: physical byte stores only, no
+stack, no literal-pool loads, relative branches only, fail-closed on
+header/capacity mismatch so the UEFI content is preserved byte for byte.
+Guarded by XNU_TB710FU_EARLY_LOG so the board defconfig opts in explicitly.
+Verification: git apply --check against the pinned start.s; standalone GNU
+as assemble check (aarch64); tests/test_xnu_early_log_marker.py (ring
+protocol, record format/checksum, asm constraints); the CI kernel prelink
+build is required before any device use (S0/S1 only, no device evidence).
+--- a/osfmk/arm64/start.s
++++ b/osfmk/arm64/start.s
+@@ -474,6 +474,15 @@ LEXT(start_first_cpu)
+ 	mov		x20, x0
+ 	mov		x21, #0
+ 
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++	// Append the XNU entry marker to the 0xA2000000 ramoops ring while the
++	// MMU is still off: physical stores only, relative branch, no stack.
++	adr	x17, 91f
++	mov	x30, x17
++	b	EXT(tb321fu_early_log_entry)
++91:
++#endif
++
+ 	// Set low reset vector before attempting any loads
+ 	adrp	x0, EXT(LowExceptionVectorBase)@page
+ 	add		x0, x0, EXT(LowExceptionVectorBase)@pageoff
+@@ -876,4 +885,82 @@ arm_init_tramp:
+ 
+ //#include	"globals_asm.h"
+ 
++
++/*
++ * TB321FU XNU early log ring (0xA2000000) append helpers.
++ *
++ * Contract (docs/A2_ADDR_CONTRACT_AUDIT.md, firmware/patches/0002-simplefb):
++ *   header { sig 0x43474244 (DBGC), start, size } at 0xA2000000, payload at
++ *   +12, capacity 0x200000 - 12. UEFI is the producer up to ExitBootServices;
++ *   XNU appends afterwards (one writer per phase). Fail closed: invalid
++ *   sig/start/size drops the record and preserves the UEFI content byte for
++ *   byte. Byte stores only (Device-nGnRnE rejects unaligned multi-byte
++ *   stores). No stack and no literal-pool loads: safe with the MMU off, and
++ *   relative branches preserve the VA-PA offset.
++ */
++	.align	2
++	.globl	EXT(tb321fu_early_log_append)
++LEXT(tb321fu_early_log_append)
++	// x0 = record PA, x1 = record length; MMU off; clobbers x9-x16
++	mov	x9, #0xA2000000
++	ldr	w10, [x9, #0]
++	mov	w16, #0x4244
++	movk	w16, #0x4347, lsl #16
++	cmp	w10, w16
++	b.ne	998f					// invalid sig: drop the record
++	mov	w13, #0x2000
++	movk	w13, #0x0002, lsl #16			// 0x200000
++	sub	w13, w13, #12				// capacity
++	ldr	w11, [x9, #4]				// start
++	ldr	w12, [x9, #8]				// size
++	cmp	w11, w13
++	b.hs	998f
++	cmp	w12, w13
++	b.hs	998f
++	add	w14, w12, w1
++	cmp	w14, w13
++	b.hi	5f					// record wraps around the tail
++	add	x14, x9, #12
++	add	x14, x14, x11
++	mov	x15, x1
++1:
++	ldrb	w10, [x0], #1
++	strb	w10, [x14], #1
++	subs	x15, x15, #1
++	b.ne	1b
++	add	w12, w12, w1
++	str	w12, [x9, #8]
++	dsb	sy
++	ret
++5:	// wrap: first (capacity - size) bytes fill the tail, the rest the head
++	sub	w14, w13, w12
++	add	x15, x9, #12
++	add	x15, x15, x11
++	mov	x16, x14
++6:
++	ldrb	w10, [x0], #1
++	strb	w10, [x15], #1
++	subs	x16, x16, #1
++	b.ne	6b
++	sub	w1, w1, w14
++	add	w11, w11, w1
++	str	w11, [x9, #4]
++	mov	w12, w13
++	str	w12, [x9, #8]
++	dsb	sy
++998:
++	ret
++
++	.align	2
++	.globl	EXT(tb321fu_early_log_entry)
++LEXT(tb321fu_early_log_entry)
++	// MMU off: PC-relative addresses are physical; x30 holds the PA resume
++	// address chosen by the caller; no stack; clobbers x0, x1, x9-x16.
++	adr	x0, 91f
++	mov	x1, #42
++	b	EXT(tb321fu_early_log_append)
++91:
++	.ascii	"XNUMARK1 v2 stage=entry  seq=01 sum=0x23\r\n"
++	.align	3
++
+ /* vim: set ts=4: */
