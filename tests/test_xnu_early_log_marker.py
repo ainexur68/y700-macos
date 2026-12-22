@@ -175,8 +175,9 @@ def test_postvm_marker() -> None:
     check('__asm__ volatile("dmb ishst"' in body, 'C path must issue dmb ishst')
     check('static unsigned int tb710fu_early_log_seq = 2;' in body,
           'C sequence must continue after the entry marker (seq=02)')
-    for stage, context in (('postvm', r'\tarm_vm_init\(xmaxmem, args\);'),
-                           ('kprint', r'\tkprintf\("kprintf initialized\\n"\);')):
+    for stage, context in (
+            ('postvm', r'\tboot_progress_stage\("arm_vm_init returned"\);'),
+            ('kprint', r'\tkprintf\("kprintf initialized\\n"\);')):
         pattern = (context + r'\n \n\+#if defined\(XNU_TB710FU_EARLY_LOG\)[^\n]*\n'
                    r'\+\ttb710fu_early_log_marker\("' + stage + r'"\);\n\+#endif\n')
         check(re.search(pattern, text) is not None,
