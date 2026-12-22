@@ -8,8 +8,29 @@
 > **设备权限**：默认仅主机侧工作。任何设备查询/探测/重启/`fastboot boot` 均需对该次具体操作单独确认；禁止分区写入、擦除、切槽、GPT 修改和 `recovery_b` 写入。每次临时启动需核对具体镜像 SHA、命令、serial、slot 与回退方式。
 > **下一轮执行粒度**：每个 Agent 每轮只领取一个 Task ID、声明文件所有权、使用独立 worktree/分支、一个任务一个 commit；交付 PASS/FAIL/BLOCKED 与实际验证证据。遵守 [docs/AGENT_TASK_PROTOCOL.md](docs/AGENT_TASK_PROTOCOL.md)。
 >
+<<<<<<< HEAD
 > **技术状态历史快照（非仓库 HEAD）**：下方阶段 2C 记录保留当时的技术依据和日志引用；如与当前执行计划或后续提交冲突，以最新代码、执行计划和经审查的状态快照为准。不要把其中的历史 HEAD 标签当作当前仓库基线。
 
+> **阶段 2C 当前进度（2026-12-22，HEAD 9ffa9df）**：
+> - ✅ T0–T5 已完成：T1 `f2743ed`；T2 `3ec94a4`；T3 `57458fe`；T4 `e0d05e2`；T5 `2110a4f`。不再重复执行。
+> - ✅ PackedRAMDisk 前置修复：`1bc9bf1`，`PackedRAMDisk` / `DBRDISK1` 合约及 236 项测试通过（主机侧）。
+> - ✅ T2 收紧后的 UEFI：CI Run `51007488053`；LZMA boot image SHA-256 `2e5afcbe471ef29e0591cf2bd80f1973db150cedb9be4e7e5496babc4b5095d8`。旧候选仍使用旧 UEFI，不可上机。
+> - ✅ A1 provisional XNU candidate（主机侧，2026-12-22，本提交）：使用新 UEFI `2e5afcbe…95d8` 与现有 `stage1-gop-safe-packed` payload 重建 `default="xnu"`、保守 GOP 参数候选至 `inputs/candidates/r1-provisional/`；`tb321fu-boot-v4-embedded-payload.img` 40,943,616 B SHA-256 `50afc8f5ca7ad7a72c6effc1522df3a3956a4da2c60bccb8ac17afc5ce68d76a`，`manifest.json` SHA-256 `83ad9660e05c3bf4001fd37022cca2cb5f7d476255243ee13d09c7045a6b5396`；显式标记 `candidate_class=provisional-host-verified-not-for-device`、`device_boot_allowed=false`；**不可上机**。新测试 `tests/test_r1_provisional_candidate.py` 69 项与既有回归通过，详见 `docs/R1_PROVISIONAL_CANDIDATE.md`。
+> - ⛔ 当前阻塞：XNU early logger 未实现；`0xA2000000` 预计在 DarwinBoot 5 GiB span 外；ADT `dram-size=0xC000000000`（768 GiB）语义/数值待审计；DarwinBoot LZMA parser 测试有补丁后编译缺口。
+> - ▶ 新主线：A1 已完成；A2 ADT/DRAM/ramoops 地址契约、A3 LZMA parser 测试可并行；A2 PASS 后依次 B1 XNU entry marker、B2 post-VM 日志、B3 最终候选。详见 `docs/AGENT_EXECUTION_PLAN.md`。
+> - 参考项目复核延后到任何分区写入、rootfs 落盘或阶段 3 外围硬件复用前；不阻塞当前零写入 XNU 早期验证。
+> - 证据等级仍为 `device-UEFI-verified`（payload/启动项层）；没有 DarwinBoot 执行、XNU entry 或 early-init 实机证据；全程零分区写入。
+=======
+> **阶段 2C 当前进度（2026-12-22，HEAD 9ffa9df）**：
+> - ✅ T0–T5 已完成：T1 `f2743ed`；T2 `3ec94a4`；T3 `57458fe`；T4 `e0d05e2`；T5 `2110a4f`。不再重复执行。
+> - ✅ PackedRAMDisk 前置修复：`1bc9bf1`，`PackedRAMDisk` / `DBRDISK1` 合约及 236 项测试通过（主机侧）。
+> - ✅ T2 收紧后的 UEFI：CI Run `51007488053`；LZMA boot image SHA-256 `2e5afcbe471ef29e0591cf2bd80f1973db150cedb9be4e7e5496babc4b5095d8`。旧候选仍使用旧 UEFI，不可上机。
+> - ✅ A1 provisional XNU candidate（主机侧，2026-12-22，本提交）：使用新 UEFI `2e5afcbe…95d8` 与现有 `stage1-gop-safe-packed` payload 重建 `default="xnu"`、保守 GOP 参数候选至 `inputs/candidates/r1-provisional/`；`tb321fu-boot-v4-embedded-payload.img` 40,943,616 B SHA-256 `50afc8f5ca7ad7a72c6effc1522df3a3956a4da2c60bccb8ac17afc5ce68d76a`，`manifest.json` SHA-256 `83ad9660e05c3bf4001fd37022cca2cb5f7d476255243ee13d09c7045a6b5396`；显式标记 `candidate_class=provisional-host-verified-not-for-device`、`device_boot_allowed=false`；**不可上机**。新测试 `tests/test_r1_provisional_candidate.py` 69 项与既有回归通过，详见 `docs/R1_PROVISIONAL_CANDIDATE.md`。
+> - ⛔ 当前阻塞：XNU early logger 未实现；`0xA2000000` 预计在 DarwinBoot 5 GiB span 外；ADT `dram-size=0xC000000000`（768 GiB）语义/数值待审计；DarwinBoot LZMA parser 测试有补丁后编译缺口。
+> - ▶ 新主线：A1 已完成；A2 ADT/DRAM/ramoops 地址契约、A3 LZMA parser 测试可并行；A2 PASS 后依次 B1 XNU entry marker、B2 post-VM 日志、B3 最终候选。详见 `docs/AGENT_EXECUTION_PLAN.md`。
+> - 参考项目复核延后到任何分区写入、rootfs 落盘或阶段 3 外围硬件复用前；不阻塞当前零写入 XNU 早期验证。
+> - 证据等级仍为 `device-UEFI-verified`（payload/启动项层）；没有 DarwinBoot 执行、XNU entry 或 early-init 实机证据；全程零分区写入。
+>>>>>>> dddcea2 (feat(tb321fu): build provisional R1 xnu candidate with tightened UEFI)
 **目标设备**：联想拯救者 Y700 8 Gen 3（实机已验证：`TB321FU` / `TB321FU_PRC` / `Prc_Kirby PVT2` / Snapdragon 8 Gen 3 SM8650 / 12 GiB RAM + 256 GiB UFS / `CSOT` `NT36523N` 面板）  
 **整体计划**：完整四阶段路线与验收门槛见 [docs/ROADMAP.md](file:///home/k/01-code/y700-macos/docs/ROADMAP.md)  
 **用户诉求与约束**：  

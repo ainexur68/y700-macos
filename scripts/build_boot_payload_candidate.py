@@ -44,6 +44,25 @@ CHUNK = 1024 * 1024
 KERNEL_SHA256 = '6f9a3a85775e5f6e93321ac1696414154cbd0eac00b223f9b9b79973ee6b3a27'
 ADT_SHA256 = '97fdaf1cf3948909670463a82da9e39a7770ad8a5b32f43db625fff0998c5279'
 SEED_SHA256 = 'f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467'
+UEFI_BOOT = ROOT / 'inputs/ci/uefi-51007488053/tb321fu-uefi-lzma-boot.img'
+UEFI_BOOT_SHA256 = '2e5afcbe471ef29e0591cf2bd80f1973db150cedb9be4e7e5496babc4b5095d8'
+PROVISIONAL_BLOCKERS = (
+    'A2 unresolved: ADT /chosen dram-base=0x80000000, dram-size=0xC000000000 (768 GiB) '
+    'not reconciled with TB321FU 12 GiB RAM banks',
+    'A2 unresolved: 0xA2000000 ramoops lies outside the predicted 5 GiB DarwinBoot high-bank '
+    'window; explicit mapping/cache contract not proven',
+    'B1/B2 not implemented: XNU entry marker and post-VM early log sink',
+    'B3 pending: final candidate must be rebuilt after A2/A3/B1/B2 PASS',
+)
+CONSERVATIVE_BOOT_ARGS = (
+    'tb710fu-root-partition=userdata',
+    'tb710fu-gop=1',
+    'gpu-metal=0',
+    'dpu-scanout=0',
+    'wifi=0',
+    'bt=0',
+)
+FORBIDDEN_BOOT_ARGS = ('gpu-metal=1', 'dpu-scanout=2', 'wifi=5', 'bt=4')
 
 
 def require(condition, message):
@@ -151,7 +170,13 @@ def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path:
     args = args_match[0][len('args = "'):-1]
     require(args == report['boot_args'], 'unixnu.toml boot_args differ from report')
     require(len(args.encode()) < BOOT_ARGS_BUDGET, 'boot_args exceed DarwinBoot budget')
-    require('tb710fu-root-partition=userdata' in args, 'root partition argument missing')
+    require('default = "xnu"' in [line.strip() for line in text.splitlines()],
+            'unixnu.toml default entry is not xnu')
+    tokens = args.split()
+    for token in CONSERVATIVE_BOOT_ARGS:
+        require(token in tokens, f'conservative GOP boot arg missing: {token}')
+    for token in FORBIDDEN_BOOT_ARGS:
+        require(token not in tokens, f'non-conservative boot arg present: {token}')
 
     options = {'id': lzma.FILTER_LZMA1, 'dict_size': 8 << 20, 'lc': 3, 'lp': 0, 'pb': 2, 'preset': 6}
     decoder = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=[options])
@@ -165,6 +190,8 @@ def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path:
         'listing': sorted(listing),
         'boot_args_bytes': len(args.encode()),
         'boot_args': args,
+        'boot_default': 'xnu',
+        'conservative_gop': {'gpu-metal': '0', 'dpu-scanout': '0', 'wifi': '0', 'bt': '0'},
         'kernel_lzma_bytes': len(kernel_lzma),
         'kernel_lzma_sha256': sha256(kernel_lzma),
         'kernel_macho_bytes': len(raw),
@@ -298,7 +325,7 @@ def build_embed_candidate(uefi_boot: dict, fat: bytes, packed: bytes) -> tuple[b
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=('ramdisk', 'embed', 'both'), default='both')
-    parser.add_argument('--uefi-boot', type=Path, default=ROOT / 'inputs/ci/uefi-50984400316/tb321fu-uefi-lzma-boot.img')
+    parser.add_argument('--uefi-boot', type=Path, default=UEFI_BOOT)
     parser.add_argument('--vendor-boot', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe-packed/vendor_boot_b.img')
     parser.add_argument('--vendor-report', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe-packed/vendor_boot_b.json')
     parser.add_argument('--kernel', type=Path, default=ROOT / 'inputs/ci/prelink-50815881824/kernel/kernel.macho')
@@ -310,7 +337,7 @@ def main() -> int:
     parser.add_argument('--tiano', default=None,
                         help='path to TianoCompress; defaults to '
                              'TB321FU_TIANO_COMPRESS or PATH')
-    parser.add_argument('--output-dir', type=Path, default=ROOT / 'inputs/candidates/stage2-packed')
+    parser.add_argument('--output-dir', type=Path, default=ROOT / 'inputs/candidates/r1-provisional')
     args = parser.parse_args()
 
     try:
@@ -320,6 +347,8 @@ def main() -> int:
         require(False, str(exc))
 
     uefi_raw = args.uefi_boot.read_bytes()
+    require(sha256(uefi_raw) == UEFI_BOOT_SHA256,
+            'pinned UEFI boot image hash drifted from T2-tightened rebuild 51007488053')
     uefi = parse_boot_v4(uefi_raw)
     require(uefi['ramdisk_size'] == 0, 'UEFI-only input unexpectedly carries a ramdisk')
     require(len(uefi['kernel'] + b'\x00' * (align(len(uefi['kernel'])) - len(uefi['kernel']))) ==
@@ -338,7 +367,11 @@ def main() -> int:
     payload = verify_payload(fat_path, args.mtools_bin, args.kernel, args.adt, args.seed, args.vendor_report)
     manifest = {
         'schema_version': 1,
-        'stage': 'stage2a-zero-write-boot-candidate',
+        'stage': 'stage2c-r1-provisional-candidate',
+        'candidate_class': 'provisional-host-verified-not-for-device',
+        'provisional': True,
+        'provisional_blockers': list(PROVISIONAL_BLOCKERS),
+        'device_boot_allowed': False,
         'device_operations': False,
         'flash_performed': False,
         'hardware_boot_verified': False,
