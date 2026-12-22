@@ -72,35 +72,30 @@
 
 ---
 
-## 4. 阶段 2 首启日志回收（2026-12-22 更正）
+## 4. 当前零写入阶段的日志与恢复策略（2026-12-22 路线修订）
 
-> 当前完整实机证据链（截至 2026-12-22 仅证实到 UEFI/UniXNU 菜单与 `EfiResetCold`，**尚未证明已进入 XNU 早期**）与零刷写下一步测试/日志捕获方案见 [XNU_EARLY_TEST_PLAN.md](./XNU_EARLY_TEST_PLAN.md)。
+> 当前没有阶段 2 首刷，也没有已验证的 XNU 首启。以下是测试准备与证据回收规则，不构成设备写入授权。
 
-**禁止 `fastboot erase userdata` 后依赖 Android ADB 拉取 ramoops**：清空 `userdata` 后 ADB 默认关闭且无授权，格式化触发的额外重启会覆盖 `console-ramoops-0`，每次重试还需重刷 17,466,130,432 B 根镜像。
+### 4.1 首选：已验证的 UEFI ramoops + Android 只读回收
+- 目前已验证 UEFI 阶段可写入 `console-ramoops-0`，热复位后可通过 Android 侧只读方式回收；原始记录有少量位误码，必须保留原始文件并记录 SHA-256，不得人工修补后冒充原始日志。
+- 只在热复位后、未断电且未被覆盖时回收；禁止清除 `userdata`、格式化或额外重启来刷新日志。
+- 每次测试前后记录 `fastboot getvar current-slot`，预期保持 `a`；只允许 `fastboot boot` 临时启动，不允许分区写入。
 
-### 4.1 首选：长边口 C1 USB CDC 实时串口
+### 4.2 USB CDC：并行验证，不作为唯一日志通道
+- TB321FU 实机 VID/PID、接口类/端点、序列号尚未确认；`1209:0001` 与 `TB710FUCDC001` 只是 TB710FU 参考值。
+- 可以在主机侧检查 `scripts/capture_cdc.ps1` 与候选 INF；只有真实设备枚举后才能确认驱动绑定和串口参数。
+- CDC 不应成为 XNU 启动的前置门槛；如果 CDC 不可用，继续使用已验证的 ramoops 只读回收并记录缺口。
 
-- **待确认事实（非已知可用）**：TB321FU 实机 VID/PID、接口类/端点与序列号尚未测得。`VID 1209 / PID 0001`、`TB710FUCDC001` 来自 TB710FU 上游参考实现，本仓 `port/tb321fu/package/Tb710fuUsbCdc/CdcXnu.c` 原样沿用该常量，不能当作 TB321FU 实测身份。Windows 当前仅枚举到 `QDLoader 9008 (COM10)` 与蓝牙 COM3/4，尚未观察到 TB321FU 的 USB Serial 绑定。
-- Windows 内置 `C:\Windows\INF\usbser.inf` 仅覆盖标准 `USB\Class_02&SubClass_02&Prot_01`；是否适用需以实际枚举的接口类/端点为准。`scripts/usb_cdc_1209_0001.inf` 仅作候选绑定；DTR/115200 8N1 也需在设备 CDC 真正枚举后实测调整。
-- 启动前在 Windows 侧后台开启抓包（DTR 置位，115200 8N1，原始字节落盘）：
+### 4.3 recovery_b + TWRP：当前禁止实际执行
+- `scripts/capture_ramoops_recovery_b.sh` 仅允许静态审查/干跑；禁止 `--apply`，因为该动作会写入 `recovery_b`。
+- 只有未来阶段重新获得明确用户批准、写入方案和回退条件通过审查后，才可重新评估此路径。
+- 不得为了获取日志执行 `fastboot erase userdata`，不得改 GPT 或切换活动槽位。
 
-  ```powershell
-  powershell.exe -NoProfile -ExecutionPolicy Bypass -File '\\wsl$\Ubuntu-24.04\home\k\01-code\y700-macos\scripts\capture_cdc.ps1' -Seconds 0 -Echo
-  ```
+### 4.4 写入阶段重新审批条件
+1. 参考项目对照报告已复核，代码来源/许可证/适用性边界明确；
+2. 主机侧 payload、镜像大小、哈希、RamDisk 传递与 ABL 缓冲限制验证通过；
+3. TB321FU 零写入测试取得可追溯的 DarwinBoot 执行与 XNU 入口/早期证据，或形成经用户明确接受的替代方案；
+4. 原厂备份与 9008 救砖底座再次核验；
+5. 提交精确分区、镜像哈希、操作顺序、回退步骤和风险说明，并取得新的明确用户确认。
 
-  输出 `logs/c1-cdc-<时间戳>.log` 与 `.meta.json`。`-ListOnly` 可仅枚举带 VID/PID 的 COM 口。
-
-### 4.2 兜底：备槽 recovery_b + TWRP 离线拉取
-
-`scripts/capture_ramoops_recovery_b.sh` 已实现，前置条件：当前槽位 `b`、Bootloader 已解锁、`vbmeta_b` 已禁用校验（阶段 2 首刷包含该步骤）。
-
-```sh
-./scripts/capture_ramoops_recovery_b.sh            # 干跑，仅做哈希/槽位/解锁检查
-./scripts/capture_ramoops_recovery_b.sh --apply     # 刷 TWRP → 拉 ramoops → 自动恢复原厂 recovery_b
-```
-
-- TWRP SHA-256 `0d7cf6d0a04afa33e1c8a2f4af11d9afadd6f7a6bff2921890c1ae479812c3c6`（100 MiB，等于 `recovery_b` 分区大小）。
-- 原厂 `recovery_b.img` SHA-256 `57da0d3c49a66267094e5a02b5ac1a6c471838f299d7a52bc66c5ed49ad14a47`。
-- 脚本通过 `trap` 确保异常时仍恢复原厂 `recovery_b`；**不擦 `userdata`、不切槽、不改 GPT**。
-- 提取节点：`console-ramoops-0`、`dmesg-ramoops-0`、`pmsg-ramoops-0`、`console-ramoops-1` 及 `/proc/cmdline`。
-- ramoops 只保证跨热复位有效；断电会丢失现场，务必先抓 CDC 或 recovery 再断电。
+在以上条件完成前，不下载 14.13 GB `userdata-root.img`，不运行 `scripts/flash_stage2.sh --apply`，不执行任何 `fastboot flash`、`erase`、`--set-active` 或 GPT 修改。
