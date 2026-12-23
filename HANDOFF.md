@@ -1,9 +1,21 @@
 # 项目交接（HANDOFF）
 
 状态快照：2026-12-23 组件化产物与缓存基线完成后。
-当前 main HEAD：4ac5ef20a8f3d60a2dd2d435d3db225c4525e853。
+当前 main HEAD：e4f4a5116cfc88222b172f79983229a90cb331cf。
 
 ## 当前状态摘要
+
+## 2026-12-23 build-gate revalidation
+
+- 最新主线提交：`e4f4a5116cfc88222b172f79983229a90cb331cf`，修复 `Tb321fuResetSystemLib.inf` 中非法的 `[Constructor]` section，改为 EDK II INF 规范的 `[Defines] CONSTRUCTOR = Tb321fuResetSystemLibConstructor`。
+- 修复前 UEFI Build run `51240829127` 在 `Build TB321FU source-only UEFI firmware` 阶段失败，日志明确报 `Constructor is not a valid section name`。这是 INF 解析错误，不是固件成功证据。
+- 最新 Preflight run `51240829181` 对提交 `4ac78d6247f684b4880e1194462e07ba5aabb404` 全部 PASS，包含 component-manifest builder syntax check、组件缓存测试、ADT/FDT、CPU/timebase、PSCI/ramoops/XNU early-log、UniXNU config 与 shell syntax。
+- INF 修复已提交到 main，但该 GitHub API 提交未触发新的 Actions run；因此修复尚未由固件构建器验证。必须在 GitHub Actions 中对 UEFI Build workflow 使用最新 main 手动重跑，确认 source-only build 与 LZMA variant 结果。
+- 当前没有可确认的 XNU native build PASS；旧 native run `51234593181` 未提供已完成的成功 job 证据。需要在修复后的主线提交上执行/重跑 native-only XNU workflow，且不得启用 strict prelink 或触发 IPSW/KDK/kernelcache 大型下载。
+- 完整 boot candidate 尚未由本地六组件缓存实际生成；CI Preflight 只验证打包器语法和组件工具测试。候选必须另行生成并核对六项组件来源、大小、SHA-256、输出 SHA-256 与 96 MiB ABL 限制。
+- 自动恢复目前只有源码/设计层证据。候选生成后必须静态确认 UEFI 超时/异常及 XNU early exception/panic/checkpoint 均有有界 PSCI SYSTEM_RESET 回 Android USB 可识别状态，再由本地主机校验后执行既有授权范围内的零写入 `fastboot boot`。未满足前不得上机。
+- 本次仅修改仓库 INF 与交接文档；未下载大型系统资产、未连接/重启设备、未执行 fastboot、未写入任何分区。
+
 
 - 本轮新增组件化构建产物规范：[docs/COMPONENT_ARTIFACTS.md](docs/COMPONENT_ARTIFACTS.md)。
 - 新增本地工具：[port/tb321fu/tools/component_bundle.py](port/tb321fu/tools/component_bundle.py)，支持独立登记/更新 UEFI、UEFI FD、UEFI DTB、XNU kernel、system-root、Data seed、ADT 和 boot-config；按 SHA-256 内容寻址缓存；验证文件大小与哈希；将选定组件 materialize 到 staging 目录。
