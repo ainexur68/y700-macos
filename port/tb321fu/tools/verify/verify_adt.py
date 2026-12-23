@@ -28,7 +28,7 @@ REQUIRED_INTC_PROPS = (
     "#interrupt-cells",
     "interrupt-controller",
 )
-SM8650_GIC_WINDOW_PHYS = 0x17100000
+SM8650_GIC_WINDOW_PHYS = 0x17000000
 FORBIDDEN_2GIB_WINDOW = 0x80000000
 
 
@@ -189,7 +189,7 @@ def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_com
         "model": model,
         "compatible": compatible,
         "window_size": hex(window_size) if window_size is not None else None,
-        "arm_io_ranges_has_0x17100000": ranges_has_gic,
+        "arm_io_ranges_has_0x17000000": ranges_has_gic,
         "intc": intc_summary,
         "passed": len(failures) == 0,
         "failures": failures,
