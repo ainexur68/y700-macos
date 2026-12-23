@@ -27,6 +27,8 @@ jobs:
           python-version: '3.13'
       - name: Validate project Agent harness
         run: python3 scripts/check_harness.py
+      - name: Test content-addressed component cache and staging
+        run: python3 -m unittest discover -s tests -p 'test_component_bundle.py' -v
       - name: Test TB321FU ADT verifier fixtures
         run: python3 -m unittest discover -s tests -p 'test_adt_verifier.py' -v
       - name: Test live-FDT dump parser and DRAM guard
