@@ -116,7 +116,7 @@ def inspect_cpu_topology(cpus_node: tuple[dict[str, bytes], list[Any]] | None) -
         device_type = decode_cstr(props.get("device_type", b""))
         if device_type != "cpu" and not name.startswith("cpu"):
             continue
-        status = decode_cstr(props.get("status", b"okay\\0")) or "okay"
+        status = decode_cstr(props.get("status", b"okay\0")) or "okay"
         enabled = status not in ("disabled", "fail")
         reg = props.get("reg", b"")
         mpidr = None
