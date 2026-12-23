@@ -517,6 +517,22 @@ int main(int argc, char **argv) {
             self.assertGreater(summary["recovery"]["golay_bit_fixes"], 0)
             self.assertTrue(summary["recovery"]["sha256_verified"])
 
+    def test_zero_size_abl_placeholder_slots_are_skipped_safely(self) -> None:
+        cells = lambda *values: struct.pack(f">{len(values)}I", *values)
+        raw = _fdt(_node("", {"#address-cells": cells(2), "#size-cells": cells(2)}, [
+            _node("memory", {
+                "device_type": b"memory\0",
+                "reg": cells(0, 0x816E0000, 0, 0x320000, 0, 0xD8800000, 0, 0),
+            }),
+            _node("reserved-memory", {"#address-cells": cells(2), "#size-cells": cells(2)}, [
+                _node("demura_region_0", {"reg": cells(0, 0, 0, 0)}),
+                _node("ramoops@a2000000", {"reg": cells(0, 0xA2000000, 0, 0x400000)}),
+            ]),
+        ]))
+        report = parse_dump(pack_dump(raw))
+        self.assertEqual(len(report["memory_banks"]), 1)
+        self.assertEqual(len(report["reserved_memory"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

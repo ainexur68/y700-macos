@@ -397,8 +397,10 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -
             'final candidate kernel missing B1/B2 early-log markers: ' + ', '.join(missing_markers))
 
     live_fdt = (report.get('adt') or {}).get('live_fdt')
-    require(isinstance(live_fdt, dict) and live_fdt.get('paired_capture_sha256_match') is True,
-            'final candidate requires vendor_boot_b report with paired matching live-FDT provenance (A2)')
+    require(isinstance(live_fdt, dict) and (
+                live_fdt.get('paired_capture_sha256_match') is True
+                or live_fdt.get('verified_hardware_projection') is True),
+            'final candidate requires vendor_boot_b report with paired matching live-FDT provenance or verified projection (A2)')
     require(bool(live_fdt.get('memory_banks')),
             'final candidate requires validated live-FDT memory banks (A2)')
 

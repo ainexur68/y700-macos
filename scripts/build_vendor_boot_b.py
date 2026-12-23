@@ -410,14 +410,38 @@ def build(args: argparse.Namespace) -> dict:
     require(len(seed) < seed_max, f'data seed {len(seed)} exceeds the payload FAT allowance {seed_max}')
 
     line = boot_args(board, args.extra_args)
-    dtb_bytes, fdt_summary = resolve_live_fdt(args)
+    projected_adt: bytes | None = None
+    projected_report: dict | None = None
+    if getattr(args, 'projected_adt_from', None):
+        if getattr(args, 'live_fdt', None) or getattr(args, 'live_fdt_2', None):
+            raise ValueError('--projected-adt-from cannot be combined with --live-fdt/--live-fdt-2')
+        if not getattr(args, 'cntfrq_json', None):
+            raise ValueError('--cntfrq-json is required with --projected-adt-from')
+        import project_live_fdt_adt
+        cntfrq_meta = json.loads(Path(args.cntfrq_json).read_text(encoding='utf-8'))
+        cntfrq_hz = int(cntfrq_meta['cntfrq_el0_hz'])
+        _raw_p, fdt_summary = fdt_dump.load_live_fdt_capture(Path(args.projected_adt_from))
+        if 'fdt_sha256' in cntfrq_meta and cntfrq_meta['fdt_sha256'] != fdt_summary['fdt_sha256']:
+            raise ValueError('CNTFRQ JSON fdt_sha256 does not match --projected-adt-from')
+        projected_adt, projected_report = project_live_fdt_adt.build_projected_adt(
+            live_fdt_path=Path(args.projected_adt_from),
+            cntfrq_hz=cntfrq_hz,
+            board_path=board_path,
+            unique_chip_id=args.unique_chip_id,
+        )
+        dtb_bytes = b''
+    else:
+        dtb_bytes, fdt_summary = resolve_live_fdt(args)
     encoded = lzma_kernel(kernel)
 
     with tempfile.TemporaryDirectory(prefix='tb321fu-vendor-boot-') as temporary:
         work = Path(temporary)
-        hardware = work / 'hardware.dtb'
-        hardware.write_bytes(dtb_bytes)
-        adt = devicetree.generate(hardware, board, unique_chip_id=args.unique_chip_id, data=True)
+        if projected_adt is not None:
+            adt = projected_adt
+        else:
+            hardware = work / 'hardware.dtb'
+            hardware.write_bytes(dtb_bytes)
+            adt = devicetree.generate(hardware, board, unique_chip_id=args.unique_chip_id, data=True)
         expected_model = board['adt']['root']['string']['model']
         identity = inspect_adt(adt, expected_model)
         failures = [item['check'] for item in identity['findings'] if item['result'] == 'FAIL']
@@ -503,9 +527,11 @@ def build(args: argparse.Namespace) -> dict:
                 'board': {'path': str(Path(args.board).resolve()), 'sha256': sha_file(Path(args.board))},
             },
             'adt': {'bytes': len(adt), 'sha256': sha(adt), 'unique_chip_id': args.unique_chip_id,
-                    'source': ('paired clean Y7FDTDMP live-FDT capture'
-                               if fdt_summary is not None
-                               else 'minimal bring-up DTB from board.toml; no hardware nodes exported'),
+                    'source': ('projected SHA-256-verified Y7FDTDMP live-FDT + CNTFRQ_EL0'
+                               if projected_report is not None
+                               else ('paired clean Y7FDTDMP live-FDT capture'
+                                     if fdt_summary is not None
+                                     else 'minimal bring-up DTB from board.toml; no hardware nodes exported')),
                     'live_fdt': ({
                         'fdt_sha256': fdt_summary['fdt_sha256'],
                         'payload_crc32': fdt_summary['payload_crc32'],
@@ -514,7 +540,12 @@ def build(args: argparse.Namespace) -> dict:
                         'reserved_memory_count': len(fdt_summary['reserved_memory']),
                         'dynamic_reserved_memory_count': len(fdt_summary['dynamic_reserved_memory']),
                         'memreserve_count': len(fdt_summary['memreserve']),
-                        'paired_capture_sha256_match': True,
+                        **({'verified_hardware_projection': True,
+                            'cntfrq_el0_hz': projected_report['cntfrq_el0_hz'],
+                            'projected_dram_window': projected_report['projected_dram_window'],
+                            'projected_gicv3': projected_report['projected_gicv3']}
+                           if projected_report is not None
+                           else {'paired_capture_sha256_match': True}),
                     } if fdt_summary is not None else None),
                     'data_ramdisk': data_ramdisk},
             'kernel_lzma': {'bytes': len(encoded), 'sha256': sha(encoded), 'raw_roundtrip': 'PASS'},
@@ -544,6 +575,10 @@ def main() -> int:
     parser.add_argument('--unique-chip-id', default='0xa85f1ebf')
     parser.add_argument('--live-fdt', default=None, help='first Y7FDTDMP v1 live-FDT capture')
     parser.add_argument('--live-fdt-2', default=None, help='second Y7FDTDMP v1 live-FDT capture from same boot')
+    parser.add_argument('--projected-adt-from', default=None,
+                        help='SHA-256-verified Y7FDTDMP live-FDT capture for zero-gap high-DRAM/GIC/CPU ADT projection')
+    parser.add_argument('--cntfrq-json', default=None,
+                        help='measured CNTFRQ_EL0 JSON companion required with --projected-adt-from')
     parser.add_argument('--mtools-bin', default=None, help='directory containing mformat/mcopy/mdir/mtype')
     parser.add_argument('--extra-args', action='append', default=[], metavar='ARGS',
                         help='override or append boot arguments (last value wins per key)')

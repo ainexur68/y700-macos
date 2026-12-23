@@ -240,8 +240,11 @@ def _decode_reg(node: Node, parent: Node) -> list[dict[str, str]]:
             address = (address << 32) | cell
         for cell in cells[address_cells:]:
             size = (size << 32) | cell
-        if size == 0 or address + size > (1 << 64):
+        if address + size > (1 << 64):
             raise FdtDumpError(f"{node.name}: invalid reg span 0x{address:x}+0x{size:x}")
+        if size == 0:
+            # Qualcomm ABL leaves zero-size trailing slots in /memory and /reserved-memory/demura_region_*.
+            continue
         result.append({
             "base": f"0x{address:x}",
             "size": f"0x{size:x}",
@@ -817,6 +820,25 @@ class _Golay24Decoder:
             return lo, True, 4
         return (lo ^ (err & 0xFFF)), False, err.bit_count()
 
+    def decode24_soft_margin(self, cw: int) -> tuple[int, int]:
+        """Soft-LLR MAP Golay[24,12,8] decoder tuned for 1->0 biased DRAM decay; returns (msg12, margin)."""
+        par, _ = self._ensure_tables()
+        best1 = 9999
+        best2 = 9999
+        best_m = 0
+        for m in range(4096):
+            c = m | (par[m] << 12)
+            c10 = (c & ~cw).bit_count()
+            c01 = (~c & cw).bit_count()
+            score = 10 * c10 + 29 * c01
+            if score < best1:
+                best2 = best1
+                best1 = score
+                best_m = m
+            elif score < best2:
+                best2 = score
+        return best_m, best2 - best1
+
 
 _GOLAY_DECODER = _Golay24Decoder()
 
@@ -1067,6 +1089,95 @@ def _recover_v1_payload(
     }
 
 
+def _decode_v2_group(
+    raw_pstore: bytes,
+    base: int,
+    parity: int,
+    *,
+    asymmetric_map: bool,
+) -> tuple[list[bytes], int, int, int, int]:
+    streams = [bytearray(Y7FDT_RS_N), bytearray(Y7FDT_RS_N), bytearray(Y7FDT_RS_N)]
+    eras: list[list[int]] = [[], [], []]
+    margins = [[9999] * Y7FDT_RS_N, [9999] * Y7FDT_RS_N, [9999] * Y7FDT_RS_N]
+    bit_fixes = 0
+    golay_eras = 0
+    for i in range(Y7FDT_RS_N):
+        off = base + i * 6
+        g0_cw = raw_pstore[off] | (raw_pstore[off + 1] << 8) | (raw_pstore[off + 2] << 16)
+        g1_cw = raw_pstore[off + 3] | (raw_pstore[off + 4] << 8) | (raw_pstore[off + 5] << 16)
+        if asymmetric_map:
+            m0, d0 = _GOLAY_DECODER.decode24_soft_margin(g0_cw)
+            m1, d1 = _GOLAY_DECODER.decode24_soft_margin(g1_cw)
+        else:
+            m0, er0, bf0 = _GOLAY_DECODER.decode24(g0_cw)
+            m1, er1, bf1 = _GOLAY_DECODER.decode24(g1_cw)
+            bit_fixes += bf0 + bf1
+            d0 = 0 if er0 else 9999
+            d1 = 0 if er1 else 9999
+        a = m0 & 0xFF
+        b = ((m0 >> 8) & 0x0F) | ((m1 & 0x0F) << 4)
+        c = (m1 >> 4) & 0xFF
+        s0, s1, s2 = i % 3, (i + 1) % 3, (i + 2) % 3
+        streams[s0][i] = a
+        streams[s1][i] = b
+        streams[s2][i] = c
+        if asymmetric_map:
+            if d0 < margins[s0][i]:
+                margins[s0][i] = d0
+            if d0 < margins[s1][i]:
+                margins[s1][i] = d0
+            if d1 < margins[s1][i]:
+                margins[s1][i] = d1
+            if d1 < margins[s2][i]:
+                margins[s2][i] = d1
+        else:
+            if d0 == 0:
+                golay_eras += 1
+                eras[s0].append(i)
+                eras[s1].append(i)
+            if d1 == 0:
+                golay_eras += 1
+                if i not in eras[s1]:
+                    eras[s1].append(i)
+                eras[s2].append(i)
+
+    group_msgs: list[bytes] = []
+    rs_errs = 0
+    erasure_fallbacks = 0
+    for r in range(3):
+        cw_bytes = bytes(streams[r])
+        dec_msg: bytes | None = None
+        errs = 0
+        if not asymmetric_map:
+            try:
+                dec_msg, errs = _RS_DECODER.decode_block(cw_bytes, parity=parity)
+            except FdtDumpError:
+                erasure_fallbacks += 1
+                cand_eras = eras[r] if len(eras[r]) <= parity else eras[r][:parity]
+                dec_msg, errs = _RS_DECODER.decode_block(
+                    cw_bytes, parity=parity, erasures=cand_eras
+                )
+        else:
+            order = sorted(range(Y7FDT_RS_N), key=lambda idx: margins[r][idx])
+            last_exc: FdtDumpError | None = None
+            for k_eras in range(0, max(1, parity - 7), 4):
+                if k_eras > 0:
+                    erasure_fallbacks = max(erasure_fallbacks, 1)
+                try:
+                    dec_msg, errs = _RS_DECODER.decode_block(
+                        cw_bytes, parity=parity, erasures=order[:k_eras]
+                    )
+                    break
+                except FdtDumpError as exc:
+                    last_exc = exc
+            if dec_msg is None:
+                assert last_exc is not None
+                raise last_exc
+        rs_errs += errs
+        group_msgs.append(dec_msg)
+    return group_msgs, bit_fixes, golay_eras, rs_errs, erasure_fallbacks
+
+
 def _recover_v2_payload(
     raw_pstore: bytes,
     payload_off: int,
@@ -1088,46 +1199,24 @@ def _recover_v2_payload(
     golay_erasures = 0
     rs_errors_corrected = 0
     rs_erasure_fallbacks = 0
+    asymmetric_map_fallbacks = 0
 
     for g in range(group_count):
         base = payload_off + g * group_stride
-        streams = [bytearray(Y7FDT_RS_N), bytearray(Y7FDT_RS_N), bytearray(Y7FDT_RS_N)]
-        eras: list[list[int]] = [[], [], []]
-        for i in range(Y7FDT_RS_N):
-            off = base + i * 6
-            g0_cw = raw_pstore[off] | (raw_pstore[off + 1] << 8) | (raw_pstore[off + 2] << 16)
-            g1_cw = raw_pstore[off + 3] | (raw_pstore[off + 4] << 8) | (raw_pstore[off + 5] << 16)
-            m0, er0, bf0 = _GOLAY_DECODER.decode24(g0_cw)
-            m1, er1, bf1 = _GOLAY_DECODER.decode24(g1_cw)
-            golay_bit_fixes += bf0 + bf1
-            a = m0 & 0xFF
-            b = ((m0 >> 8) & 0x0F) | ((m1 & 0x0F) << 4)
-            c = (m1 >> 4) & 0xFF
-            s0, s1, s2 = i % 3, (i + 1) % 3, (i + 2) % 3
-            streams[s0][i] = a
-            streams[s1][i] = b
-            streams[s2][i] = c
-            if er0:
-                golay_erasures += 1
-                eras[s0].append(i)
-                eras[s1].append(i)
-            if er1:
-                golay_erasures += 1
-                if i not in eras[s1]:
-                    eras[s1].append(i)
-                eras[s2].append(i)
-
-        for r in range(3):
-            cw_bytes = bytes(streams[r])
-            try:
-                dec_msg, errs = _RS_DECODER.decode_block(cw_bytes, parity=parity)
-            except FdtDumpError:
-                rs_erasure_fallbacks += 1
-                dec_msg, errs = _RS_DECODER.decode_block(
-                    cw_bytes, parity=parity, erasures=eras[r]
-                )
-            rs_errors_corrected += errs
-            decoded_chunks.append(dec_msg)
+        try:
+            msgs, bf, ge, re, ef = _decode_v2_group(
+                raw_pstore, base, parity, asymmetric_map=False
+            )
+        except FdtDumpError:
+            asymmetric_map_fallbacks += 1
+            msgs, bf, ge, re, ef = _decode_v2_group(
+                raw_pstore, base, parity, asymmetric_map=True
+            )
+        decoded_chunks.extend(msgs)
+        golay_bit_fixes += bf
+        golay_erasures += ge
+        rs_errors_corrected += re
+        rs_erasure_fallbacks += ef
 
     comp_stream = b"".join(decoded_chunks)[: hdr["comp_len"]]
     if len(comp_stream) != hdr["comp_len"]:
@@ -1152,6 +1241,7 @@ def _recover_v2_payload(
         "golay_erasures": golay_erasures,
         "rs_errors_corrected": rs_errors_corrected,
         "rs_erasure_fallbacks": rs_erasure_fallbacks,
+        "asymmetric_map_fallbacks": asymmetric_map_fallbacks,
     }
 
 

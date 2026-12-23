@@ -1,7 +1,7 @@
 # A2 — ADT / DRAM / ramoops 地址契约审计与实现状态
 
 - **日期**：2026-12-22
-- **状态**：PASS（marker 相关契约）/ **BLOCKED**（`dram-base/dram-size` 常量修正）
+- **状态**：**PASS（A2 已实机闭环）** — 已从 `HA25G8YB` 实机无损恢复 `1,023,697` B live FDT（`Y7FDTBIN v2`，SHA-256 `92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7`）与实时 `CNTFRQ_EL0 = 19,200,000 Hz`，并基于真实 bank/GICv3/CPU 拓扑完成零猜测 ADT 投影与 `MemoryMapLib.c` `RAM_Mid0` 修正（S2）。
 - **任务**：`docs/AGENT_EXECUTION_PLAN.md` Batch A2（不猜测硬件常量、不接触设备；允许主机侧采集工具和持久化屏障修正）
 - **基线**：`main`；证据等级 S0（源码/补丁）+ S1（主机侧结构核对与行为测试），无设备证据增量
 
@@ -52,3 +52,16 @@ Pinned XNU `xnu-12377.121.6`（commit `ac9718fb…`）：
 - `scripts/build_vendor_boot_b.py`：保留 `minimal_dtb()` 硬拒绝合成 DTB，并实现 `--live-fdt` / `--live-fdt-2` 导入配对 `Y7FDTDMP` 捕获；遇到多 bank/非连续布局直接拒绝折叠。
 - `port/tb321fu/tools/verify/verify_adt.py` 与 `check_adt_identity.py`：在 ADT 侧独立拒绝 `/chosen/dram-size == 0xC000000000`（768 GiB）。
 - 上述更改已通过 `tests/test_fdt_dump.py`、`tests/test_adt_verifier.py`、`tests/test_b3_candidate_gates.py` 与 `tests/test_packed_data_ramdisk.py` 验证；实机干净 `Y7FDTDMP` live-FDT 捕获仍 **DEVICE BLOCKED**。
+
+## 7. 2026-12-23 实机 `Y7FDTBIN v2` 无损 live-FDT 恢复与实机证据闭环（S2 PASS）
+
+- **采集方法与原始证据（只读保留）**：通过零写入 `fastboot boot` 运行 CI UEFI `51386178410`（`8b70309eff43af0cdf0d42b2c9347d34313307c3c8cd1d342dfe31ef84a8419f`），经 `0xA2000000` DBGC 环以 `LZMA1 + Cyclic 3-RS(255, 199) + Golay[24,12,8]`（权重-4 擦除与非对称软判决 MAP）导出完整 FDT 至 [logs/livefdt-v2-r1-pstore-20261223T165546Z-43976-11608.raw](logs/livefdt-v2-r1-pstore-20261223T165546Z-43976-11608.raw)（`315,681` B，SHA-256 `64e44b200ae57de7f5239beab6524d8c365599e490efbb505bfe69b4242f59cd`）。
+- **无损恢复结果**：
+  - 实机 FDT 长度 `1,023,697` B，SHA-256 `92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7`（由内嵌 SHA-256 精确核验）。
+  - 实测 `CNTFRQ_EL0`：`19,200,000 Hz`（`19.2 MHz`，`board.toml` 原 `timebase-hz=24000000` 已同步修正为 `19200000`）。
+  - 实机 `/memory` 14 个非零 bank（总计 `0x2d1d9e000` = `11.279 GiB`；另有 1 个 Qualcomm ABL 零长度尾部占位 `0xd8800000+0x0` 及 2 个 `demura_region` `0x0+0x0` 零长度项）：
+    - 低端碎片区间 `0x816e0000..0x100000000`（10 个 bank，含 `0xa2400000+0x32a23000` 宿主 BootShim/UEFI 区）。
+    - `ramoops@0xa2000000`：`0xa2000000 + 0x400000`（`no-map`, `console-size=0x200000`, `pmsg-size=0x200000`）。
+    - 高端三段：`[6] 0x880000000+0x2f900000`（**暴露原 `MemoryMapLib.c` `RAM_Mid0=0x2fb00000` 越界 `2 MiB` 硬件空洞 `[0x8af900000, 0x8b0000000)`**，已收紧至 `0x2f900000`）、`[7] 0x8b0000000+0xa300000`、`[9]+[8] 0x8c0000000+0x240000000`（`9.0 GiB` **零空洞紧邻连续高 bank** `[0x8c0000000, 0xb00000000)`）。
+  - 实机 8 核独特 MPIDR（`0x0..0x700`：`cpu@0/100` `1024 DMIPS` → `E`，`cpu@200..700` `1792/1894 DMIPS` → `P`）与 `/soc/interrupt-controller@17100000`（`arm,gic-v3`, `GICD 0x17100000+0x10000`, `GICR 0x17180000+0x200000`, `redistributor-stride=0x40000`）。
+- **零猜测投影（`scripts/project_live_fdt_adt.py`）**：生成 [inputs/livefdt/tb321fu-live.adt](inputs/livefdt/tb321fu-live.adt)（`17,660` B，SHA-256 `b0d80818d73dbe2f2ed3f106df0a677576d1739cabdbf1275a193de686a92fbc`），`/chosen/dram-base=0x8c0000000`、`/chosen/dram-size=0x240000000`（`9.0 GiB`）、`/chosen/darwinboot-memory-size=0x140000000`（`5.0 GiB` 严格子集）、`/arm-io/ranges=0x17000000`、`verify_adt.py` 与 `check_adt_identity.py` 全项 PASS。

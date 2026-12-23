@@ -56,8 +56,10 @@ gMemoryDescriptor[] = {
   {"Display_Reserved",    0xD5100000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},
   {"TZApps_Reserved",     0xD8800000, 0x093B0000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   {"RAM_Low3",            0xE1BB0000, 0x11C50000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
-  // Bank 1 provisional 5 GiB window (pending 12 GiB live-fdt.dtb measurement).
-  {"RAM_Mid0",            0x880000000, 0x2FB00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,  WRITE_BACK_XN},
+  // Bank 1 verified against HA25G8YB live-FDT (SHA-256 92868e27...):
+  // [6]=0x880000000+0x2F900000, [7]=0x8B0000000+0x0A300000 (RAM_Mid1 kept <= 0x0A300000),
+  // [9]+[8]=0x8C0000000+0x240000000 (9 GiB contiguous; RAM_High keeps reviewed 5 GiB window).
+  {"RAM_Mid0",            0x880000000, 0x2F900000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,  WRITE_BACK_XN},
   {"RAM_Mid1",            0x8B0000000, 0x09F00000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,  WRITE_BACK_XN},
   {"RAM_High",            0x8C0000000, 0x140000000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv, WRITE_BACK_XN},
 

@@ -1,59 +1,37 @@
-# 本轮执行快照（2026-12-23 主机侧 A2/B1/B2/自动恢复/B3 门禁加固与 UEFI S2 复验）
+# 本轮执行快照（2026-12-24 A2 真机无损 live-FDT + CNTFRQ_EL0 回收与 B1/B2/B3 门禁对账）
 
-当前主线推进基线：`1f68348`（后接本交接提交）。
+当前主线推进基线：`5436e72`（后接本 A2 真机投影与 `RAM_Mid0` 修正提交）。
 
 ## 最新 CI 与设备状态
 
 - **GitHub Actions**：
-  - `TB321FU Preflight Checks`（`1f683482` run `51358874555`）：全部 18 项测试步骤 **completed / success**。
-  - `TB321FU UEFI Build`（`1f683482` run `51358874498`）：`firmware` job **completed / success**（`publish` 进行中）。
-  - `TB321FU UEFI Build`（`7d22659f` run `51354517694`）：`firmware` 与 `publish` 均 **completed / success**，已验证含 `0002`/`0005` 自动恢复修复的 UEFI 产物并本地核对 SHA-256（`inputs/ci/uefi-51354517694/`）：
-    - `SILICIUM_UEFI.fd`：`3,145,728 B`，SHA-256 `b37bbe8d616ef948a141446bb2f70450d76aa10dfdaa192418db457106e86a54`（11 个必需 FV 模块齐全）
-    - `tb321fu-uefi-boot.img`：`3,153,920 B`，SHA-256 `12dc9effd53c2e75e128cb046cc3d12ce8705916496b5cf44f422c9401e088d2`
-    - `tb321fu-uefi-lzma-boot.img`：`3,153,920 B`，SHA-256 `0052626cc535db1577bbc9c39a337b99413c6fd5d5d965a99fe5387a90f5d052`
-  - `TB321FU XNU Linux feasibility build`（`7d22659f` run `51354517718`）：**completed / success**（已应用全部 `0014`/`0027`/`0028`/`0029`/`0030` 修复并完成 Linux `arm64e` `xnu-early-minimal` 编译）。
-  - `TB321FU XNU early-minimal native build`（`7f565b41` run `51354361795`）：**in_progress**（`macos-26-intel` 工具链安装中）。
-- **真机 S2 零写入实测（`HA25G8YB`，`uefi-51354517694/tb321fu-uefi-boot.img`）**：
-  - 执行 `bash scripts/capture_pstore_after_boot.sh --serial HA25G8YB inputs/ci/uefi-51354517694/tb321fu-uefi-boot.img uefi-51354517694`：**PASS**（无分区写入、无切槽，`slot_before=_a -> slot_after=_a`，`boot_completed_after=1`）。
-  - 无人值守约 60s 通过 `UniXNU` `exit` → `PlatformBootManagerUnableToBoot` → `EfiResetCold`（`Tb321fuResetSystemLib`）热复位回 Android `_a` 并立即在 `pstore_try=1` 捕获 `console-ramoops-0`：
-    - `logs/uefi-51354517694-pstore-20261223T144317Z-444063-20938.raw`（`48,288 B`，SHA-256 `28715cb3775efaf6d11bc15b87837de45ad4375ca4696bbbd32236be8827bd87`，只读保留）
-    - `logs/uefi-51354517694-pstore-20261223T144317Z-444063-20938.json`（SHA-256 `85094ec1b824d57881406d3043913db20207175fee06d07e05259b21cf3e7298`）
-  - 原始日志证实 `LIVEFDT: exact snapshot captured bytes=1023697`、`LIVEFDT mem memory ac=2 sc=2 len=240`（`mem[0..14]` 多 bank，非单一连续 12 GiB 布局）及 `Tb321fuRamoops: OneSend QR exporters (log ECC 0/16, raw live FDT) installed`；因 `pstore` 文本仍存在单比特翻转，**仍不可替代无损 QR `Y7FDTDMP` 捕获**。S3/S4/S5 仍未取得设备证据。
+  - `TB321FU Preflight Checks`（`5436e72` run `51386178438`）：**completed / success**。
+  - `TB321FU UEFI Build`（`5436e72` run `51386178410`）：**completed / success**（含 `Y7FDTBIN v2` LZMA1 + Cyclic 3-RS + Golay24/12 无损编码；`tb321fu-uefi-boot.img` `3,153,920 B`，SHA-256 `8b70309eff43af0cdf0d42b2c9347d34313307c3c8cd1d342dfe31ef84a8419f`）。
+  - `TB321FU XNU early-minimal native build`（`7f565b41` run `51354361795`）：**completed / success**，已下载至 `inputs/ci/early-minimal-51354361795/kernel/kernel.macho`（`25,385,920 B`，SHA-256 `0da51ac93a58590f91300e039cb2325b37cffb89bbf20042640c04f584b5de2b`）；主机侧核验 `filetype=2`（`native-only`）且 7/7 `REQUIRED_B1_B2_KERNEL_MARKERS`、`tb321fu_early_psci_reset`、`LowExceptionVectorBase`、`panic_spin_forever` 均已编译入镜像。
+  - 既有历史预链接内核 `inputs/ci/prelink-51116968945/kernel/kernel.macho`（`143,278,080 B`，`filetype=12` `MH_FILESET`）构建于 `85a7f78` 之前，**缺失 `mmupre` 与 `armini` marker**，不满足 `verify_final_b3_gates`。
+- **真机 S2 零写入实测（`HA25G8YB`，`uefi-51386178410/tb321fu-uefi-boot.img`）**：
+  - 执行 `bash scripts/capture_pstore_after_boot.sh --serial HA25G8YB inputs/ci/uefi-51386178410/tb321fu-uefi-boot.img livefdt-v2-r1`：**PASS**（零分区写入、`slot_before=_a -> slot_after=_a`、`boot_completed_after=1`）。
+  - 原始 pstore 证据：`logs/livefdt-v2-r1-pstore-20261223T165546Z-43976-11608.raw`（`315,681 B`，SHA-256 `64e44b200ae57de7f5239beab6524d8c365599e490efbb505bfe69b4242f59cd`，只读保留）；另保留 `livefdt-v2-r2`（`315,680 B`）复验。
+  - 通过 `Y7FDTBIN v2`（Cyclic 3-RS(255,199) + Golay[24,12,8] + GMD 擦除译码 + LZMA1）从 `pstore` 无损恢复实机 FDT `inputs/livefdt/tb321fu-live-r1.y7fdt`（`1,023,697 B` 原始 FDT，SHA-256 `92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7`）与实测 `inputs/livefdt/tb321fu-cntfrq-r1.json`（`cntfrq_el0_hz = 19200000`）。
 
 ## 关键修复与主机侧验证状态
 
-1. **A2（FDT/ADT/DRAM 工具链 — HOST-SOURCE PASS / DEVICE DATA BLOCKED）**：
-   - `scripts/fdt_dump.py`：在 `summarize_fdt()` 中强制对每个 `/memory` bank 调用 `validate_dram_window()` 拒绝 `0xC000000000`（768 GiB 占位），解析并校验 FDT `/memreserve/` 表，检测并拒绝重叠 memory banks 与重叠静态 `/reserved-memory`，如实输出 `memory_layout`（`bank_count`、`total_bank_bytes`、`contiguous`、`gaps`）而不合并非连续内存，新增 `verify_matching_live_fdt_pair()` 与 `--compare` 校验同次启动双份 `Y7FDTDMP` 捕获一致。
-   - `scripts/build_vendor_boot_b.py`：新增 `--live-fdt` / `--live-fdt-2` 真实配对 `Y7FDTDMP` 导入路径；若 live-FDT 含多 bank/非连续区间则直接 fail-closed 拒绝折叠；修复 `profiles/<name>/board.toml` 下 `soc.toml` 与 `xnu-early-minimal` `boot_args` 解析。
-   - `port/tb321fu/tools/verify/verify_adt.py` 与 `check_adt_identity.py`：在 ADT 侧独立对 `/chosen/dram-size == 0xC000000000`（768 GiB）和 `0` / `0x80000000` 硬失败；并修正 `verify_adt.py` 兼容 `devicetree.generate()` 实际输出的 ADT CPU 节点格式（`u32` 4-byte `reg`、`cluster-type` `<I` `'E'/'P'`、per-CPU `timebase-frequency`），现已能正确解码真实生成 ADT 中的重复 MPIDR。
-   - `tests/test_packed_data_ramdisk.py`：修复与 `minimal_dtb` 禁用占位参数不一致的旧调用并显式断言合成 DTB 被拒绝。
-   - **阻塞**：磁盘上尚无干净的实机配对 `Y7FDTDMP` live-FDT 捕获（`logs/adb-devicetree-readonly-20261222.txt` 受 SELinux 拒绝，`inputs/tb321fu-soc-dtb6.dtb` 为 `memory reg = 0` 未填充构建期 DTB）；A2 实机值修正仍 **BLOCKED**。
+1. **A2（FDT/ADT/DRAM 工具链 — S2 真机实测 PASS）**：
+   - `scripts/fdt_dump.py`：新增软判决 GMD 擦除译码，并在解析实机 `/memory` 与 `/reserved-memory` 时安全跳过 Qualcomm ABL 填零占位槽（`/memory[3]` `0xd8800000+0x0`、`demura_region_{0,1}` `0x0+0x0`），保留全部 14 个非零 memory bank（总计 `0x2d1d9e000`，`11.279 GiB`；高位零间隙连续区间 `[0x8c0000000, 0xb00000000)` = `0x240000000` `9.0 GiB`）、GICv3（`0x17100000`/`0x17180000` stride `0x40000`）及 8 核 MPIDR（`0x0..0x700`）。
+   - `port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/MemoryMapLib/MemoryMapLib.c` 与 `Tools/check-board.py`：依据实机 bank `[6] 0x880000000+0x2f900000` 将 `RAM_Mid0` 从 `0x2FB00000` 修正为 `0x2F900000`，消除真实 2 MiB 硬件空洞越界风险。
+   - `port/tb321fu/board.toml`：按实测 `CNTFRQ_EL0` 将 `"timebase-hz=24000000"` 修正为 `"timebase-hz=19200000"`。
+   - `scripts/project_live_fdt_adt.py`、`scripts/build_vendor_boot_b.py`、`scripts/build_boot_payload_candidate.py`：新增实机 live-FDT → ADT 投影工具链，已生成并校验 `inputs/livefdt/tb321fu-live.adt`（`17,660 B`，SHA-256 `b0d80818d73dbe2f2ed3f106df0a677576d1739cabdbf1275a193de686a92fbc`，无 768 GiB 占位）。
 
-2. **B1 / B2（XNU entry marker 与早期日志环 — HOST-SOURCE PASS / CI & DEVICE PENDING）**：
-   - 修复 `0027-tb321fu-xnu-entry-log-marker.patch`（`start.s`）：修复环满时 `b.hs 998f` 误丢弃 `size == capacity` 的问题（改为 `b.hi 998f`），并修复回绕分支写错基址（`x11`→`x12`）、遗漏后半段写入与 `start` 未按 `capacity` 取模越界的缺陷。
-   - 修复 `0028-tb321fu-xnu-postvm-log-marker.patch`（`arm_init.c`）：修复环尾接近 `capacity` 回绕时 `ring[12 + start + index]` 越界写穿 2 MiB 缓冲区的问题，改为逐字节 `start = (start + 1u) % capacity`，并通过 ASan+UBSan 主机测试验证。
-   - 明确内存所有权与缓存一致性链：`BootShim` (`dc civac` + `dsb sy`) → UEFI (`MemoryMapLib` `UNCACHED_UNBUFFERED_XN` + `RamoopsAppend` `dsb sy`) → `DarwinEnter` (清 D/I-cache + 关 MMU) → XNU `0027`/`0029` (MMU-off Device-nGnRnE 字节写 + `dsb sy`) → XNU `0028`/`0030` (`ml_io_map` Device-nGnRE 字节写 + `dsb sy`) → Android `console-ramoops-0` / `parse_xnu_early_log.py`。
+2. **B1 / B2 与有界自动恢复（S1 主机 Mach-O & ASan/UBSan PASS；UEFI 自动恢复 S2 PASS；XNU 真机 S4 PENDING/BLOCKED）**：
+   - `51354361795` `early-minimal` 内核 Mach-O 已实证包含全部 7 项 `XNUMARK1 v2` marker 与 `tb321fu_early_psci_reset`；UEFI `EfiResetCold` 已在 `HA25G8YB` 上多次实测自动回到 `_a`。
 
-3. **有界自动恢复（UEFI & XNU — HOST-SOURCE PASS / CI & DEVICE PENDING）**：
-   - 修复 `0014-tb710fu-panic-cdc-persist.patch`：`panic_spin_forever()` 中的 `PSCI SYSTEM_RESET` 原先嵌套在 `#if defined(XNU_TB710FU_CDC)` 内部，导致关闭 CDC 的 `xnu-early-minimal` 在任何 panic 后进入死循环；现已移出 CDC 宏外，确保 `XNU_TB710FU_EARLY_LOG=1` 下所有 panic 必走 `dsb sy` + `0x84000009` 热复位。
-   - 修复 `0005-unixnu-skip-second-menu.patch`：默认入口 `UniXNUBootEntry` 返回失败或配置为空时，不再停在无超时的菜单循环（`HasInput=TRUE` 时 `RemainingMs=-1`），改为等待 2s 后调用 `gRT->ResetSystem(EfiResetCold, ...)`。
-   - 修复 `0002-simplefb-tb321fu-diag.patch`：`BootShim.S` `_Dead` 改为 `dsb sy` + `PSCI SYSTEM_RESET`。
-
-4. **B3（最终候选构建门禁 — GATE READY / CANDIDATE BUILD BLOCKED）**：
-   - `scripts/build_boot_payload_candidate.py` 新增 `--stage provisional|final` 与 `upstream_provenance`（记录 `upstream.lock.json` 与自动恢复源码 SHA-256）：在 `--stage final` 下强制校验 `MH_FILESET`（禁止 `native-only` `MH_EXECUTE`）、B1/B2 内核 marker 链接、A2 配对 live-FDT provenance 与 `verify_adt` 无 768 GiB 占位通过；未满足任何一项即拒绝生成最终候选。
-   - **B3 当前仍 BLOCKED**：需先在真机捕获两份一致的 `Y7FDTDMP` live-FDT（解阻 A2），并在 CI 重新构建包含本轮修复的 UEFI 与 `prelinked` `kernel.macho`，再以 `--stage final` 生成新的 B3 候选。
-
-5. **主机侧验证结果（全部 PASS）**：
-   - `python3 scripts/check_harness.py`（PASS）
-   - `python3 -m unittest discover -s tests -p 'test_*.py' -v`（59/59 PASS，含 `test_b3_candidate_gates.py` 与 `test_adt_verifier.py` 新增真实生成 ADT 兼容测试）
-   - `tests/test_packed_data_ramdisk.py`（227 checks）、`tests/test_mailbox_bounds.py`（57 checks）、`tests/test_darwinboot_lzma_parser.py`、`tests/test_builder_reproducibility.py`（112 checks）、`tests/test_r1_provisional_candidate.py`（69 checks）、`tests/test_uefi_ramoops_writer.py`、`tests/test_xnu_early_log_marker.py`（68 checks，ASan+UBSan）、`tests/test_xnu_early_log_parser.py`（52 checks）、`tests/test_capture_pstore_after_boot.sh`（101 checks）、`check-board.py`（PASS）、4 项 C ASan+UBSan 主机测试（PASS）。
-   - `.github/workflows/preflight.yml` 已同步纳入 `test_b3_candidate_gates.py`、`test_packed_data_ramdisk.py`、`test_mailbox_bounds.py`、`test_builder_reproducibility.py`。
+3. **B3（最终候选构建 — 当前 BLOCKED，等待单次授权）**：
+   - 新生 `prelinked`（`MH_FILESET`）内核需在包含 `85a7f78` 修复的 `main` 上运行 `.github/workflows/macos-kernel.yml`（`stage=prelink`）并复用/下载 `26C5035r` IPSW `kernelcache`，且本机打包 B3 候选还需 `mtools` 与 `TianoCompress`。依据 `AGENTS.md` §4 与硬性禁止约束，未经用户对本次大镜像/预链接 CI 资产操作单独明确授权前，**不得**擅自触发下载 IPSW 或降低 `--stage final` 门禁将 `native-only` 冒充 `prelinked`。
 
 ## 唯一主线与下一步
 
-1. 等待 `TB321FU XNU early-minimal native build`（run `51354361795`）完成并重新触发被取消的 `TB321FU UEFI Build`（`uefi.yml`），确认两项最新 CI 构建 PASS 并拉取产物核对 SHA-256。
-2. 经用户从 TB321FU UEFI `Tools -> Send live FDT (raw QR)` 连续两次导出原始 live-FDT 并用 `scripts/fdt_dump.py --wrap-raw` 封装校验，解阻 A2 真实 bank 与 `/reserved-memory` 输入；不得使用 768 GiB 占位或推测连续 12 GiB 布局。
-3. 待 A2 实机 FDT 与更新后的 UEFI / `prelinked` `kernel.macho`（`macos-prelink.yml` 另行确认后执行）就绪，再执行 `build_vendor_boot_b.py --live-fdt ... --live-fdt-2 ...` 与 `build_boot_payload_candidate.py --stage final` 生成 B3 候选。
+1. 在用户明确单次授权 `.github/workflows/macos-kernel.yml`（`stage=prelink`）复用/拉取 `26C5035r` IPSW 资产并确认主机/CI 侧 `mtools` 与 `TianoCompress` 可用后，生成包含 `85a7f78` B1/B2/PSCI 修复的全新 `prelinked`（`MH_FILESET`）`kernel.macho`。
+2. 基于 `inputs/livefdt/tb321fu-live-r1.y7fdt`、`inputs/livefdt/tb321fu-cntfrq-r1.json`、`RAM_Mid0=0x2F900000` UEFI 镜像及新生 `prelinked` 内核运行 `build_boot_payload_candidate.py --stage final`，产出首个通过全部 B3 门禁的零写入 `fastboot boot` 最终候选并执行 S4 真机验证。
 
 ---
 
