@@ -46,6 +46,8 @@ sys.path.insert(0, str(FRAMEWORK))
 from unixnu import devicetree, profiles  # noqa: E402
 from unixnu.config import load_toml  # noqa: E402
 from check_adt_identity import inspect as inspect_adt  # noqa: E402
+sys.path.insert(0, str(TOOLS / 'verify'))
+from verify_adt import inspect_adt as inspect_gic_adt  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 import payload_checks  # noqa: E402
@@ -392,6 +394,14 @@ def build(args: argparse.Namespace) -> dict:
         identity = inspect_adt(adt, expected_model)
         failures = [item['check'] for item in identity['findings'] if item['result'] == 'FAIL']
         require(not failures, 'ADT identity checks failed: ' + ', '.join(failures))
+
+        # The identity checker alone does not prove that Darwin's interrupt
+        # controller can be discovered. Keep candidate packaging fail-closed
+        # until the generated ADT carries the TB321FU GICv3 contract.
+        gic_report = inspect_gic_adt(adt, require_model=expected_model,
+                                     require_compatible='K114cAP')
+        require(gic_report['passed'],
+                'ADT platform/GIC contract failed: ' + '; '.join(gic_report['failures']))
         try:
             data_ramdisk = payload_checks.verify_data_ramdisk(adt, seed)
         except payload_checks.PayloadContractError as error:
