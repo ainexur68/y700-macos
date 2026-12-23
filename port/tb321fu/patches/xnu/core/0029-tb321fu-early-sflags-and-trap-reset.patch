@@ -165,7 +165,7 @@ Reason:
  #endif /* !VMAPPLE */
  
  #if (!CONFIG_KERNEL_INTEGRITY || (CONFIG_KERNEL_INTEGRITY && !defined(KERNEL_INTEGRITY_WT)))
-@@ -963,4 +1008,60 @@
+@@ -979,4 +1024,60 @@
  	.ascii	"XNUMARK1 v2 stage=entry  seq=01 sum=0x23\r\n"
  	.align	3
  

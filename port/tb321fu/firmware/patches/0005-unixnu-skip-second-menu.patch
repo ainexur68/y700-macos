@@ -1,6 +1,6 @@
 --- a/package/UniXNUPkg/Library/UniXNULib/Main.c
 +++ b/package/UniXNUPkg/Library/UniXNULib/Main.c
-@@ -119,6 +119,25 @@
+@@ -119,6 +119,32 @@
      );
  
    Countdown = TRUE;
@@ -8,7 +8,8 @@
 +  //
 +  // TB710FU already presents its own Chinese boot menu before UniXNURun().
 +  // Skip the second UniXNU English menu and boot the default payload directly;
-+  // only fall back to UniXNUMenuRun() if booting the default entry fails.
++  // if the default boot entry fails or no entries exist, reset cold to Android
++  // instead of hanging indefinitely in an unattended menu loop.
 +  //
 +  if (Config.EntryCount > 0) {
 +    Index = (Config.DefaultIndex < Config.EntryCount) ? Config.DefaultIndex : 0;
@@ -18,10 +19,16 @@
 +      UniXNULog ("tb710fu: skipping second menu, booting default entry %u ('%s')", (UINT32)Index, Entry->Title);
 +      Status = UniXNUBootEntry (ImageHandle, &Config, &BootCopy);
 +      UnicodeSPrint (Ui.Notice, sizeof (Ui.Notice), L"'%s' returned: %r", Entry->Title, Status);
-+      UniXNULog ("tb710fu: default entry %u returned %r", (UINT32)Index, Status);
-+      gBS->SetWatchdogTimer (0, 0, 0, NULL);
-+      Countdown = FALSE;
++      UniXNULog ("tb710fu: default entry %u returned %r -> EfiResetCold", (UINT32)Index, Status);
++      gBS->Stall (2000000);
++      gRT->ResetSystem (EfiResetCold, Status, 0, NULL);
++      CpuDeadLoop ();
 +    }
++  } else {
++    UniXNULog ("tb710fu: no boot entries configured -> EfiResetCold");
++    gBS->Stall (2000000);
++    gRT->ResetSystem (EfiResetCold, EFI_NOT_FOUND, 0, NULL);
++    CpuDeadLoop ();
 +  }
    for ( ; ;) {
      Index  = UniXNUMenuRun (&Ui, &Config, Countdown);

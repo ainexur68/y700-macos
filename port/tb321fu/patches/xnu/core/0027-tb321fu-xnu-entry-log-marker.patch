@@ -33,7 +33,7 @@ build is required before any device use (S0/S1 only, no device evidence).
  	// Set low reset vector before attempting any loads
  	adrp	x0, EXT(LowExceptionVectorBase)@page
  	add		x0, x0, EXT(LowExceptionVectorBase)@pageoff
-@@ -876,4 +885,82 @@ arm_init_tramp:
+@@ -876,4 +885,98 @@ arm_init_tramp:
  
  //#include	"globals_asm.h"
  
@@ -63,39 +63,55 @@ build is required before any device use (S0/S1 only, no device evidence).
 +	mov	w13, #0x2000
 +	movk	w13, #0x0002, lsl #16			// 0x200000
 +	sub	w13, w13, #12				// capacity
++	cmp	w1, w13
++	b.hi	998f					// record larger than capacity
 +	ldr	w11, [x9, #4]				// start
 +	ldr	w12, [x9, #8]				// size
 +	cmp	w11, w13
 +	b.hs	998f
 +	cmp	w12, w13
-+	b.hs	998f
++	b.hi	998f
 +	add	w14, w12, w1
 +	cmp	w14, w13
 +	b.hi	5f					// record wraps around the tail
++	cbz	w1, 998f
 +	add	x14, x9, #12
 +	add	x14, x14, x12
-+	mov	x15, x1
++	mov	w15, w1
 +1:
 +	ldrb	w10, [x0], #1
 +	strb	w10, [x14], #1
-+	subs	x15, x15, #1
++	subs	w15, w15, #1
 +	b.ne	1b
 +	add	w12, w12, w1
 +	str	w12, [x9, #8]
 +	dsb	sy
 +	ret
-+5:	// wrap: first (capacity - size) bytes fill the tail, the rest the head
++5:	// wrap: first (capacity - size) bytes fill the tail at (12 + size),
++	// remaining bytes overwrite modulo capacity starting at (12 + start).
 +	sub	w14, w13, w12
++	cbz	w14, 7f
 +	add	x15, x9, #12
-+	add	x15, x15, x11
-+	mov	x16, x14
++	add	x15, x15, x12
++	mov	w16, w14
 +6:
 +	ldrb	w10, [x0], #1
 +	strb	w10, [x15], #1
-+	subs	x16, x16, #1
++	subs	w16, w16, #1
 +	b.ne	6b
-+	sub	w1, w1, w14
-+	add	w11, w11, w1
++7:
++	sub	w16, w1, w14
++	add	x15, x9, #12
++8:
++	ldrb	w10, [x0], #1
++	strb	w10, [x15, x11]
++	add	w11, w11, #1
++	cmp	w11, w13
++	b.lo	9f
++	mov	w11, wzr
++9:
++	subs	w16, w16, #1
++	b.ne	8b
 +	str	w11, [x9, #4]
 +	mov	w12, w13
 +	str	w12, [x9, #8]

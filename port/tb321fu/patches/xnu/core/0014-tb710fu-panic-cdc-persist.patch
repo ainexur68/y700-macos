@@ -50,7 +50,7 @@ diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
 index c3b6ac2..fed5fb4 100644
 --- a/osfmk/kern/debug.c
 +++ b/osfmk/kern/debug.c
-@@ -1370,6 +1370,19 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
+@@ -1370,6 +1370,20 @@ panic_trap_to_debugger(const char *panic_format_str, va_list *panic_args, unsign
  void __attribute__((noinline, optnone))
  panic_spin_forever(void)
  {
@@ -62,15 +62,16 @@ index c3b6ac2..fed5fb4 100644
 +		if (tb710fu_cdc_panic_drain(6000u)) {
 +			tb710fu_cdc_panic_loop();
 +		}
-+#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
-+		__asm__ volatile ("dsb sy\n\tmovz w0, #0x0009\n\tmovk w0, #0x8400, lsl #16\n\tmov x1, xzr\n\tmov x2, xzr\n\tmov x3, xzr\n\tsmc #0\n\tb ." ::: "x0", "x1", "x2", "x3");
-+#endif
 +	}
++#endif
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++	/* Always issue bounded PSCI SYSTEM_RESET on panic, even when CDC is disabled (e.g. xnu-early-minimal). */
++	__asm__ volatile ("dsb sy\n\tmovz w0, #0x0009\n\tmovk w0, #0x8400, lsl #16\n\tmov x1, xzr\n\tmov x2, xzr\n\tmov x3, xzr\n\tsmc #0\n\tb ." ::: "x0", "x1", "x2", "x3");
 +#endif
  	for (;;) {
  #if defined(__arm__) || defined(__arm64__)
  		/* On arm32, which doesn't have a WFE timeout, this may not return.  But that should be OK on this path. */
-@@ -1390,6 +1403,13 @@ panic_stackshot_release_lock(void)
+@@ -1390,6 +1404,13 @@ panic_stackshot_release_lock(void)
  static void
  kdp_machine_reboot_type(unsigned int type, uint64_t debugger_flags)
  {

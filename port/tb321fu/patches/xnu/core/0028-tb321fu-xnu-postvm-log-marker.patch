@@ -62,7 +62,7 @@ required before any device use (S0/S1 only, no device evidence).
 +		  ((unsigned int)ring[6] << 16) | ((unsigned int)ring[7] << 24);
 +	size   =  (unsigned int)ring[8]         | ((unsigned int)ring[9] << 8) |
 +		  ((unsigned int)ring[10] << 16) | ((unsigned int)ring[11] << 24);
-+	if ((start >= capacity) || (size > capacity)) {
++	if ((start >= capacity) || (size > capacity) || (length > capacity)) {
 +		return;
 +	}
 +	if ((size + (unsigned long)length) <= (unsigned long)capacity) {
@@ -76,9 +76,9 @@ required before any device use (S0/S1 only, no device evidence).
 +			ring[12 + size + index] = (unsigned char)record[index];
 +		}
 +		for (index = 0; index < (length - first); index++) {
-+			ring[12 + start + index] = (unsigned char)record[first + index];
++			ring[12 + start] = (unsigned char)record[first + index];
++			start = (start + 1u) % capacity;
 +		}
-+		start  = (start + (length - first)) % capacity;
 +		size   = capacity;
 +		ring[4]  = (unsigned char)(start);
 +		ring[5]  = (unsigned char)(start >> 8);

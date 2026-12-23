@@ -67,3 +67,17 @@
 解析器输出 `Y7E0001..Y7E0010` 诊断码。**这些是主机根据最后一个有效阶段推导的诊断码，不是 XNU 内核写出的 panic/failure code。** 例如 Y7E0004 表示最后到达 postvm、尚未观察到 kprint；Y7E0007 仅表示 bsd_init 已进入，不表示 root mount 或 launchd 成功。坏 header、checksum 错误和序号缺口分别有独立诊断。
 
 `tests/test_xnu_early_log_parser.py` 已加入 Preflight，验证正常六阶段、entry-only、mmupre、ring wrap、多次启动、checksum 错误、序号缺口和损坏 header。Preflight run 51226931605：**52 项 parser checks PASS**。目前没有真实 2 MiB 设备快照，故 parser 仍只有合成数据证据。
+
+## 7. 2026-12-23 环回绕、内存所有权与缓存一致性复核修复
+
+- **缓存一致性与内存所有权边界**：
+  1. `BootShim.S` (`0002`)：在 MMU 开启前初始化 `0xA2000000` `DBGC` 头并写入 `BOOTSHIM_TO_FD\n`，随后执行 `dc civac, x11; dsb sy` 将首行刷新到内存。
+  2. UEFI (`MemoryMapLib.c` + `0002`)：`Ramoops_Linux` (`0xA2000000..0xA2400000`) 映射为 `UNCACHED_UNBUFFERED_XN` (`EFI_MEMORY_UC`)，`RamoopsAppend` 仅在 `ExitBootServices` 前作为单一写者追加并在写完头后执行 `dsb sy`。
+  3. DarwinBoot (`0004`)：`DarwinEnter` 清 D-cache、无效化 I-cache、关闭 MMU/D/I-cache (`SCTLR_EL1` M/C/I=0) 并执行 `dsb sy; isb` 后跳转到 XNU。
+  4. XNU MMU-off (`0027`/`0029`)：`start_first_cpu` 与 `mmupre` 使用 PC 相对只读数据与字节写直接写入 `0xA2000000`（Device-nGnRnE），每条路径以 `dsb sy` 结束。
+  5. XNU post-VM (`0028`/`0030`)：`arm_vm_init()` 返回后通过 `ml_io_map(0xA2000000, 0x200000)` 映射一次并缓存 VA（`startup_phase < STARTUP_SUB_KMEM` 走 `pmap_map_bd` default 分支 `CACHE_ATTRINDX_DISABLE` / Device-nGnRE），不使用 `phystokv`，逐字节写并在更新头部后执行 `dsb sy`。
+  6. 外部回收：热复位（`PSCI SYSTEM_RESET 0x84000009`）回 Android `_a` 后，由 `scripts/capture_pstore_after_boot.sh` 通过只读 `adb exec-out cat /sys/fs/pstore/console-ramoops-0` 抢占回收，或用 `port/tb321fu/scripts/parse_xnu_early_log.py` 解析原始 2 MiB `DBGC` 快照。
+- **环回绕与 panic 复位缺陷修复**：
+  - 修复 `0027` 汇编 `tb321fu_early_log_append`：允许 `size == capacity` (`b.hi 998f`)，修正回绕分支先写 `12 + size` 再按 `capacity` 取模写 `12 + start`（之前误写 `12 + start` 且遗漏后半段并可能造成 `start >= capacity`）。
+  - 修复 `0028` C `tb710fu_early_log_append`：将 `ring[12 + start + index]` 改为逐字节 `start = (start + 1u) % capacity`，消除近缓冲区尾部的越界写风险，并由 ASan+UBSan 仿真测试覆盖。
+  - 修复 `0014` `panic_spin_forever()`：将 `PSCI SYSTEM_RESET` 移出 `#if defined(XNU_TB710FU_CDC)`，保证 `xnu-early-minimal`（无 CDC）下任何 panic 均能自动热复位。

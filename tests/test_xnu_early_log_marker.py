@@ -129,12 +129,15 @@ def test_entry_marker() -> None:
     check(not re.search(r'\bsp\b', code), 'MMU-off helper must not touch the stack')
     check(not re.search(r'\bx(19|2[0-8])\b', code),
           'MMU-off helper must stay inside x9-x16/x30')
-    check(code.count('strb') == 2 and code.count('ldrb') == 2,
-          'record copy must use byte stores/loads in both append paths')
+    check(code.count('strb') == 3 and code.count('ldrb') == 3,
+          'record copy must use byte stores/loads in linear, tail-fill, and wrap-head loops')
     check(code.count('dsb\tsy') == 2 and code.count('\tret') == 2,
           'append helper must end both paths with dsb sy + ret')
-    check('b.ne\t998f' in body and 'b.hs\t998f' in body,
-          'fail-closed skip path missing for sig/start/size')
+    check('b.ne\t998f' in body and 'b.hs\t998f' in body and 'b.hi\t998f' in body,
+          'fail-closed skip path missing for sig/start/size/length')
+    check('cmp\tw1, w13' in body and 'cbz\tw14, 7f' in body and
+          'strb\tw10, [x15, x11]' in body and 'mov\tw11, wzr' in body,
+          'assembly wrap path must fill tail at x12 and wrap start modulo capacity')
     # call site: guarded, physical resume address in x30, inserted right after
     # the x20/x21 bootstrap saves in start_first_cpu.
     guard_index = text.index('#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG')
@@ -225,6 +228,30 @@ def test_psci_reset_callers() -> None:
     check_direct_system_reset(exception, 'UEFI SEC exception reset')
     check_direct_system_reset(panic, 'XNU panic reset')
     check_direct_system_reset(early, 'XNU early trap reset')
+
+    # 0014 panic_spin_forever MUST issue PSCI SYSTEM_RESET even when
+    # XNU_TB710FU_CDC is disabled (e.g. xnu-early-minimal).
+    panic_spin_idx = panic.index('panic_spin_forever(void)')
+    panic_loop_idx = panic.index('for (;;)', panic_spin_idx)
+    panic_spin_body = panic[panic_spin_idx:panic_loop_idx]
+    cdc_end = panic_spin_body.index('+#endif\n+#if defined(XNU_TB710FU_EARLY_LOG)')
+    early_idx = panic_spin_body.index('+#if defined(XNU_TB710FU_EARLY_LOG)')
+    check(early_idx > cdc_end,
+          'XNU panic_spin_forever PSCI reset must not be nested inside XNU_TB710FU_CDC')
+
+    # BootShim _Dead fallback must reset via PSCI rather than looping forever.
+    dead_at = exception.index(' _Dead:')
+    dead_end = exception.index('\ndiff --git', dead_at)
+    dead_body = exception[dead_at:dead_end]
+    check(all(token in dead_body for token in (
+        'dsb   sy', 'movz  w0, #0x0009', 'movk  w0, #0x8400, lsl #16',
+        'mov   x1, xzr', 'mov   x2, xzr', 'mov   x3, xzr', 'smc   #0', 'b     .')),
+        'BootShim _Dead path must issue PSCI SYSTEM_RESET')
+
+    # UniXNU skip-second-menu patch must cold-reset if default boot fails or no entries exist.
+    skip_menu = (ROOT / 'port/tb321fu/firmware/patches/0005-unixnu-skip-second-menu.patch').read_text(encoding='utf-8')
+    check(skip_menu.count('gRT->ResetSystem (EfiResetCold') == 2,
+          '0005 skip-second-menu must EfiResetCold on failed default boot and empty config')
 
     # 0029 contains two distinct XNU direct-reset call paths: the shared
     # MMU-off trap helper and the opt-in arm_init stage reset hook. Check the
@@ -348,6 +375,8 @@ def run_c_behaviour(c_body: str) -> None:
         'bsdini6': c_string(record('bsdini', 6)),
         'postvm7': c_string(record('postvm', 7)),
         'postvm8': c_string(record('postvm', 8)),
+        'postvm9': c_string(record('postvm', 9)),
+        'postvm10': c_string(record('postvm', 10)),
     }
     main = '''
 int main(void) {
@@ -389,6 +418,30 @@ int main(void) {
         REQUIRE(fake_ring[12 + 5 + i] == (unsigned char)expected["postvm8"][10 + i]);
     }
 
+    /* full-ring wrap right at end of physical buffer (must wrap modulo capacity without OOB) */
+    ring_reset(capacity - 5, capacity, "", 0);
+    tb710fu_early_log_marker("postvm");
+    REQUIRE(ring_size() == capacity);
+    REQUIRE(ring_start() == 37);
+    for (unsigned i = 0; i < 5; i++) {
+        REQUIRE(fake_ring[12 + capacity - 5 + i] == (unsigned char)expected["postvm9"][i]);
+    }
+    for (unsigned i = 0; i < 37; i++) {
+        REQUIRE(fake_ring[12 + i] == (unsigned char)expected["postvm9"][5 + i]);
+    }
+
+    /* full-ring wrap at end of buffer starting 10 bytes from tail */
+    ring_reset(capacity - 10, capacity, "", 0);
+    tb710fu_early_log_marker("postvm");
+    REQUIRE(ring_size() == capacity);
+    REQUIRE(ring_start() == 32);
+    for (unsigned i = 0; i < 10; i++) {
+        REQUIRE(fake_ring[12 + capacity - 10 + i] == (unsigned char)expected["postvm10"][i]);
+    }
+    for (unsigned i = 0; i < 32; i++) {
+        REQUIRE(fake_ring[12 + i] == (unsigned char)expected["postvm10"][10 + i]);
+    }
+
     /* corrupt header: fail closed, UEFI content untouched */
     ring_reset(0, 10, "UEFI-TAIL\\n", 10);
     fake_ring[0] = 0x00;
@@ -413,6 +466,7 @@ int main(void) {
         source.write_text(C_HARNESS_PRELUDE + simulated + main, encoding='utf-8')
         binary = work / 'early_log'
         build = subprocess.run([COMPILER, '-std=c11', '-Wall', '-Wextra', '-Werror',
+                                '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
                                 str(source), '-o', str(binary)],
                                capture_output=True, text=True)
         check(build.returncode == 0, 'C marker harness failed to compile: %s' % build.stderr[-500:])
