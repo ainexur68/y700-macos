@@ -117,6 +117,11 @@ def main():
     command(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-fsanitize=address,undefined',
              '-fno-omit-frame-pointer', log_test, '-o', log_binary], ROOT, output / 'ramoops-test-build.log')
     command([log_binary], ROOT, output / 'ramoops-test.log')
+    psci_test = ROOT / 'firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/Tb321fuResetSystemLib/Test/psci_host.c'
+    psci_binary = output / 'psci-host'
+    command(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-fsanitize=address,undefined',
+             '-fno-omit-frame-pointer', psci_test, '-o', psci_binary], ROOT, output / 'psci-test-build.log')
+    command([psci_binary], ROOT, output / 'psci-test.log')
     patch_series(source, groups['unixnu'], check_only=False)
     patch_series(uefi, groups['simplefb'], check_only=False)
     shutil.copytree(ROOT / 'firmware/overlay', uefi, dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
