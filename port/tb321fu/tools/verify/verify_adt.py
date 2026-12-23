@@ -158,10 +158,10 @@ def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_com
     else:
         arm_io_props, arm_io_children = arm_io_node
         ranges_raw = arm_io_props.get("ranges", b"")
-        ranges_has_gic = ranges_contains_u64(ranges_raw, SM8650_GIC_WINDOW_PHYS)
+        ranges_has_gic = ranges_contains_u64(ranges_raw, SM8650_ARM_IO_WINDOW_BASE)
         if not ranges_has_gic:
             failures.append(
-                f"/arm-io/ranges missing SM8650 GIC physical window 0x{SM8650_GIC_WINDOW_PHYS:x}"
+                f"/arm-io/ranges missing SM8650 GIC physical window 0x{SM8650_ARM_IO_WINDOW_BASE:x}"
             )
 
         intc_matches = [c for c in arm_io_children if node_name(c) == "intc"]
