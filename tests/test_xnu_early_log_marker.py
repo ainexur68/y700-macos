@@ -221,15 +221,20 @@ def test_psci_reset_callers() -> None:
     check_direct_system_reset(early, 'XNU early trap reset')
 
     # 0029 contains two distinct XNU direct-reset call paths: the shared
-    # MMU-off exception/parser trap helper and the opt-in arm_init stage
-    # reset hook. Check the inline C asm independently; checking the helper
-    # alone would let a future edit regress the second caller unnoticed.
+    # MMU-off trap helper and the opt-in arm_init stage reset hook. Check the
+    # inline C asm independently; checking only the helper misses this caller.
     reset_patch = P_RESET.read_text(encoding='utf-8')
     reset_body = added(P_RESET)
-    check(len(re.findall(r'\\bsmc\\s+#0', reset_body)) == 2,
+    check(len(re.findall(r'\bsmc\s+#0', reset_body)) == 2,
           'XNU early reset patch must retain exactly the trap helper and arm_init direct SMC sites')
-    maybe_reset = re.search(
-        r'(?s)tb321fu_early_maybe_reset\\(int threshold\\).*?^\\+}\\s*
+    inline_reset = ('dsb sy\\n\\tmovz w0, #0x0009\\n\\tmovk w0, #0x8400, lsl #16\\n'
+                    'mov x1, xzr\\n\\tmov x2, xzr\\n\\tmov x3, xzr\\n\\tsmc #0\\n\\tb .')
+    check('tb321fu_early_maybe_reset(int threshold)' in reset_patch and
+          inline_reset in reset_patch,
+          'arm_init opt-in reset must independently DSB and clear x1-x3 before SYSTEM_RESET')
+    check('tb321fu_early_maybe_reset(1);' in reset_patch and
+          'tb321fu_early_maybe_reset(2);' in reset_patch,
+          'postvm/kprint opt-in reset thresholds must both remain wired')
 
 def test_postvm_marker() -> None:
     if not P_POSTVM.is_file():
