@@ -67,6 +67,9 @@ Sources inspected at the exact pins in `port/tb321fu/upstream.lock.json`:
 
 ### 4.1 `darwinboot-memory-size` and excluded ranges
 
+The window length is not a fixed physical base. Pinned `DarwinWindowStart()` scans the final EFI map for a free ConventionalMemory run that can hold the allocated head at the kernel's required block offset, then ranks candidate spans by usable bytes inside the full window and breaks ties by lower physical address. Thus the 5 GiB `RAM_High` descriptor is the obvious full-usable 5 GiB candidate in the current source map, but the actual `boot_args.physBase` must be read from the selected runtime map/log; it is not encoded by `owned_memory_size`.
+
+
 The ADT generator writes `darwinboot-memory-size` from `owned_memory_size`. When `darwinboot-memory-excluded` is present, DarwinBoot uses the span allocator: it chooses a window of that size, allocates only the head, then calculates excluded intervals from the final EFI memory map. `boot_args.MemorySizeActual` is set to `WindowSize - ExcludedBytes`.
 
 The XNU excluded-range patch treats those intervals as holes **inside** the managed `boot_args.physBase/memSize` span. Excluded pages retain page-array positions but are not mapped in the physical aperture, are skipped by the boot allocator, never reach the free list, fail `pmap_valid_page()`, and are left out of `max_mem`/sane-size accounting. This is distinct from an EFI descriptor type and distinct from memory outside the span.
