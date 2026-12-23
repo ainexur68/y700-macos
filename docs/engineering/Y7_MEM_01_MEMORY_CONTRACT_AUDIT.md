@@ -57,7 +57,44 @@ The existing memory-map report identifies `dram-base=0x80000000` plus `dram-size
 | Dynamic reserved-memory requests are parsed but unresolved | FDT parser implementation/tests and Y7-MEM-01 backlog | Require post-allocation live FDT or authoritative allocator output before treating dynamic reservations as physical intervals. |
 | UEFI memory descriptors are provisional for portions of the low map and high bank layout | MemoryMapLib comments + platform report | Obtain two clean matching live FDT captures and reconcile `/memory`, `/reserved-memory`, EFI descriptors, and the actual DarwinBoot ExitBootServices map. |
 
-## 4. Safe invariants for the next implementation step
+## 4. Pinned implementation semantics now verified
+
+Sources inspected at the exact pins in `port/tb321fu/upstream.lock.json`:
+
+- UniXNU `0c1bac3d51a3009dca1708b15a5198f4b43d057a`, `scripts/unixnu/devicetree.py`
+- DarwinBoot `5243c68ec332a227fe3680cd5da6d5a0e127035c`, `DarwinBootPkg/Driver/DarwinBoot.c`
+- XNU profile patches in UniXNU `macos-27.3-26C5035r`: `window-memory-excluded-ranges.patch`, `window-outside-memory-adoption.patch`
+
+### 4.1 `darwinboot-memory-size` and excluded ranges
+
+The ADT generator writes `darwinboot-memory-size` from `owned_memory_size`. When `darwinboot-memory-excluded` is present, DarwinBoot uses the span allocator: it chooses a window of that size, allocates only the head, then calculates excluded intervals from the final EFI memory map. `boot_args.MemorySizeActual` is set to `WindowSize - ExcludedBytes`.
+
+The XNU excluded-range patch treats those intervals as holes **inside** the managed `boot_args.physBase/memSize` span. Excluded pages retain page-array positions but are not mapped in the physical aperture, are skipped by the boot allocator, never reach the free list, fail `pmap_valid_page()`, and are left out of `max_mem`/sane-size accounting. This is distinct from an EFI descriptor type and distinct from memory outside the span.
+
+### 4.2 `darwinboot-memory-outside` and `outside-kept`
+
+DarwinBoot's pinned `Boot()` calls `DarwinOutsideRanges()` on the final EFI map, with a minimum run of 64 KiB and 1 MiB alignment, and writes the result into `darwinboot-memory-outside`. It refreshes that table immediately before `ExitBootServices`; the accepted map is the one XNU consumes.
+
+The XNU outside-adoption patch:
+- accepts only listed runs whose base is at or above `gDramBase` and whose end is below `gPhysBase`;
+- subtracts `darwinboot-memory-outside-kept` intervals from those free runs;
+- adopts remaining pages one by one after VM startup, mapping and probing each page; a refused load stops adoption of the rest of that run;
+- supports `memory-outside=0` as a runtime opt-out.
+
+Therefore this table is not a second contiguous DRAM declaration and is not equivalent to the window's excluded table. EFI ConventionalMemory is only the candidate source; XNU's DRAM lower bound, window upper bound, kept intervals, and page probe all further constrain actual adoption.
+
+### 4.3 Consequences for the two current outside-reserved entries
+
+- `0xd0000000:0x10000` lies inside the current `DXE_Heap` descriptor `[0xb8000000, 0xd3000000)`, which is `Conv`. It is therefore a concrete use-case for `outside-kept`: if DarwinBoot lists the free run, XNU must leave this fixed-address subrange alone.
+- `0xa6100000:0xf00000` is the current `DBI_Dump` descriptor, explicitly `NoHob / MMAP_IO`, not ConventionalMemory. It should not appear as a free run in DarwinBoot's outside table under the current descriptor map. Its presence in `outside-kept` is consequently redundant for this map; keep it for now, but flag it for review against the actual final EFI map rather than claiming it protects a current free run.
+
+### 4.4 DRAM envelope and multi-bank limitation
+
+The pinned UniXNU ADT generator reads root-level enabled `device_type = "memory"` nodes and currently requires exactly one such node with exactly one `reg` tuple. It derives `dram-base` and `dram-size` directly from that tuple. This implementation cannot faithfully encode a multi-bank physical topology as separate ranges; a source FDT with multiple banks is rejected by this generator rather than merged.
+
+The XNU outside-adoption patch uses `gDramBase` as the lower bound for outside candidates. Other XNU code also consumes the global DRAM envelope for address classification. Thus the 768 GiB `dram-size` remains unsafe, and the installed 12 GiB capacity cannot be substituted for a contiguous `reg` size. Supporting multiple banks requires an explicit ADT/XNU representation change, not arithmetic in the current generator.
+
+## 5. Safe invariants for the next implementation step
 
 - Keep all current physical addresses unchanged until the pinned implementation semantics and device FDT evidence are available.
 - Add host checks only for source-provable invariants: exact range arithmetic, descriptor overlap, profile parity, and exact mapping of declared outside-reserved intervals to reviewed owner records.
@@ -66,9 +103,9 @@ The existing memory-map report identifies `dram-base=0x80000000` plus `dram-size
 - Do not equate EFI ConventionalMemory with XNU-usable memory without following the exact DarwinBoot/UniXNU/XNU transformation.
 - Keep device qualification false until a clean live FDT, accepted EFI memory map, and XNU-side memory diagnostics are captured.
 
-## 5. Next source-level closure
+## 6. Next source-level closure
 
-1. Read the exact pinned UniXNU/DarwinBoot implementation for `owned_memory_size`, `owned_memory_excluded_ranges`, `owned_memory_outside_ranges`, `owned_memory_outside_reserved`, and ADT `dram-base/dram-size` handling.
-2. Trace how DarwinBoot constructs the excluded/outside tables from the final EFI memory map and how UniXNU's XNU patch consumes them.
-3. Add a regression fixture for the two current outside-reserved entries, including the intentionally non-descriptor D0000000 interval, only after the source semantics are established.
+1. Add fixtures that model final EFI ConventionalMemory runs and apply the pinned outside-kept subtraction semantics to both current entries.
+2. Verify the exact EFI descriptor output produced by MemoryMapLib/HOB construction; in particular, confirm that the D0000000 subrange remains inside a free DXE_Heap run at ExitBootServices.
+3. Design a truthful multi-bank ADT representation only after specifying the corresponding XNU consumer; do not widen the current single-reg generator's range.
 4. Keep the native XNU build independent of strict prelink and large IPSW/kernelcache inputs.
