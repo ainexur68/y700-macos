@@ -49,6 +49,34 @@ def main():
     }
     for name, pair in expected.items():
         require((by_name[name]['base'], by_name[name]['size']) == pair, 'Critical region changed: ' + name)
+
+    # Keep the complete EFI ConventionalMemory source set explicit: DarwinBoot
+    # chooses its span from the final map, and outside-memory adoption can see
+    # low ConventionalMemory runs as well as the three high-address runs.
+    expected_conventional = {
+        'RAM_Low0': (0x84A00000, 0x02100000),
+        'RAM_Low1': (0xA8000000, 0x04300000),
+        'RAM_Low2': (0xB0400000, 0x07C00000),
+        'DXE_Heap': (0xB8000000, 0x1B000000),
+        'RAM_Low3': (0xE1BB0000, 0x11C50000),
+        'RAM_Mid0': (0x880000000, 0x2FB00000),
+        'RAM_Mid1': (0x8B0000000, 0x09F00000),
+        'RAM_High': (0x8C0000000, 0x140000000),
+    }
+    actual_conventional = {r['name']: (r['base'], r['size']) for r in regions if r['kind'] == 'Conv'}
+    require(actual_conventional == expected_conventional,
+            'EFI ConventionalMemory descriptor set changed; re-audit DarwinBoot window/outside selection')
+    outside_kept = [tuple(int(value, 0) for value in item.split(':'))
+                    for item in board_config.get('payload', {}).get('adt', {}).get('owned_memory_outside_reserved', [])]
+    require(outside_kept == [(0xA6100000, 0xF00000), (0xD0000000, 0x10000)],
+            'Outside-kept list changed; re-audit XNU outside-memory ownership')
+    dbi = by_name['DBI_Dump']
+    require((dbi['base'], dbi['size']) == outside_kept[0] and dbi['kind'] != 'Conv',
+            'DBI_Dump outside-kept entry is not backed by the reviewed non-Conventional descriptor')
+    dxe = by_name['DXE_Heap']
+    require(dxe['base'] <= outside_kept[1][0] and
+            outside_kept[1][0] + outside_kept[1][1] <= dxe['base'] + dxe['size'],
+            'D0000000 outside-kept interval must remain inside DXE_Heap ConventionalMemory')
     require(by_name['DXE_Heap']['base'] + by_name['DXE_Heap']['size'] == 0xD3000000, 'DXE heap must stop before reference rmtfs')
     protected = [
         ('mpss_dsm', 0x86B00000, 0x14500000),
