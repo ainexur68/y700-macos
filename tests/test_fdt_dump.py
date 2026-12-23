@@ -51,7 +51,7 @@ def _fdt(root: dict) -> bytes:
     return header + reserve + bytes(structure) + bytes(strings)
 
 
-def _sample_fdt(*, malformed_reg: bool = False, duplicate_cpu: bool = False, missing_cpu_reg: bool = False, invalid_dynamic_alignment: bool = False) -> bytes:
+def _sample_fdt(*, malformed_reg: bool = False, duplicate_cpu: bool = False, missing_cpu_reg: bool = False, invalid_dynamic_alignment: bool = False, dynamic_also_reg: bool = False) -> bytes:
     cells = lambda *values: struct.pack(f">{len(values)}I", *values)
     memory0 = _node("memory@80000000", {
         "device_type": b"memory\0",
@@ -75,6 +75,7 @@ def _sample_fdt(*, malformed_reg: bool = False, duplicate_cpu: bool = False, mis
             "status": b"disabled\0",
         }),
         _node("dynamic-pool", {
+            **({"reg": cells(0, 0x92000000, 0, 0x02000000)} if dynamic_also_reg else {}),
             "size": cells(0, 0x02000000),
             "alignment": cells(0, 0x100000 if not invalid_dynamic_alignment else 0x180000),
             "alloc-ranges": cells(0, 0x90000000, 0, 0x10000000),
@@ -195,6 +196,10 @@ class FdtDumpTests(unittest.TestCase):
     def test_invalid_dynamic_reserved_memory_alignment_is_rejected(self) -> None:
         with self.assertRaisesRegex(FdtDumpError, "alignment must be a non-zero power of two"):
             parse_dump(pack_dump(_sample_fdt(invalid_dynamic_alignment=True)))
+
+    def test_reserved_memory_reg_and_size_are_mutually_exclusive(self) -> None:
+        with self.assertRaisesRegex(FdtDumpError, "must not contain both reg and size"):
+            parse_dump(pack_dump(_sample_fdt(dynamic_also_reg=True)))
 
     def test_768_gib_placeholder_is_rejected(self) -> None:
         with self.assertRaisesRegex(FdtDumpError, "768 GiB placeholder"):
