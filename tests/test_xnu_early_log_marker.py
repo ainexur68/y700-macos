@@ -239,7 +239,7 @@ def test_postvm_marker() -> None:
     stage_patch = P_STAGE.read_text(encoding='utf-8')
     check('-static unsigned int tb710fu_early_log_seq = 2;\n+static unsigned int tb710fu_early_log_seq = 3;' in stage_patch,
           'final C writer sequence must start at seq=03 after mmupre')
-    check('-static void\n+void\ntb710fu_early_log_marker' in stage_patch,
+    check('-static void\n+void\n tb710fu_early_log_marker' in stage_patch,
           'stage marker helper must be externally callable by bsd_init')
     for stage, context in (
             ('postvm', r'\tboot_progress_stage\("arm_vm_init returned"\);'),
