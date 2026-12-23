@@ -36,6 +36,7 @@ PATCH_DIR = ROOT / 'port/tb321fu/patches/xnu/core'
 P_ENTRY = PATCH_DIR / '0027-tb321fu-xnu-entry-log-marker.patch'
 P_POSTVM = PATCH_DIR / '0028-tb321fu-xnu-postvm-log-marker.patch'
 P_RESET = PATCH_DIR / '0029-tb321fu-early-sflags-and-trap-reset.patch'
+P_STAGE = PATCH_DIR / '0030-tb321fu-xnu-stage-markers.patch'
 UEFI_PATCH = ROOT / 'port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch'
 DEFCONFIG = ROOT / 'port/tb321fu/configs/tb321fu_macos_defconfig'
 SERIES = PATCH_DIR / 'series'
@@ -155,6 +156,10 @@ def test_series_and_defconfig() -> None:
               'post-VM patch must follow the entry patch in the series')
     else:
         SKIP_NOTES.append('0028 not present yet; post-VM checks skipped')
+    check(P_RESET.name in series, 'core series missing the pre-MMU/reset checkpoint patch')
+    check(P_STAGE.name in series, 'core series missing the ARM/BSD stage marker patch')
+    check(series.index(P_STAGE.name) == series.index(P_RESET.name) + 1,
+          'stage marker patch must follow the reset/checkpoint patch')
     flags = DEFCONFIG.read_text(encoding='utf-8')
     check('-DXNU_TB710FU_EARLY_LOG=1' in flags,
           'board defconfig must opt into XNU_TB710FU_EARLY_LOG')
@@ -205,7 +210,12 @@ def test_postvm_marker() -> None:
     check(not re.search(r'phystokv\s*\(', body), 'C path must not call phystokv')
     check('__asm__ volatile("dsb sy"' in body, 'C path must issue dsb sy before returning')
     check('static unsigned int tb710fu_early_log_seq = 2;' in body,
-          'C sequence must continue after the entry marker (seq=02)')
+          'base C writer sequence must start at seq=02 before the mmupre normalization patch')
+    stage_patch = P_STAGE.read_text(encoding='utf-8')
+    check('-static unsigned int tb710fu_early_log_seq = 2;\n+static unsigned int tb710fu_early_log_seq = 3;' in stage_patch,
+          'final C writer sequence must start at seq=03 after mmupre')
+    check('-static void\n+void\ntb710fu_early_log_marker' in stage_patch,
+          'stage marker helper must be externally callable by bsd_init')
     for stage, context in (
             ('postvm', r'\tboot_progress_stage\("arm_vm_init returned"\);'),
             ('kprint', r'\tkprintf\("kprintf initialized\\n"\);')):
@@ -214,7 +224,11 @@ def test_postvm_marker() -> None:
         check(re.search(pattern, text) is not None,
               '%s marker hook missing or misplaced in arm_init.c' % stage)
     if COMPILER:
-        run_c_behaviour(body)
+        final_body = body.replace('static unsigned int tb710fu_early_log_seq = 2;',
+                                  'static unsigned int tb710fu_early_log_seq = 3;')
+        final_body = final_body.replace('static void\\ntb710fu_early_log_marker',
+                                        'void\\ntb710fu_early_log_marker')
+        run_c_behaviour(final_body)
     else:
         SKIP_NOTES.append('no C compiler; C behaviour simulation skipped')
 
