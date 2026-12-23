@@ -395,29 +395,30 @@ int main(void) {
 
 
 def test_apply_against_pinned() -> None:
-    start_s = os.environ.get('TB321FU_XNU_START_S')
-    arm_init = os.environ.get('TB321FU_XNU_ARM_INIT')
-    if not start_s or not arm_init:
-        SKIP_NOTES.append('pinned XNU files not provided; patch --dry-run check skipped')
+    sources = {
+        'osfmk/arm64/start.s': os.environ.get('TB321FU_XNU_START_S'),
+        'osfmk/arm/arm_init.c': os.environ.get('TB321FU_XNU_ARM_INIT'),
+        'bsd/kern/bsd_init.c': os.environ.get('TB321FU_XNU_BSD_INIT'),
+        'makedefs/MakeInc.def': os.environ.get('TB321FU_XNU_MAKEINC_DEF'),
+    }
+    if not all(sources.values()):
+        SKIP_NOTES.append('pinned XNU files not provided; local patch-stack apply skipped')
         return
     if not shutil.which('patch'):
-        SKIP_NOTES.append('patch(1) missing; dry-run check skipped')
+        SKIP_NOTES.append('patch(1) missing; local patch-stack apply skipped')
         return
     with tempfile.TemporaryDirectory(prefix='tb321fu-xnu-apply-') as tmp:
         tree = Path(tmp)
-        (tree / 'osfmk/arm64').mkdir(parents=True)
-        (tree / 'osfmk/arm').mkdir(parents=True)
-        shutil.copy(start_s, tree / 'osfmk/arm64/start.s')
-        shutil.copy(arm_init, tree / 'osfmk/arm/arm_init.c')
-        for patch_path, target in ((P_ENTRY, 'osfmk/arm64/start.s'),
-                                   (P_POSTVM, 'osfmk/arm/arm_init.c') if P_POSTVM.is_file()
-                                   else (None, None)):
-            if patch_path is None:
-                continue
-            run = subprocess.run(['patch', '-p1', '--dry-run', '-i', str(patch_path)],
-                                 cwd=str(tree), capture_output=True, text=True)
+        for relative, source in sources.items():
+            target = tree / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(source, target)
+        for patch_path in (P_ENTRY, P_POSTVM, P_RESET, P_STAGE):
+            run = subprocess.run(
+                ['patch', '--batch', '--forward', '-p1', '-i', str(patch_path)],
+                cwd=str(tree), capture_output=True, text=True)
             check(run.returncode == 0,
-                  'patch --dry-run failed for %s: %s%s' % (patch_path.name, run.stdout, run.stderr))
+                  'patch apply failed for %s: %s%s' % (patch_path.name, run.stdout, run.stderr))
 
 
 def main() -> int:
