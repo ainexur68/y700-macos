@@ -173,11 +173,11 @@ def test_psci_reset_callers() -> None:
     check('mov x1, xzr' in panic and 'mov x2, xzr' in panic and 'mov x3, xzr' in panic,
           'XNU panic reset must clear x1-x3')
     early = P_ENTRY.read_text(encoding='utf-8') + P_POSTVM.read_text(encoding='utf-8')
-    check(re.search(r'mov\\s+x1,\\s*xzr', early) is not None,
+    check(re.search(r'mov\s+x1,\s*xzr', early) is not None,
           'XNU early reset paths must clear x1')
-    check(re.search(r'mov\\s+x2,\\s*xzr', early) is not None,
+    check(re.search(r'mov\s+x2,\s*xzr', early) is not None,
           'XNU early reset paths must clear x2')
-    check(re.search(r'mov\\s+x3,\\s*xzr', early) is not None,
+    check(re.search(r'mov\s+x3,\s*xzr', early) is not None,
           'XNU early reset paths must clear x3')
 
 
