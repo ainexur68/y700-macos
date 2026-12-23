@@ -52,6 +52,21 @@ jobs:
             port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/Tb321fuResetSystemLib/Test/psci_host.c \
             -o /tmp/tb321fu-psci-host
           /tmp/tb321fu-psci-host
+      - name: Fetch exact pinned XNU files for local patch-stack test
+        env:
+          XNU_REV: ac9718fb1af618d5ce8678d0dc6e8a58f252216f
+        run: |
+          set -euo pipefail
+          root="$GITHUB_WORKSPACE/port/tb321fu/.work/xnu-patch-check"
+          mkdir -p "$root/osfmk/arm64" "$root/osfmk/arm" "$root/bsd/kern" "$root/makedefs"
+          base="https://raw.githubusercontent.com/apple-oss-distributions/xnu/$XNU_REV"
+          for path in osfmk/arm64/start.s osfmk/arm/arm_init.c bsd/kern/bsd_init.c makedefs/MakeInc.def; do
+            curl --fail --silent --show-error --location --retry 3 "$base/$path" -o "$root/$path"
+          done
+          echo "TB321FU_XNU_START_S=$root/osfmk/arm64/start.s" >> "$GITHUB_ENV"
+          echo "TB321FU_XNU_ARM_INIT=$root/osfmk/arm/arm_init.c" >> "$GITHUB_ENV"
+          echo "TB321FU_XNU_BSD_INIT=$root/bsd/kern/bsd_init.c" >> "$GITHUB_ENV"
+          echo "TB321FU_XNU_MAKEINC_DEF=$root/makedefs/MakeInc.def" >> "$GITHUB_ENV"
       - name: Test UEFI ramoops writer and XNU early log protocol
         run: |
           python3 tests/test_uefi_ramoops_writer.py
