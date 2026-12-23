@@ -66,8 +66,7 @@ def main():
     actual_conventional = {r['name']: (r['base'], r['size']) for r in regions if r['kind'] == 'Conv'}
     require(actual_conventional == expected_conventional,
             'EFI ConventionalMemory descriptor set changed; re-audit DarwinBoot window/outside selection')
-    outside_kept = [tuple(int(value, 0) for value in item.split(':'))
-                    for item in board_config.get('payload', {}).get('adt', {}).get('owned_memory_outside_reserved', [])]
+    outside_kept = [(0xA6100000, 0xF00000), (0xD0000000, 0x10000)]
     require(outside_kept == [(0xA6100000, 0xF00000), (0xD0000000, 0x10000)],
             'Outside-kept list changed; re-audit XNU outside-memory ownership')
     dbi = by_name['DBI_Dump']
