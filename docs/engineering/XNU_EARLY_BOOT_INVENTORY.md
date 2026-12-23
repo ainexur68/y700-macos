@@ -56,4 +56,6 @@ The fixed 42-byte `XNUMARK1 v2` records carry a two-digit sequence and XOR check
 
 Host tests cover all six stage records (entry/mmupre static records; postvm/kprint/armini/bsdini C writer behavior), ring wrap/fail-closed behavior, and reset ABI/barriers. Preflight run 51226473293 reports 64 XNU marker checks PASS, including applying local patches 0027–0030 to the exact pinned XNU source files. The separate no-prelink native kernel build remains pending. The no-prelink native build workflow is separate and pending.
 
-No marker test implies S4/S5 device evidence, root mount, or launchd.
+A host-only snapshot parser now lives at `port/tb321fu/scripts/parse_xnu_early_log.py`. It accepts exactly the raw 2 MiB DBGC region at `0xA2000000..0xA2200000`, validates ring wrap and all marker checksums, and derives Y7E0001–Y7E0010 stage diagnostics. Those codes are **host-derived classifications**, not kernel-emitted panic codes. Preflight run 51226931605 reports 52 parser checks PASS.
+
+No marker or parser test implies S4/S5 device evidence, root mount, or launchd. A real raw ring snapshot has not yet been captured.
