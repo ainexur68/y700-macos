@@ -10,13 +10,12 @@ on:
       - 'port/tb321fu/scripts/build-corecrypto-14.py'
       - 'port/tb321fu/scripts/build-tb710fu-armcpu.py'
       - 'port/tb321fu/upstream.lock.json'
-      - '.github/workflows/xnu-early-minimal.yml'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: tb321fu-xnu-early-minimal
-  cancel-in-progress: false
+  group: tb321fu-xnu-early-minimal-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
