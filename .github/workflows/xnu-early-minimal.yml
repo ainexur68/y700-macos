@@ -28,7 +28,7 @@ defaults:
     working-directory: port/tb321fu
 jobs:
   kernel:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - name: Check out device repository
