@@ -52,6 +52,10 @@ from verify_adt import inspect_adt as inspect_gic_adt  # noqa: E402
 sys.path.insert(0, str(ROOT / 'scripts'))
 import payload_checks  # noqa: E402
 from fdt_dump import validate_dram_window  # noqa: E402
+from hardware_facts import (  # noqa: E402
+    validate_cpu_topology,
+    validate_optional_timebase_frequency,
+)
 
 PAGE = 4096
 HEADER_MAGIC = b'VNDRBOOT'
@@ -213,54 +217,75 @@ def fdt_blob(root: dict) -> bytes:
     return header + reserve + bytes(structure) + bytes(strings)
 
 
-def minimal_dtb(dram_base: int, dram_size: int, timebase: int) -> bytes:
-    # Do not ship the historical 768-GiB placeholder. This guard is not a
-    # claim that any other single span describes the fragmented physical map.
+def minimal_dtb(
+    dram_base: int,
+    dram_size: int,
+    timebase_frequency_hz: int | None,
+    *,
+    cpu_affinities: list[int] | None,
+    cpu_compatibles: list[str] | None,
+    cluster_types: list[str | None] | None = None,
+) -> bytes:
+    """Build a minimal FDT only from explicit, reviewed hardware facts.
+
+    The production caller intentionally passes no CPU/timebase facts today,
+    so this function fails closed until a clean live FDT is captured and
+    reviewed. It must never invent affinity, cluster type, or counter rate.
+    """
+    cpu_nodes = validate_cpu_topology(cpu_affinities, cpu_compatibles, cluster_types)
+    timebase_frequency_hz = validate_optional_timebase_frequency(timebase_frequency_hz)
+    # This is only a single-span guard. A complete generator must consume the
+    # full memory-bank and reserved-memory lists from the reviewed live FDT.
     validate_dram_window(dram_base, dram_size)
+
     cpus = []
-    # 8 affinity instances reported by the real SOC: 2 mid-core + 5 little + 1 prime.
-    affinities = [0x100, 0x100, *([0x200] * 5), 0x0]
-    for index, affinity in enumerate(affinities):
+    for index, cpu_facts in enumerate(cpu_nodes):
+        affinity = cpu_facts["mpidr_affinity"]
+        props = {
+            "device_type": "cpu",
+            "reg": [affinity >> 32, affinity & 0xFFFFFFFF],
+            "compatible": cpu_facts["compatible"],
+            "enable-method": "psci",
+        }
+        if cpu_facts["cluster_type"] is not None:
+            props["unixnu,cluster-type"] = cpu_facts["cluster_type"]
         cpus.append({
-            'name': f'cpu@{index:x}',
-            'props': {
-                'device_type': 'cpu',
-                'reg': [0, affinity, 0],
-                'compatible': 'arm,arm-v8',
-                'unixnu,cluster-type': 'P' if affinity == 0 else 'E',
-            },
+            "name": f"cpu@{affinity:x}",
+            "props": props,
         })
+
+    cpus_props = {
+        "#address-cells": 2,
+        "#size-cells": 0,
+    }
+    if timebase_frequency_hz is not None:
+        cpus_props["timebase-frequency"] = timebase_frequency_hz
+
     return fdt_blob({
-        'name': '',
-        'props': {
-            'model': 'Lenovo Legion Y700 Gen 3 (TB321FU)',
-            'compatible': 'lenovo,tb321fu',
-            '#address-cells': 2,
-            '#size-cells': 2,
+        "name": "",
+        "props": {
+            "model": "Lenovo Legion Y700 Gen 3 (TB321FU)",
+            "compatible": "lenovo,tb321fu",
+            "#address-cells": 2,
+            "#size-cells": 2,
         },
-        'children': [
-            {'name': 'memory', 'props': {
-                'device_type': 'memory',
-                'reg': [0, dram_base, dram_size >> 32, dram_size & 0xffffffff],
+        "children": [
+            {"name": "memory", "props": {
+                "device_type": "memory",
+                "reg": [0, dram_base, dram_size >> 32, dram_size & 0xFFFFFFFF],
             }},
-            {'name': 'cpus', 'props': {
-                '#address-cells': 2,
-                '#size-cells': 1,
-                'timebase-frequency': timebase,
-            }, 'children': cpus},
-            {'name': 'psci', 'props': {'method': 'smc'}},
-            # SM8650 upstream DTS: GICD 0x17100000/64 KiB, GICR
-            # 0x17180000/2 MiB, redistributor stride 0x40000.
-            # UniXNU exports this node as /arm-io/intc; its arm-io
-            # window is aligned down to 16 MiB by devicetree.generate().
-            {'name': 'interrupt-controller@17100000', 'props': {
-                'compatible': 'arm,gic-v3',
-                'reg': [0, 0x17100000, 0, 0x10000,
+            {"name": "cpus", "props": cpus_props, "children": cpus},
+            {"name": "psci", "props": {"method": "smc"}},
+            # Static SM8650 GIC register windows remain subject to the ADT
+            # verifier; this does not replace the live FDT's arm-io mapping.
+            {"name": "interrupt-controller@17100000", "props": {
+                "compatible": "arm,gic-v3",
+                "reg": [0, 0x17100000, 0, 0x10000,
                         0, 0x17180000, 0, 0x200000],
-                'redistributor-stride': [0, 0x40000],
-                '#interrupt-cells': 4,
-                'interrupt-controller': b'',
-                'unixnu,adt-name': 'intc',
+                "redistributor-stride": [0, 0x40000],
+                "#interrupt-cells": 4,
+                "interrupt-controller": b"",
+                "unixnu,adt-name": "intc",
             }},
         ],
     })
