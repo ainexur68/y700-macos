@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""L0 ADT identity and /arm-io/intc hard-assertion verifier for TB710FU.
+"""L0 ADT identity and /arm-io/intc hard-assertion verifier for TB321FU.
 
 Enforces all invariants required to prevent pl113-pl122 silent GIC/ADT regressions:
 - /arm-io/intc MUST exist directly under /arm-io (root-level /intc is rejected)
@@ -7,7 +7,7 @@ Enforces all invariants required to prevent pl113-pl122 silent GIC/ADT regressio
   reg, redistributor-stride, #interrupt-cells, and interrupt-controller
 - /arm-io/ranges MUST map the SM8650 GIC physical window (0x1700000000)
 - /chosen MUST exist and memory window MUST NOT fall back to 0x80000000 (2 GiB)
-- Root model/compatible MUST match macOS TB710FU identity (not raw Qualcomm DTS)
+- Root model/compatible MUST match macOS TB321FU identity (not raw Qualcomm DTS)
 
 Zero hardcoded local paths; zero implicit out/ fallbacks.
 """
@@ -91,7 +91,7 @@ def ranges_contains_u64(ranges_raw: bytes, target: int) -> bool:
     return False
 
 
-def inspect_adt(blob: bytes, require_model: str | None = None) -> dict[str, Any]:
+def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_compatible: str | None = "K114cAP") -> dict[str, Any]:
     root_props, children = parse_adt(blob)
     model = decode_cstr(root_props.get("model", b""))
     compatible = decode_cstr_list(root_props.get("compatible", b""))
@@ -101,8 +101,12 @@ def inspect_adt(blob: bytes, require_model: str | None = None) -> dict[str, Any]
         failures.append(f"invalid root model (raw DTS?): {model!r}")
     if require_model and model != require_model:
         failures.append(f"root model mismatch: got {model!r}, expected {require_model!r}")
-    if not any("K114cAP" in c or "Mac" in c or "AppleARM" in c for c in compatible):
-        failures.append(f"root compatible lacks macOS board identity: {compatible!r}")
+    if require_compatible is not None:
+        if not compatible or compatible[0] != require_compatible:
+            failures.append(
+                f"root compatible[0] mismatch: got {compatible[0] if compatible else None!r}, "
+                f"expected {require_compatible!r}"
+            )
 
     chosen_node = None
     arm_io_node = None
@@ -129,7 +133,7 @@ def inspect_adt(blob: bytes, require_model: str | None = None) -> dict[str, Any]
     else:
         chosen_props = chosen_node[0]
 
-    # Check memory window size is not silently reverted to 2 GiB (0x80000000)
+    # Require an explicit owned-memory window and reject the historical 2 GiB fallback.
     window_size = None
     for win_key in ("memory-window-size", "dram-size", "owned-memory-size"):
         raw = chosen_props.get(win_key) or root_props.get(win_key)
@@ -138,9 +142,13 @@ def inspect_adt(blob: bytes, require_model: str | None = None) -> dict[str, Any]
             if window_size == 0 or window_size == FORBIDDEN_2GIB_WINDOW:
                 failures.append(f"invalid memory window {win_key}=0x{window_size:x} (forbidden 0 or 2GiB fallback)")
             break
+    if window_size is None:
+        failures.append("missing explicit memory window size in /chosen or root")
 
     if product_node is None:
         failures.append("missing /product node")
+    elif not any(key != "name" for key in product_node[0]):
+        failures.append("/product has no identity properties")
 
     intc_summary: dict[str, Any] = {"present": False}
     ranges_has_gic = False
@@ -216,10 +224,11 @@ def compare_intc_with_baseline(target_blob: bytes, baseline_blob: bytes) -> list
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Verify TB710FU ADT identity and /arm-io/intc invariants.")
+    ap = argparse.ArgumentParser(description="Verify TB321FU ADT identity and /arm-io/intc invariants.")
     ap.add_argument("--adt", required=True, type=Path, help="Path to ADT binary blob to verify.")
     ap.add_argument("--baseline-adt", type=Path, default=None, help="Optional locked baseline ADT for /arm-io/intc delta check.")
-    ap.add_argument("--require-model", default=None, help="Optional exact root model string to require.")
+    ap.add_argument("--require-model", default="Mac17,11", help="Exact root model string to require (TB321FU default: Mac17,11).")
+    ap.add_argument("--require-compatible", default="K114cAP", help="Exact first root compatible string to require.")
     ap.add_argument("--json-out", type=Path, default=None, help="Optional path to write JSON report.")
     args = ap.parse_args(argv)
 
@@ -229,7 +238,7 @@ def main(argv: list[str] | None = None) -> int:
 
     blob = args.adt.read_bytes()
     try:
-        report = inspect_adt(blob, require_model=args.require_model)
+        report = inspect_adt(blob, require_model=args.require_model, require_compatible=args.require_compatible)
     except ValueError as exc:
         print(f"FAIL: ADT parse error: {exc}", file=sys.stderr)
         return 2
