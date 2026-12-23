@@ -51,7 +51,7 @@ def _fdt(root: dict) -> bytes:
     return header + reserve + bytes(structure) + bytes(strings)
 
 
-def _sample_fdt(*, malformed_reg: bool = False, duplicate_cpu: bool = False, missing_cpu_reg: bool = False) -> bytes:
+def _sample_fdt(*, malformed_reg: bool = False, duplicate_cpu: bool = False, missing_cpu_reg: bool = False, invalid_dynamic_alignment: bool = False) -> bytes:
     cells = lambda *values: struct.pack(f">{len(values)}I", *values)
     memory0 = _node("memory@80000000", {
         "device_type": b"memory\0",
@@ -73,6 +73,12 @@ def _sample_fdt(*, malformed_reg: bool = False, duplicate_cpu: bool = False, mis
         _node("disabled@d0000000", {
             "reg": cells(0, 0xD0000000, 0, 0x10000),
             "status": b"disabled\0",
+        }),
+        _node("dynamic-pool", {
+            "size": cells(0, 0x02000000),
+            "alignment": cells(0, 0x100000 if not invalid_dynamic_alignment else 0x180000),
+            "alloc-ranges": cells(0, 0x90000000, 0, 0x10000000),
+            "no-map": b"",
         }),
     ])
     cpu0_props = {
@@ -123,6 +129,14 @@ class FdtDumpTests(unittest.TestCase):
         self.assertEqual(report["memory_banks"][1]["base"], "0x880000000")
         self.assertEqual(len(report["reserved_memory"]), 1)
         self.assertEqual(report["reserved_memory"][0]["base"], "0xa2000000")
+        self.assertEqual(len(report["dynamic_reserved_memory"]), 1)
+        dynamic = report["dynamic_reserved_memory"][0]
+        self.assertEqual(dynamic["node"], "dynamic-pool")
+        self.assertEqual(dynamic["size"], "0x2000000")
+        self.assertEqual(dynamic["alignment"], "0x100000")
+        self.assertEqual(dynamic["alloc_ranges"][0]["base"], "0x90000000")
+        self.assertFalse(dynamic["resolved"])
+        self.assertTrue(dynamic["no_map"])
         topology = report["cpu_topology"]
         self.assertTrue(topology["topology_valid"], topology["warnings"])
         self.assertEqual(topology["enabled_cpu_count"], 3)
@@ -177,6 +191,10 @@ class FdtDumpTests(unittest.TestCase):
     def test_malformed_memory_reg_is_rejected(self) -> None:
         with self.assertRaisesRegex(FdtDumpError, "reg length"):
             parse_dump(pack_dump(_sample_fdt(malformed_reg=True)))
+
+    def test_invalid_dynamic_reserved_memory_alignment_is_rejected(self) -> None:
+        with self.assertRaisesRegex(FdtDumpError, "alignment must be a non-zero power of two"):
+            parse_dump(pack_dump(_sample_fdt(invalid_dynamic_alignment=True)))
 
     def test_768_gib_placeholder_is_rejected(self) -> None:
         with self.assertRaisesRegex(FdtDumpError, "768 GiB placeholder"):
