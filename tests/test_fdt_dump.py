@@ -2,10 +2,14 @@
 """Host tests for the versioned TB321FU live-FDT capture envelope."""
 from __future__ import annotations
 
+import contextlib
+import io
 import struct
+import tempfile
 import unittest
+from pathlib import Path
 
-from scripts.fdt_dump import FdtDumpError, pack_dump, parse_dump, validate_dram_window
+from scripts.fdt_dump import FdtDumpError, main, pack_dump, parse_dump, unpack_dump, validate_dram_window
 
 
 def _node(name: str, props: dict[str, bytes] | None = None,
@@ -129,6 +133,17 @@ class FdtDumpTests(unittest.TestCase):
 
     def test_provisional_but_non_placeholder_span_is_not_reclassified(self) -> None:
         validate_dram_window(0x8C0000000, 0x140000000)
+
+    def test_cli_wraps_raw_fdt_without_modifying_payload(self) -> None:
+        raw = _sample_fdt()
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "live-fdt.raw.dtb"
+            output = Path(directory) / "live-fdt.y7fdt"
+            source.write_bytes(raw)
+            with contextlib.redirect_stdout(io.StringIO()):
+                status = main(["--input", str(source), "--wrap-raw", "--output", str(output)])
+            self.assertEqual(status, 0)
+            self.assertEqual(unpack_dump(output.read_bytes()), raw)
 
 
 if __name__ == "__main__":
