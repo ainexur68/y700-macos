@@ -291,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
     except (OSError, FdtDumpError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 2
-    output = json.dumps(report, indent=2, ensure_ascii=False) + "\\n"
+    output = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(output, encoding="utf-8")
