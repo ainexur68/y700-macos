@@ -372,10 +372,68 @@ def _summarize_timebase_sources(root: Node) -> dict[str, Any]:
     }
 
 
+def _decode_cell_value(raw: bytes, cell_count: int, label: str) -> int:
+    width = cell_count * 4
+    if cell_count not in (1, 2) or len(raw) != width:
+        raise FdtDumpError(f"{label}: expected {width} bytes, got {len(raw)}")
+    value = 0
+    for cell in struct.unpack(f">{cell_count}I", raw):
+        value = (value << 32) | cell
+    return value
+
+
+def _decode_dynamic_reservation(node: Node, parent: Node) -> dict[str, Any] | None:
+    size_raw = node.props.get("size")
+    if size_raw is None:
+        return None
+    address_cells = _cell_count(parent, "#address-cells", 2)
+    size_cells = _cell_count(parent, "#size-cells", 1)
+    size = _decode_cell_value(size_raw, size_cells, f"{node.name}: size")
+    if size == 0:
+        raise FdtDumpError(f"{node.name}: dynamic reserved-memory size must be non-zero")
+    item: dict[str, Any] = {
+        "node": node.name,
+        "size": f"0x{size:x}",
+        "resolved": False,
+        "resolution": "requires firmware allocator semantics and live allocation result",
+        "no_map": "no-map" in node.props,
+        "reusable": "reusable" in node.props,
+    }
+    alignment_raw = node.props.get("alignment")
+    if alignment_raw is not None:
+        alignment = _decode_cell_value(alignment_raw, size_cells, f"{node.name}: alignment")
+        if alignment == 0 or alignment & (alignment - 1):
+            raise FdtDumpError(f"{node.name}: alignment must be a non-zero power of two")
+        item["alignment"] = f"0x{alignment:x}"
+    alloc_raw = node.props.get("alloc-ranges")
+    if alloc_raw is not None:
+        tuple_width = (address_cells + size_cells) * 4
+        if not alloc_raw or len(alloc_raw) % tuple_width:
+            raise FdtDumpError(f"{node.name}: alloc-ranges length is not a whole address/size tuple")
+        ranges = []
+        for offset in range(0, len(alloc_raw), tuple_width):
+            address = _decode_cell_value(
+                alloc_raw[offset:offset + address_cells * 4], address_cells,
+                f"{node.name}: alloc-ranges address")
+            span_size = _decode_cell_value(
+                alloc_raw[offset + address_cells * 4:offset + tuple_width], size_cells,
+                f"{node.name}: alloc-ranges size")
+            if span_size == 0 or address + span_size > (1 << 64):
+                raise FdtDumpError(f"{node.name}: invalid alloc-ranges span")
+            ranges.append({
+                "base": f"0x{address:x}",
+                "size": f"0x{span_size:x}",
+                "end_exclusive": f"0x{address + span_size:x}",
+            })
+        item["alloc_ranges"] = ranges
+    return item
+
+
 def summarize_fdt(blob: bytes) -> dict[str, Any]:
     root = parse_fdt(blob)
     memory_banks = []
     reserved_memory = []
+    dynamic_reserved_memory = []
     reserved_parent = next((child for child in root.children if child.name == "reserved-memory"), None)
 
     for child in root.children:
@@ -389,8 +447,12 @@ def summarize_fdt(blob: bytes) -> dict[str, Any]:
             status = child.props.get("status", b"").rstrip(b"\0")
             if status in (b"disabled", b"fail"):
                 continue
-            for span in _decode_reg(child, reserved_parent):
+            spans = _decode_reg(child, reserved_parent)
+            for span in spans:
                 reserved_memory.append({"node": child.name, **span})
+            dynamic = _decode_dynamic_reservation(child, reserved_parent)
+            if dynamic is not None:
+                dynamic_reserved_memory.append(dynamic)
 
     cpu_topology = _summarize_cpu_topology(root)
     timebase = _summarize_timebase_sources(root)
@@ -399,6 +461,7 @@ def summarize_fdt(blob: bytes) -> dict[str, Any]:
         "fdt_sha256": hashlib.sha256(blob).hexdigest(),
         "memory_banks": memory_banks,
         "reserved_memory": reserved_memory,
+        "dynamic_reserved_memory": dynamic_reserved_memory,
         "cpu_topology": cpu_topology,
         "timebase": timebase,
     }
