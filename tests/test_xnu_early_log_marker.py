@@ -206,15 +206,19 @@ def test_psci_reset_callers() -> None:
         'smc #0', '"x0", "x1", "x2", "x3", "memory"')),
         'UEFI SEC exception reset must DSB and clear x1-x3')
     panic = (PATCH_DIR / '0014-tb710fu-panic-cdc-persist.patch').read_text(encoding='utf-8')
-    check('mov x1, xzr' in panic and 'mov x2, xzr' in panic and 'mov x3, xzr' in panic,
-          'XNU panic reset must clear x1-x3')
     early = P_ENTRY.read_text(encoding='utf-8') + P_POSTVM.read_text(encoding='utf-8') + P_RESET.read_text(encoding='utf-8')
-    check(re.search(r'mov\s+x1,\s*xzr', early) is not None,
-          'XNU early reset paths must clear x1')
-    check(re.search(r'mov\s+x2,\s*xzr', early) is not None,
-          'XNU early reset paths must clear x2')
-    check(re.search(r'mov\s+x3,\s*xzr', early) is not None,
-          'XNU early reset paths must clear x3')
+
+    def check_direct_system_reset(source: str, label: str) -> None:
+        required = (
+            'dsb sy', 'movz w0, #0x0009', 'movk w0, #0x8400, lsl #16',
+            'mov x1, xzr', 'mov x2, xzr', 'mov x3, xzr', 'smc #0', 'b .',
+        )
+        check(all(token in source for token in required),
+              f'{label} must issue SYSTEM_RESET with DSB and clean x1-x3')
+
+    check_direct_system_reset(exception, 'UEFI SEC exception reset')
+    check_direct_system_reset(panic, 'XNU panic reset')
+    check_direct_system_reset(early, 'XNU early trap reset')
 
 
 def test_postvm_marker() -> None:
