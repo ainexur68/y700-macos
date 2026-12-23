@@ -10,6 +10,9 @@
   Tb321fuResetSystemLib.c
   Tb321fuPsciArgs.h
 
+[Constructor]
+  Tb321fuResetSystemLibConstructor
+
 [Packages]
   ArmPkg/ArmPkg.dec
   MdeModulePkg/MdeModulePkg.dec
@@ -17,5 +20,4 @@
 
 [LibraryClasses]
   ArmMonitorLib
-  BaseLib
   DebugLib
