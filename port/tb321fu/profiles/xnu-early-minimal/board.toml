@@ -26,15 +26,15 @@ patch_series = [
   "device:../../patches/xnu/core/series",
 ]
 archives = [
-  "../../scripts/build-corecrypto-14.py",
-  "../../scripts/build-corecrypto-14.py --namespace",
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
   "component:ArmDTPlatform",
   "component:ArmCpu",
-  "../../scripts/build-tb710fu-armcpu.py",
+  "build-tb710fu-armcpu.py",
 ]
 
 [kernel.prelink]
-tool = "../../scripts/prelink-tb710fu-kernel.py"
+tool = "scripts/prelink-tb710fu-kernel.py"
 
 [package.defconfig]
 "macos-27.3-26C5035r" = "tb321fu_xnu_early_minimal_defconfig"
