@@ -269,21 +269,34 @@ def parse_dump(dump: bytes) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", required=True, type=Path, help="Y7FDTDMP v1 capture file")
+    parser.add_argument("--input", required=True, type=Path, help="Raw FDT or Y7FDTDMP v1 capture file")
     parser.add_argument("--json-out", type=Path, help="Optional JSON report output path")
+    parser.add_argument("--wrap-raw", action="store_true",
+                        help="Wrap an unmodified raw FDT in the checksummed Y7FDTDMP v1 envelope")
+    parser.add_argument("--output", type=Path, help="Output path required with --wrap-raw")
     args = parser.parse_args(argv)
     try:
-        report = parse_dump(args.input.read_bytes())
+        source = args.input.read_bytes()
+        if args.wrap_raw:
+            if args.output is None:
+                raise FdtDumpError("--output is required with --wrap-raw")
+            wrapped = pack_dump(source)
+            report = parse_dump(wrapped)
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_bytes(wrapped)
+            report["envelope_bytes"] = len(wrapped)
+            report["output"] = str(args.output)
+        else:
+            report = parse_dump(source)
     except (OSError, FdtDumpError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 2
-    output = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+    output = json.dumps(report, indent=2, ensure_ascii=False) + "\\n"
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
         args.json_out.write_text(output, encoding="utf-8")
     print(output, end="")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())
