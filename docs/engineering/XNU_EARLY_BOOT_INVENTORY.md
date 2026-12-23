@@ -54,6 +54,6 @@ The core series still contains optional code paths, but the profile removes thei
 
 The fixed 42-byte `XNUMARK1 v2` records carry a two-digit sequence and XOR checksum. The C writer begins at sequence 03 because entry and mmupre are emitted by earlier assembly paths. Patch 0030 exports the post-VM helper for the BSD callsite.
 
-Host tests cover all six stage records (entry/mmupre static records; postvm/kprint/armini/bsdini C writer behavior), ring wrap/fail-closed behavior, and reset ABI/barriers. Preflight run 51226284424 reports 60 XNU marker checks PASS. The exact-pinned-XNU 0027–0030 patch-stack apply test has just been added and is pending its next run. The no-prelink native build workflow is separate and pending.
+Host tests cover all six stage records (entry/mmupre static records; postvm/kprint/armini/bsdini C writer behavior), ring wrap/fail-closed behavior, and reset ABI/barriers. Preflight run 51226473293 reports 64 XNU marker checks PASS, including applying local patches 0027–0030 to the exact pinned XNU source files. The separate no-prelink native kernel build remains pending. The no-prelink native build workflow is separate and pending.
 
 No marker test implies S4/S5 device evidence, root mount, or launchd.
