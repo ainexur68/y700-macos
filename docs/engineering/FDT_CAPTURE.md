@@ -57,6 +57,17 @@ The parser checks envelope magic/version/header length, exact file length, CRC32
 - Dynamic `/reserved-memory` nodes that specify `size` rather than `reg` are not yet resolved by the host inventory. Keep them marked unresolved until the live FDT and allocator semantics are reviewed.
 - The first accepted capture must be preserved byte-for-byte together with its SHA-256, OneSend receiver export, device build ID, and capture date.
 
+## Dynamic reserved-memory handling
+
+The host inventory distinguishes two forms under `/reserved-memory`:
+
+- Static reservations with `reg` are emitted in `reserved_memory[]` as physical base/size spans.
+- Dynamic reservations with `size` are emitted in `dynamic_reserved_memory[]`. The report preserves requested size, optional power-of-two alignment, optional `alloc-ranges`, and `no-map`/`reusable` flags.
+
+A dynamic reservation is always marked `resolved=false`. Its `size` and `alloc-ranges` describe allocation constraints, not the final physical address. The host parser does not emulate UEFI/ABL allocation, resolve placement, merge it into a DRAM bank, or subtract it from XNU usable memory. A live allocator result or an authoritative post-allocation FDT is required before assigning an address.
+
+Malformed cell widths, zero sizes, invalid allocation spans, and non-power-of-two alignment fail parsing. Do not convert a dynamic reservation into a guessed static `reg` entry.
+
 ## CPU topology and timebase evidence
 
 The current `scripts/fdt_dump.py` summary also reports:
