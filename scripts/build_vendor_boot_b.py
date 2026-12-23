@@ -51,6 +51,7 @@ from verify_adt import inspect_adt as inspect_gic_adt  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 import payload_checks  # noqa: E402
+from fdt_dump import validate_dram_window  # noqa: E402
 
 PAGE = 4096
 HEADER_MAGIC = b'VNDRBOOT'
@@ -213,6 +214,9 @@ def fdt_blob(root: dict) -> bytes:
 
 
 def minimal_dtb(dram_base: int, dram_size: int, timebase: int) -> bytes:
+    # Do not ship the historical 768-GiB placeholder. This guard is not a
+    # claim that any other single span describes the fragmented physical map.
+    validate_dram_window(dram_base, dram_size)
     cpus = []
     # 8 affinity instances reported by the real SOC: 2 mid-core + 5 little + 1 prime.
     affinities = [0x100, 0x100, *([0x200] * 5), 0x0]
