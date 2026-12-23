@@ -58,7 +58,9 @@ jobs:
           python3 tests/test_xnu_early_log_marker.py
       - name: Validate UniXNU board config against pinned framework
         working-directory: port/tb321fu
-        run: python3 tools/ci_kernel.py configure
+        run: |
+          python3 tools/ci_kernel.py configure
+          python3 tools/ci_kernel.py configure --device profiles/xnu-early-minimal
       - name: Syntax-check repository shell scripts
         run: |
           set -euo pipefail
