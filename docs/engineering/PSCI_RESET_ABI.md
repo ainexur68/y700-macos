@@ -11,6 +11,7 @@ This is deliberately stricter than only clearing x1-x3. EDK2 ArmMonitorLib's AAr
 | Call site | Source | Finding |
 |---|---|---|
 | UEFI runtime reset | Board-local `Tb321fuResetSystemLib`, selected by `tb321fu.dsc` | Cold reset, warm reset feature probe/reset2, shutdown, and platform-specific fallback all go through one helper that clears Arg0..Arg17 and executes `dsb sy` before SMC. |
+| UEFI SEC exception reset | `firmware/patches/0002-simplefb-tb321fu-diag.patch` / `SecCommonExceptionEntry` | Direct SYSTEM_RESET bypasses ResetSystemLib; now executes `dsb sy` and clears x1-x3 before `smc #0`. |
 | BootShim production path | Pinned `uefi-sheng/BootShim/BootShim.S` at `66421cb7bb5694843aec8de1ca3d1de4c20cca38` | No direct PSCI reset call in this file. |
 | BootShim diagnostic reset | Pinned `uefi-sheng/BootShim/BootShimProbe.S` | The diagnostic SYSTEM_RESET path explicitly clears x1-x3 before `smc #0`. It is not the production BootShim path. |
 | XNU panic reset | `patches/xnu/core/0014-tb710fu-panic-cdc-persist.patch` | Clears x1-x3 before SYSTEM_RESET. |
