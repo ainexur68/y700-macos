@@ -2,6 +2,15 @@
 
 基线：研究评审前 main deeb72f；源代码最近基线 77b0dd5。每个任务领取时重新核对 branch/HEAD/status。一个 Agent 每轮一个 Task ID，独立 worktree/branch，一个任务一个 commit。本文不授权设备操作或大型资产下载。
 
+## Execution status snapshot — 2026-12-23
+
+| Task ID | 当前状态 | 已完成内容 | 未关闭项 |
+|---|---|---|---|
+| Y7-ADT-01 | HOST-SOURCE PASS | TB321FU identity verifier、GICv3 /arm-io/intc 生成、candidate build hard gate、7 个正反例、Preflight PASS。 | 尚未以完整候选镜像实际生成并验收 ADT；尚无真机 GIC 初始化证据。 |
+| Y7-MEM-01 | IN PROGRESS / DEVICE DATA BLOCKED | 768 GiB 占位值硬失败；新增 raw FDT envelope/解析器及多 bank、reserved-memory 主机测试；UEFI OneSend raw-FDT exporter 已推送。 | UEFI 编译工作流仍待运行；需真机无损 FDT 才能确认 bank/保留区边界；动态 reserved-memory 仍需单独解析。 |
+
+状态定义：HOST-SOURCE PASS 仅表示源码与主机侧验收通过；DEVICE DATA BLOCKED 不允许用推断值解除。
+
 ## Batch 0 — 首轮启动阻塞清理（EP-1 / EP-2）
 
 | Task ID | 优先级 | 任务范围 | 依赖 | 验收与停止条件 |
