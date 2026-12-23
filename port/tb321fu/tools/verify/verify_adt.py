@@ -28,7 +28,7 @@ REQUIRED_INTC_PROPS = (
     "#interrupt-cells",
     "interrupt-controller",
 )
-SM8650_GIC_WINDOW_PHYS = 0x17000000
+SM8650_ARM_IO_WINDOW_BASE = 0x17000000
 FORBIDDEN_2GIB_WINDOW = 0x80000000
 
 
@@ -81,7 +81,7 @@ def decode_cstr(raw: bytes) -> str:
 
 
 def ranges_contains_u64(ranges_raw: bytes, target: int) -> bool:
-    """Check whether any 8-byte aligned little-endian u64 in /arm-io/ranges equals target."""
+    """Check whether /arm-io/ranges contains the aligned SM8650 arm-io base."""
     if len(ranges_raw) < 8:
         return False
     for off in range(0, len(ranges_raw) - 7, 8):
