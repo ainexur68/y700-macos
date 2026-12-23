@@ -13,6 +13,8 @@
 | Y7-BOOT-01 | HOST-CONFIG PASS | 新增 xnu-early-minimal 独立 profile；关闭 UFS/SourceStorage、RAM block、GPU/Metal、DPU、CDC 和外围驱动；不注入 SMP/timebase 参数；ci_kernel.py 支持 --device 并在 Preflight 配置验证 PASS。 | profile 尚未进行 XNU build/prelink；vendor boot packaging 仍受 live-FDT/768 GiB hard gate 阻塞；不代表 XNU 已进入。 |
 
 状态定义：HOST-SOURCE/HOST-CONFIG PASS 仅表示源码、主机测试或配置解析通过；UEFI BUILD PENDING 不得视为固件编译成功；DEVICE BLOCKED 不允许用推断值解除。
+| Y7-XNU-01 | CONFIG PASS / NATIVE BUILD QUEUED | 固定 UniXNU/EDK2 pins；新增 XNU early boot patch inventory；新增 no-prelink native build workflow，仅构建 xnu-early-minimal。 | 原生 arm64e kernel 编译/patch apply 结果待 workflow；strict prelink 不运行，避免 kernelcache/大型 IPSW 下载。 |
+| Y7-XNU-02 | HOST-PARTIAL | entry/post-VM ring/marker host tests、reset ABI/barrier tests 已 PASS；inventory 明确当前 marker 覆盖。 | 仍需补 kprint、arm_init、bsd_init 阶段 marker、序号/校验协议和 failure code；不声称 S4/S5。 |
 
 ## Batch 0 — 首轮启动阻塞清理（EP-1 / EP-2）
 
