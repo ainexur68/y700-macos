@@ -122,6 +122,11 @@ def main():
     command(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-pedantic', '-fsanitize=address,undefined',
              '-fno-omit-frame-pointer', psci_test, '-o', psci_binary], ROOT, output / 'psci-test-build.log')
     command([psci_binary], ROOT, output / 'psci-test.log')
+    repo_root = ROOT.parents[1]
+    command([sys.executable, repo_root / 'tests/test_uefi_ramoops_writer.py'],
+            repo_root, output / 'uefi-ramoops-host.log')
+    command([sys.executable, repo_root / 'tests/test_xnu_early_log_marker.py'],
+            repo_root, output / 'xnu-early-log-host.log')
     patch_series(source, groups['unixnu'], check_only=False)
     patch_series(uefi, groups['simplefb'], check_only=False)
     shutil.copytree(ROOT / 'firmware/overlay', uefi, dirs_exist_ok=True, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
