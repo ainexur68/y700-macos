@@ -245,6 +245,19 @@ def minimal_dtb(dram_base: int, dram_size: int, timebase: int) -> bytes:
                 'timebase-frequency': timebase,
             }, 'children': cpus},
             {'name': 'psci', 'props': {'method': 'smc'}},
+            # SM8650 upstream DTS: GICD 0x17100000/64 KiB, GICR
+            # 0x17180000/2 MiB, redistributor stride 0x40000.
+            # UniXNU exports this node as /arm-io/intc; its arm-io
+            # window is aligned down to 16 MiB by devicetree.generate().
+            {'name': 'interrupt-controller@17100000', 'props': {
+                'compatible': 'arm,gic-v3',
+                'reg': [0, 0x17100000, 0, 0x10000,
+                        0, 0x17180000, 0, 0x200000],
+                'redistributor-stride': [0, 0x40000],
+                '#interrupt-cells': 4,
+                'interrupt-controller': b'',
+                'unixnu,adt-name': 'intc',
+            }},
         ],
     })
 
