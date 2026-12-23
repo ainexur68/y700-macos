@@ -424,7 +424,12 @@ def build(args: argparse.Namespace) -> dict:
     require(len(seed) < seed_max, f'data seed {len(seed)} exceeds the payload FAT allowance {seed_max}')
 
     line = boot_args(board, args.extra_args)
-    dtb_bytes = minimal_dtb(0x80000000, 0xC000000000, 24_000_000)
+    # No clean live-FDT/MPIDR/CNTFRQ evidence is currently available. Passing
+    # None is intentional: minimal_dtb must reject synthetic topology/timebase.
+    dtb_bytes = minimal_dtb(
+        0x80000000, 0xC000000000, timebase_frequency_hz=None,
+        cpu_affinities=None, cpu_compatibles=None, cluster_types=None,
+    )
     encoded = lzma_kernel(kernel)
 
     with tempfile.TemporaryDirectory(prefix='tb321fu-vendor-boot-') as temporary:
