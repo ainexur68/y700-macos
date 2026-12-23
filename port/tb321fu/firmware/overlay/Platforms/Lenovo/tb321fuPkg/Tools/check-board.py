@@ -86,6 +86,8 @@ def main():
             'PSCI calls must use the tested full-register argument initializer')
     require('ArmMonitorCall (&Args)' in reset_source,
             'TB321FU reset library must route PSCI through ArmMonitorLib')
+    require('__asm__ volatile ("dsb sy" ::: "memory");' in reset_source,
+            'TB321FU reset library must drain prior memory writes before SMC')
     config_map = (board / 'Library/ConfigurationMapLib/ConfigurationMapLib.c').read_text(encoding='utf-8')
     for name in ('NumCpus', 'NumActiveCores'):
         require('{"' + name + '", 8}' in config_map, 'Expected 8-core ConfigurationMapLib entry: ' + name)
