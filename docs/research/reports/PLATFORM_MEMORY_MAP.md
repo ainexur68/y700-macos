@@ -87,10 +87,22 @@
 
 ## 3. 5 GiB 临时窗口、UEFI Memory Map、12 GiB Bank 与 XNU 映射的交互模型
 
-1. **当前行为 (`CONFIRMED`)**:
-   - `MemoryMapLib.c` 仅将 `RAM_Mid0`、`RAM_Mid1` 与 `5 GiB` `RAM_High` (`0x8C0000000..0xA00000000`) 标记为 UEFI `ConventionalMemory (Type 7)`。
-   - `UniXNU` / `DarwinBoot` 选择主高段 `RAM_High` 构造 `boot_args.physBase` (~`0x8C0004000`) 和 `boot_args.memSize` (`<= 5 GiB`)。
-   - `board.toml` 通过 `owned_memory_size="0x140000000"` 及 `owned_memory_outside_reserved=["0xa6100000:0xf00000", "0xd0000000:0x10000"]` 配合 UniXNU `window-memory-excluded-ranges.patch` / `window-outside-memory-adoption.patch` 协调窗口采纳与排除。
+1. **当前源码行为（配置声明；最终选择仍由 EFI map 决定）**:
+   - `MemoryMapLib.c` 中以下 8 个描述符使用 `Conv`，并非只有高地址的三个描述符：
+
+     | Descriptor | Base | Size |
+     |---|---:|---:|
+     | RAM_Low0 | `0x84A00000` | `0x02100000` |
+     | RAM_Low1 | `0xA8000000` | `0x04300000` |
+     | RAM_Low2 | `0xB0400000` | `0x07C00000` |
+     | DXE_Heap | `0xB8000000` | `0x1B000000` |
+     | RAM_Low3 | `0xE1BB0000` | `0x11C50000` |
+     | RAM_Mid0 | `0x880000000` | `0x2FB00000` |
+     | RAM_Mid1 | `0x8B0000000` | `0x09F00000` |
+     | RAM_High | `0x8C0000000` | `0x140000000` |
+   - `owned_memory_size="0x140000000"` 是 DarwinBoot 窗口长度，不是固定物理基址。锁定 DarwinBoot 的 `DarwinWindowStart` 会枚举候选 ConventionalMemory run，要求 head 能在单一 free run 内分配，并按窗口内 usable bytes 最大化、再按较低地址打破平局；因此 `RAM_High` 是当前 5 GiB 候选的自然满额窗口，但物理起点由最终 EFI map 选择，不能仅从 TOML 推定。
+   - 窗口内部 excluded 表由最终 EFI map 中非 Conventional/LoaderCode/LoaderData 或未描述的间隙生成；outside 表则只枚举窗口外的 EFI `ConventionalMemory` free runs（最小 1 MiB，64 KiB 对齐）。XNU 再应用 `gDramBase`、`gPhysBase`、`outside-kept` 与逐页 probe 约束。
+   - `board.toml` 的 `owned_memory_outside_reserved=["0xa6100000:0xf00000", "0xd0000000:0x10000"]` 是从 outside free runs 中扣除的固定保留区，不是完整 EFI reservation map；其中 `0xd0000000` 落在 `DXE_Heap` ConventionalMemory 描述符内部。
 2. **EP-1 / EP-2 扩充路径建议**:
    - 在获取洁净实机 FDT 前，**严禁扩增 `MemoryMapLib.c` 内存范围**。
    - 短期（EP-1）：先修好 `kernel.macho.adt` 中 `/chosen/dram-base` 与 `/chosen/dram-size` 的误标，并在 `5 GiB` 连续高段窗口内完成 XNU S4/S5（避免多 Bank 与 `0x80000000..0xE1BB0000` carveout 碎片干扰早期 bring-up）。
