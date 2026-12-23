@@ -27,6 +27,8 @@ jobs:
           python-version: '3.13'
       - name: Validate project Agent harness
         run: python3 scripts/check_harness.py
+      - name: Test TB321FU ADT verifier fixtures
+        run: python3 -m unittest discover -s tests -p 'test_adt_verifier.py' -v
       - name: Validate TB321FU UEFI board overlay and memory map
         run: python3 port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Tools/check-board.py
       - name: Run UEFI and board hardware host tests (ASan + UBSan)
