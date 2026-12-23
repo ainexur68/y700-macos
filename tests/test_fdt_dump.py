@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Host tests for the versioned TB321FU live-FDT capture envelope."""
+from __future__ import annotations
+
+import struct
+import unittest
+
+from scripts.fdt_dump import FdtDumpError, pack_dump, parse_dump, validate_dram_window
+
+
+def _node(name: str, props: dict[str, bytes] | None = None,
+          children: list[dict] | None = None) -> dict:
+    return {"name": name, "props": props or {}, "children": children or []}
+
+
+def _fdt(root: dict) -> bytes:
+    strings = bytearray()
+    offsets: dict[str, int] = {}
+    structure = bytearray()
+
+    def prop_offset(key: str) -> int:
+        if key not in offsets:
+            offsets[key] = len(strings)
+            strings.extend(key.encode() + b"\0")
+        return offsets[key]
+
+    def emit(entry: dict) -> None:
+        structure.extend(struct.pack(">I", 1))
+        structure.extend(entry["name"].encode() + b"\0")
+        structure.extend(bytes(-len(structure) % 4))
+        for key, value in entry["props"].items():
+            structure.extend(struct.pack(">III", 3, len(value), prop_offset(key)))
+            structure.extend(value)
+            structure.extend(bytes(-len(structure) % 4))
+        for child in entry["children"]:
+            emit(child)
+        structure.extend(struct.pack(">I", 2))
+
+    emit(root)
+    structure.extend(struct.pack(">I", 9))
+    reserve = bytes(16)
+    off_struct = 40 + len(reserve)
+    off_strings = off_struct + len(structure)
+    total = off_strings + len(strings)
+    header = struct.pack(">10I", 0xD00DFEED, total, off_struct, off_strings, 40,
+                         17, 16, 0, len(strings), len(structure))
+    return header + reserve + bytes(structure) + bytes(strings)
+
+
+def _sample_fdt(*, malformed_reg: bool = False) -> bytes:
+    cells = lambda *values: struct.pack(f">{len(values)}I", *values)
+    memory0 = _node("memory@80000000", {
+        "device_type": b"memory\0",
+        "reg": b"bad-reg" if malformed_reg else cells(0, 0x80000000, 0, 0x40000000),
+    })
+    memory1 = _node("memory@880000000", {
+        "device_type": b"memory\0",
+        "reg": cells(0x8, 0x80000000, 0, 0x2FB00000),
+    })
+    reserved = _node("reserved-memory", {
+        "#address-cells": cells(2),
+        "#size-cells": cells(2),
+        "ranges": b"",
+    }, [
+        _node("ramoops@a2000000", {
+            "reg": cells(0, 0xA2000000, 0, 0x00400000),
+            "no-map": b"",
+        }),
+        _node("disabled@d0000000", {
+            "reg": cells(0, 0xD0000000, 0, 0x10000),
+            "status": b"disabled\0",
+        }),
+    ])
+    root = _node("", {
+        "#address-cells": cells(2),
+        "#size-cells": cells(2),
+    }, [memory0, memory1, reserved])
+    return _fdt(root)
+
+
+class FdtDumpTests(unittest.TestCase):
+    def test_round_trip_preserves_raw_fdt_and_extracts_banks(self) -> None:
+        raw = _sample_fdt()
+        report = parse_dump(pack_dump(raw))
+        self.assertEqual(report["fdt_bytes"], len(raw))
+        self.assertEqual(report["fdt_sha256"], __import__("hashlib").sha256(raw).hexdigest())
+        self.assertEqual(len(report["memory_banks"]), 2)
+        self.assertEqual(report["memory_banks"][0]["base"], "0x80000000")
+        self.assertEqual(report["memory_banks"][1]["base"], "0x880000000")
+        self.assertEqual(len(report["reserved_memory"]), 1)
+        self.assertEqual(report["reserved_memory"][0]["base"], "0xa2000000")
+
+    def test_crc_mismatch_is_rejected(self) -> None:
+        dump = bytearray(pack_dump(_sample_fdt()))
+        dump[-1] ^= 1
+        with self.assertRaisesRegex(FdtDumpError, "CRC32 mismatch"):
+            parse_dump(bytes(dump))
+
+    def test_sha256_mismatch_is_rejected(self) -> None:
+        dump = bytearray(pack_dump(_sample_fdt()))
+        dump[24] ^= 1
+        with self.assertRaisesRegex(FdtDumpError, "SHA-256 mismatch"):
+            parse_dump(bytes(dump))
+
+    def test_truncated_envelope_is_rejected(self) -> None:
+        dump = pack_dump(_sample_fdt())[:-1]
+        with self.assertRaisesRegex(FdtDumpError, "length mismatch"):
+            parse_dump(dump)
+
+    def test_unknown_dump_version_is_rejected(self) -> None:
+        dump = bytearray(pack_dump(_sample_fdt()))
+        struct.pack_into("<H", dump, 8, 2)
+        with self.assertRaisesRegex(FdtDumpError, "unsupported dump version"):
+            parse_dump(bytes(dump))
+
+    def test_malformed_memory_reg_is_rejected(self) -> None:
+        with self.assertRaisesRegex(FdtDumpError, "reg length"):
+            parse_dump(pack_dump(_sample_fdt(malformed_reg=True)))
+
+    def test_768_gib_placeholder_is_rejected(self) -> None:
+        with self.assertRaisesRegex(FdtDumpError, "768 GiB placeholder"):
+            validate_dram_window(0x80000000, 0xC000000000)
+
+    def test_invalid_span_is_rejected(self) -> None:
+        with self.assertRaisesRegex(FdtDumpError, "invalid DRAM span"):
+            validate_dram_window(0x80000000, 0)
+        with self.assertRaisesRegex(FdtDumpError, "invalid DRAM span"):
+            validate_dram_window(0xFFFFFFFFFFFFFFF0, 0x100)
+
+    def test_provisional_but_non_placeholder_span_is_not_reclassified(self) -> None:
+        validate_dram_window(0x8C0000000, 0x140000000)
+
+
+if __name__ == "__main__":
+    unittest.main()
