@@ -12,6 +12,7 @@
 - 当前工程阶段：EP-1 平台契约阻塞清理；尚未进入大规模驱动移植或 rootfs 落盘。
 - 设备证据：已有 UEFI/payload 链证据；DarwinBoot 白色顶栏为 handoff 视觉佐证；r1-auto 55 秒后 PSCI 自动复位回 Android。因无可复核 XNU 文本日志，正式 S3 marker、S4 XNU entry、S5 early-init 均不得标 PASS。bsd_init、root mount、launchd 均无设备证据。
 - CI 证据复核：UEFI run 51091908227 的 firmware job 成功（patch check、source-only UEFI、LZMA variant、artifact upload 均成功），但 publish job 失败，故整个 workflow conclusion=failure；不能写成整个 CI PASS。Kernel run 51124564023 的唯一 kernel job 被 cancelled，steps 未返回，不能作为编译失败或成功证据。Kernel run 51116968945 虽成功，但 head SHA 为较早的 077871d，不覆盖 77b0dd5 的后续改动。
+- 主机侧 Preflight：[run 51219164779](https://github.com/ainexur68/y700-macos/actions/runs/51219164779) 对 commit cd025699274e47f0f1455b4269fd369710ca2783 已整体 PASS；Agent harness、UEFI board overlay/memory map、ASan/UBSan UEFI/board host tests、UniXNU board config 和 shell syntax 全部成功。期间修复 check_harness.py 将合法目录链接误判为断链的问题。该结果不包含 XNU kernel prelink，也不构成设备证据。
 - 未重跑 51124564023：prelink workflow 在 kernelcache cache miss 时可能拉取大型 macOS IPSW/kernelcache；缓存状态未确认前不触发，以免越过大型资产下载确认门槛。
 - 安全边界：本次无 ADB/Fastboot、无设备连接、无重启、无大型资产下载、无分区/卷写入。继续严格遵守 AGENTS.md，不扩大既有授权。
 
