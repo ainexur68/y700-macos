@@ -14,7 +14,7 @@
 
 状态定义：HOST-SOURCE/HOST-CONFIG PASS 仅表示源码、主机测试或配置解析通过；UEFI BUILD PENDING 不得视为固件编译成功；DEVICE BLOCKED 不允许用推断值解除。
 | Y7-XNU-01 | PATCH-APPLY PASS / NATIVE BUILD PENDING | 固定 UniXNU/EDK2 pins；XNU early boot patch inventory；新增 no-prelink native build workflow，仅构建 xnu-early-minimal；Preflight 将 0027–0030 应用到精确 pinned XNU 文件成功。 | 原生 arm64e kernel 编译仍待 workflow；strict prelink 不运行，避免 kernelcache/大型 IPSW 下载。 |
-| Y7-XNU-02 | HOST-SOURCE PASS | 六阶段 entry/mmupre/postvm/kprint/armini/bsdini marker；固定 42-byte XNUMARK1 v2 序号/checksum；C writer host simulation、ring wrap/fail-closed、精确 pinned XNU patch-stack apply 均 PASS（64 checks）。 | native kernel 编译待 workflow；failure-code 扩展和设备侧阶段可见性仍待；不声称 S4/S5。 |
+| Y7-XNU-02 | HOST-SOURCE PASS | 六阶段 entry/mmupre/postvm/kprint/armini/bsdini marker；固定 42-byte XNUMARK1 v2 序号/checksum；C writer host simulation、ring wrap/fail-closed、精确 pinned XNU patch-stack apply PASS（64 checks）；新增 raw 2 MiB DBGC parser 与 Y7E0001–0010 主机推导诊断 PASS（52 checks）。 | native kernel 编译待 workflow；无真实 ring snapshot；Y7E 码不是内核 panic code；设备侧阶段可见性仍待，不声称 S4/S5。 |
 
 ## Batch 0 — 首轮启动阻塞清理（EP-1 / EP-2）
 
