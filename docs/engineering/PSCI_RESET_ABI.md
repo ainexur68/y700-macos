@@ -17,12 +17,12 @@ This is deliberately stricter than only clearing x1-x3. EDK2 ArmMonitorLib's AAr
 | XNU panic reset | `patches/xnu/core/0014-tb710fu-panic-cdc-persist.patch` | Clears x1-x3 before SYSTEM_RESET. |
 | XNU early trap reset | `patches/xnu/core/0029-tb321fu-early-sflags-and-trap-reset.patch` | Shared trap/reset paths execute `dsb sy` and clear x1-x3 before SYSTEM_RESET. |
 
-The generic EDK2 ArmPsciResetSystemLib implementation inspected for comparison assigns Arg0 (and, for the warm-reset feature probe, Arg1) without first zeroing the remaining ARM_MONITOR_ARGS fields. ArmMonitorLib loads x0-x17 from that structure, so the board-local override removes the dependency on stack contents. The UEFI SEC exception reset bypasses ResetSystemLib, so its direct inline SMC was separately corrected to clear x1-x3 and issue `dsb sy`.
+The exact EDK2 revision pinned by `port/tb321fu/unixnu.lock` (`cfb93724a06ff86ff5ba971413368a7809ee42a5`) assigns Arg0 (and, for the warm-reset feature probe, Arg1) without first zeroing the remaining ARM_MONITOR_ARGS fields. ArmMonitorLib loads x0-x17 from that structure, so the board-local override removes the dependency on stack contents. The UEFI SEC exception reset bypasses ResetSystemLib, so its direct inline SMC was separately corrected to clear x1-x3 and issue `dsb sy`.
 
 Reference implementations:
-- [EDK2 ArmPsciResetSystemLib.c](https://github.com/tianocore/edk2/blob/master/ArmPkg/Library/ArmPsciResetSystemLib/ArmPsciResetSystemLib.c)
-- [EDK2 ArmMonitorLib.S](https://github.com/tianocore/edk2/blob/master/ArmPkg/Library/ArmMonitorLib/AArch64/ArmMonitorLib.S)
-- [EDK2 ARM_MONITOR_ARGS definition](https://github.com/tianocore/edk2/blob/master/ArmPkg/Include/Library/ArmMonitorLib.h)
+- [EDK2 ArmPsciResetSystemLib.c](https://github.com/tianocore/edk2/blob/cfb93724a06ff86ff5ba971413368a7809ee42a5/ArmPkg/Library/ArmPsciResetSystemLib/ArmPsciResetSystemLib.c)
+- [EDK2 ArmMonitorLib.S](https://github.com/tianocore/edk2/blob/cfb93724a06ff86ff5ba971413368a7809ee42a5/ArmPkg/Library/ArmMonitorLib/AArch64/ArmMonitorLib.S)
+- [EDK2 ARM_MONITOR_ARGS definition](https://github.com/tianocore/edk2/blob/cfb93724a06ff86ff5ba971413368a7809ee42a5/ArmPkg/Include/Library/ArmMonitorLib.h)
 
 ## Implementation and tests
 
