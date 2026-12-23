@@ -21,6 +21,7 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
   HOMEBREW_NO_ENV_HINTS: 1
+  HOMEBREW_NO_ASK: 1
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 defaults:
   run:
@@ -28,7 +29,7 @@ defaults:
     working-directory: port/tb321fu
 jobs:
   kernel:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - name: Check out device repository
@@ -51,11 +52,19 @@ jobs:
       - name: Install official host tools
         run: |
           set -euo pipefail
-          brew install llvm lld mtools dtc
-          if ! command -v unifdef >/dev/null; then
-            brew install unifdef
-            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
-          fi
+          echo "Runner architecture: $(uname -m)"
+          test "$(uname -m)" = arm64
+          LLVM_PREFIX="$(brew --prefix llvm@20)"
+          test -x "$LLVM_PREFIX/bin/clang"
+          test -x "$LLVM_PREFIX/bin/ld.lld"
+          echo "$LLVM_PREFIX/bin" >> "$GITHUB_PATH"
+          echo "Using preinstalled LLVM: $("$LLVM_PREFIX/bin/clang" --version | head -n 1)"
+          echo "Installing only missing non-toolchain utilities"
+          brew install mtools dtc unifdef
+          command -v mdir
+          command -v dtc
+          command -v unifdef
+          command -v ld.lld
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --sdk macosx --show-sdk-version
@@ -63,7 +72,7 @@ jobs:
       - name: Build native arm64e kernel without prelink or IPSW
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          JOBS: '4'
+          JOBS: '2'
         run: python3 tools/ci_kernel.py native --device profiles/xnu-early-minimal
       - name: Collect profile-specific logs and artifacts
         if: always() && steps.configure.outcome == 'success'
