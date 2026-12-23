@@ -81,6 +81,11 @@ def main():
             'Board DSC must select the TB321FU reset ABI implementation')
     require('ArmMonitorLib|ArmPkg/Library/ArmMonitorLib/ArmMonitorLib.inf' in dsc,
             'Board DSC must select ArmMonitorLib for the PSCI reset ABI')
+    reset_source = (board / 'Library/Tb321fuResetSystemLib/Tb321fuResetSystemLib.c').read_text(encoding='utf-8')
+    require('TB321FU_PSCI_SET_ARGS (Args, FunctionId, FirstArgument)' in reset_source,
+            'PSCI calls must use the tested full-register argument initializer')
+    require('ArmMonitorCall (&Args)' in reset_source,
+            'TB321FU reset library must route PSCI through ArmMonitorLib')
     config_map = (board / 'Library/ConfigurationMapLib/ConfigurationMapLib.c').read_text(encoding='utf-8')
     for name in ('NumCpus', 'NumActiveCores'):
         require('{"' + name + '", 8}' in config_map, 'Expected 8-core ConfigurationMapLib entry: ' + name)
