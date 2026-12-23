@@ -31,6 +31,9 @@ import build_tools  # noqa: E402
 import payload_checks  # noqa: E402
 sys.path.insert(0, str(ROOT / 'port' / 'tb321fu' / 'tools'))
 import component_bundle  # noqa: E402
+from check_adt_identity import inspect as inspect_adt_identity  # noqa: E402
+sys.path.insert(0, str(ROOT / 'port' / 'tb321fu' / 'tools' / 'verify'))
+from verify_adt import inspect_adt as inspect_verify_adt  # noqa: E402
 PAGE = 4096
 ABL_BOOT_BUFFER_BYTES = 0x6000000  # 96 MiB observed ABL fastboot boot limit
 BOOT_ARGS_BUDGET = 1020
@@ -52,9 +55,26 @@ PROVISIONAL_BLOCKERS = (
     'A2 unresolved: ADT /chosen dram-base=0x80000000, dram-size=0xC000000000 (768 GiB) '
     'not reconciled with TB321FU 12 GiB RAM banks',
     'A2 unresolved: 0xA2000000 ramoops lies outside the predicted 5 GiB DarwinBoot high-bank '
-    'window; explicit mapping/cache contract not proven',
-    'B1/B2 not implemented: XNU entry marker and post-VM early log sink',
-    'B3 pending: final candidate must be rebuilt after A2/A3/B1/B2 PASS',
+    'window; explicit mapping/cache contract requires device retention evidence',
+    'B1/B2 device pending: XNU entry/early-log patches implemented on host, awaiting CI rebuild '
+    'and real 2 MiB DBGC device snapshot',
+    'B3 pending: final candidate must be rebuilt after A2/B1/B2 PASS',
+)
+EARLY_MINIMAL_REQUIRED_ARGS = ('serial=3', 'debug=0x14e', '-v')
+EARLY_MINIMAL_FORBIDDEN_PREFIXES = (
+    'native-', 'tb710fu-cdc=', 'tb710fu-gop', 'gpu-', 'dpu-',
+    'tb710fu-touch=', 'tb710fu-keys=', 'tb710fu-backlight=',
+    'tb710fu-cpufreq=', 'timebase-hz=', 'timebase-user=', 'smp=',
+    'armcpu-', 'tb710fu-root-partition=',
+)
+REQUIRED_B1_B2_KERNEL_MARKERS = (
+    b'XNUMARK1 v2 stage=entry  seq=01 sum=0x23\r\n',
+    b'XNUMARK1 v2 stage=mmupre seq=02 sum=0x66\r\n',
+    b'XNUMARK1 v2 stage=',
+    b'postvm',
+    b'kprint',
+    b'armini',
+    b'bsdini',
 )
 CONSERVATIVE_BOOT_ARGS = (
     'tb710fu-root-partition=userdata',
@@ -179,10 +199,18 @@ def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path:
     require('default = "xnu"' in [line.strip() for line in text.splitlines()],
             'unixnu.toml default entry is not xnu')
     tokens = args.split()
-    for token in CONSERVATIVE_BOOT_ARGS:
-        require(token in tokens, f'conservative GOP boot arg missing: {token}')
-    for token in FORBIDDEN_BOOT_ARGS:
-        require(token not in tokens, f'non-conservative boot arg present: {token}')
+    if report.get('board_name') == 'tb321fu-xnu-early-minimal':
+        require(set(tokens) == set(EARLY_MINIMAL_REQUIRED_ARGS) and len(tokens) == len(EARLY_MINIMAL_REQUIRED_ARGS),
+                f'xnu-early-minimal boot_args must be exactly {EARLY_MINIMAL_REQUIRED_ARGS}, got {tokens}')
+        require(not any(tok.startswith(EARLY_MINIMAL_FORBIDDEN_PREFIXES) for tok in tokens),
+                'xnu-early-minimal boot_args must not enable unverified drivers')
+        gop_summary = {'mode': 'xnu-early-minimal-abl-gop'}
+    else:
+        for token in CONSERVATIVE_BOOT_ARGS:
+            require(token in tokens, f'conservative GOP boot arg missing: {token}')
+        for token in FORBIDDEN_BOOT_ARGS:
+            require(token not in tokens, f'non-conservative boot arg present: {token}')
+        gop_summary = {'gpu-metal': '0', 'dpu-scanout': '0', 'wifi': '0', 'bt': '0'}
 
     options = {'id': lzma.FILTER_LZMA1, 'dict_size': 8 << 20, 'lc': 3, 'lp': 0, 'pb': 2, 'preset': 6}
     decoder = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=[options])
@@ -197,7 +225,7 @@ def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path:
         'boot_args_bytes': len(args.encode()),
         'boot_args': args,
         'boot_default': 'xnu',
-        'conservative_gop': {'gpu-metal': '0', 'dpu-scanout': '0', 'wifi': '0', 'bt': '0'},
+        'conservative_gop': gop_summary,
         'kernel_lzma_bytes': len(kernel_lzma),
         'kernel_lzma_sha256': sha256(kernel_lzma),
         'kernel_macho_bytes': len(raw),
@@ -328,9 +356,52 @@ def build_embed_candidate(uefi_boot: dict, fat: bytes, packed: bytes) -> tuple[b
     }
 
 
+def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -> dict:
+    """Enforce A2, B1/B2, and prelinked-kernel gates before emitting a B3 final candidate."""
+    if len(kernel_bytes) < 32:
+        require(False, 'kernel.macho truncated before Mach-O header')
+    magic, cpu, subtype, filetype = struct.unpack_from('<4I', kernel_bytes, 0)
+    require(magic == 0xfeedfacf and cpu == 0x100000c and (subtype & 0xffffff) == 2,
+            'final candidate kernel must be ARM64e Mach-O')
+    require(filetype == 12,
+            f'final candidate refuses non-prelinked kernel filetype={filetype} (native-only MH_EXECUTE cannot pass as prelinked)')
+    missing_markers = [marker.decode('ascii', 'replace').strip()
+                       for marker in REQUIRED_B1_B2_KERNEL_MARKERS if marker not in kernel_bytes]
+    require(not missing_markers,
+            'final candidate kernel missing B1/B2 early-log markers: ' + ', '.join(missing_markers))
+
+    live_fdt = (report.get('adt') or {}).get('live_fdt')
+    require(isinstance(live_fdt, dict) and live_fdt.get('paired_capture_sha256_match') is True,
+            'final candidate requires vendor_boot_b report with paired matching live-FDT provenance (A2)')
+    require(bool(live_fdt.get('memory_banks')),
+            'final candidate requires validated live-FDT memory banks (A2)')
+
+    adt_identity = inspect_adt_identity(adt_bytes, 'Mac17,11')
+    identity_failures = [item['check'] for item in adt_identity['findings'] if item['result'] == 'FAIL']
+    require(not identity_failures, 'final candidate ADT identity failed: ' + ', '.join(identity_failures))
+
+    adt_verify = inspect_verify_adt(adt_bytes, require_model='Mac17,11', require_compatible='K114cAP')
+    require(adt_verify['passed'],
+            'final candidate ADT contract failed (A2): ' + '; '.join(adt_verify['failures']))
+
+    return {
+        'a2_live_fdt_adt': 'PASS',
+        'b1_b2_xnu_markers': 'PASS',
+        'prelinked_kernel': 'PASS',
+        'auto_recovery_contract': 'HOST-SOURCE PASS',
+        'live_fdt_sha256': live_fdt['fdt_sha256'],
+        'adt_sha256': adt_verify['sha256'],
+        'dram_base': adt_verify.get('dram_base'),
+        'dram_size': adt_verify.get('dram_size'),
+        'window_size': adt_verify.get('window_size'),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=('ramdisk', 'embed', 'both'), default='both')
+    parser.add_argument('--stage', choices=('provisional', 'final'), default='provisional',
+                        help='provisional keeps legacy r1-provisional semantics; final enforces A2/B1/B2/prelink B3 gates')
     parser.add_argument('--components-manifest', type=Path, default=None,
                         help='verified local component_bundle manifest; when set, resolve all inputs from cache')
     parser.add_argument('--component-board', default='tb321fu',
@@ -422,12 +493,20 @@ def main() -> int:
     payload = verify_payload(fat_path, args.mtools_bin, args.kernel, args.adt, args.seed,
                              args.vendor_report, args.expected_kernel_sha256,
                              args.expected_adt_sha256, expected_seed_sha256)
+    final_gates = None
+    if args.stage == 'final':
+        final_gates = verify_final_b3_gates(args.kernel.read_bytes(), args.adt.read_bytes(), report)
     manifest = {
         'schema_version': 1,
-        'stage': 'stage2c-r1-provisional-candidate',
-        'candidate_class': 'provisional-host-verified-not-for-device',
-        'provisional': True,
-        'provisional_blockers': list(PROVISIONAL_BLOCKERS),
+        'stage': ('b3-final-host-verified-candidate'
+                  if args.stage == 'final'
+                  else 'stage2c-r1-provisional-candidate'),
+        'candidate_class': ('host-verified-xnu-candidate'
+                            if args.stage == 'final'
+                            else 'provisional-host-verified-not-for-device'),
+        'provisional': args.stage != 'final',
+        'provisional_blockers': ([] if args.stage == 'final' else list(PROVISIONAL_BLOCKERS)),
+        'gates': final_gates,
         'device_boot_allowed': False,
         'device_operations': False,
         'flash_performed': False,

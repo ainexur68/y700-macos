@@ -37,6 +37,13 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_fdt_dump.py' -v
       - name: Test CPU topology and timebase evidence gates
         run: python3 -m unittest discover -s tests -p 'test_hardware_facts.py' -v
+      - name: Test B3 live-FDT and final candidate gates
+        run: python3 -m unittest discover -s tests -p 'test_b3_candidate_gates.py' -v
+      - name: Test packed Data ramdisk and builder reproducibility
+        run: |
+          python3 tests/test_packed_data_ramdisk.py
+          python3 tests/test_mailbox_bounds.py
+          python3 tests/test_builder_reproducibility.py
       - name: Test Linux XNU toolchain and driver wrappers
         run: python3 -m unittest discover -s tests -p 'test_xnu_linux_toolchain.py' -v
       - name: Validate TB321FU UEFI board overlay and memory map

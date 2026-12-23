@@ -1,6 +1,48 @@
-# 本轮执行快照（2026-12-23 13:50 +0800）
+# 本轮执行快照（2026-12-23 主机侧 A2/B1/B2/自动恢复/B3 门禁加固）
 
-当前 main HEAD：`e5e1eab0342a451934343ed47f7fdbd3c9e316df`。
+起始基线 `main HEAD`：`e9b61287db0fd1af240992a9275db8c4a8262f2f`（`origin/main`）。本轮仅执行主机侧源码审查、修复、单元测试与文档更新；未连接设备、未执行 ADB/Fastboot、未下载大型 IPSW/KDK/rootfs、未执行任何分区写入或槽位切换。
+
+## 关键修复与主机侧验证状态
+
+1. **A2（FDT/ADT/DRAM 工具链 — HOST-SOURCE PASS / DEVICE DATA BLOCKED）**：
+   - `scripts/fdt_dump.py`：在 `summarize_fdt()` 中强制对每个 `/memory` bank 调用 `validate_dram_window()` 拒绝 `0xC000000000`（768 GiB 占位），解析并校验 FDT `/memreserve/` 表，检测并拒绝重叠 memory banks 与重叠静态 `/reserved-memory`，如实输出 `memory_layout`（`bank_count`、`total_bank_bytes`、`contiguous`、`gaps`）而不合并非连续内存，新增 `verify_matching_live_fdt_pair()` 与 `--compare` 校验同次启动双份 `Y7FDTDMP` 捕获一致。
+   - `scripts/build_vendor_boot_b.py`：新增 `--live-fdt` / `--live-fdt-2` 真实配对 `Y7FDTDMP` 导入路径；若 live-FDT 含多 bank/非连续区间则直接 fail-closed 拒绝折叠；修复 `profiles/<name>/board.toml` 下 `soc.toml` 与 `xnu-early-minimal` `boot_args` 解析。
+   - `port/tb321fu/tools/verify/verify_adt.py` 与 `check_adt_identity.py`：在 ADT 侧独立对 `/chosen/dram-size == 0xC000000000`（768 GiB）和 `0` / `0x80000000` 硬失败。
+   - `tests/test_packed_data_ramdisk.py`：修复与 `minimal_dtb` 禁用占位参数不一致的旧调用并显式断言合成 DTB 被拒绝。
+   - **阻塞**：磁盘上尚无干净的实机配对 `Y7FDTDMP` live-FDT 捕获（`logs/adb-devicetree-readonly-20261222.txt` 受 SELinux 拒绝，`inputs/tb321fu-soc-dtb6.dtb` 为 `memory reg = 0` 未填充构建期 DTB）；A2 实机值修正仍 **BLOCKED**。
+
+2. **B1 / B2（XNU entry marker 与早期日志环 — HOST-SOURCE PASS / CI & DEVICE PENDING）**：
+   - 修复 `0027-tb321fu-xnu-entry-log-marker.patch`（`start.s`）：修复环满时 `b.hs 998f` 误丢弃 `size == capacity` 的问题（改为 `b.hi 998f`），并修复回绕分支写错基址（`x11`→`x12`）、遗漏后半段写入与 `start` 未按 `capacity` 取模越界的缺陷。
+   - 修复 `0028-tb321fu-xnu-postvm-log-marker.patch`（`arm_init.c`）：修复环尾接近 `capacity` 回绕时 `ring[12 + start + index]` 越界写穿 2 MiB 缓冲区的问题，改为逐字节 `start = (start + 1u) % capacity`，并通过 ASan+UBSan 主机测试验证。
+   - 明确内存所有权与缓存一致性链：`BootShim` (`dc civac` + `dsb sy`) → UEFI (`MemoryMapLib` `UNCACHED_UNBUFFERED_XN` + `RamoopsAppend` `dsb sy`) → `DarwinEnter` (清 D/I-cache + 关 MMU) → XNU `0027`/`0029` (MMU-off Device-nGnRnE 字节写 + `dsb sy`) → XNU `0028`/`0030` (`ml_io_map` Device-nGnRE 字节写 + `dsb sy`) → Android `console-ramoops-0` / `parse_xnu_early_log.py`。
+
+3. **有界自动恢复（UEFI & XNU — HOST-SOURCE PASS / CI & DEVICE PENDING）**：
+   - 修复 `0014-tb710fu-panic-cdc-persist.patch`：`panic_spin_forever()` 中的 `PSCI SYSTEM_RESET` 原先嵌套在 `#if defined(XNU_TB710FU_CDC)` 内部，导致关闭 CDC 的 `xnu-early-minimal` 在任何 panic 后进入死循环；现已移出 CDC 宏外，确保 `XNU_TB710FU_EARLY_LOG=1` 下所有 panic 必走 `dsb sy` + `0x84000009` 热复位。
+   - 修复 `0005-unixnu-skip-second-menu.patch`：默认入口 `UniXNUBootEntry` 返回失败或配置为空时，不再停在无超时的菜单循环（`HasInput=TRUE` 时 `RemainingMs=-1`），改为等待 2s 后调用 `gRT->ResetSystem(EfiResetCold, ...)`。
+   - 修复 `0002-simplefb-tb321fu-diag.patch`：`BootShim.S` `_Dead` 改为 `dsb sy` + `PSCI SYSTEM_RESET`。
+
+4. **B3（最终候选构建门禁 — GATE READY / CANDIDATE BUILD BLOCKED）**：
+   - `scripts/build_boot_payload_candidate.py` 新增 `--stage provisional|final`：在 `--stage final` 下强制校验 `MH_FILESET`（禁止 `native-only` `MH_EXECUTE`）、B1/B2 内核 marker 链接、A2 配对 live-FDT provenance 与 `verify_adt` 无 768 GiB 占位通过；未满足任何一项即拒绝生成最终候选。
+   - **B3 当前仍 BLOCKED**：需先在真机捕获两份一致的 `Y7FDTDMP` live-FDT（解阻 A2），并在 CI 重新构建包含本轮修复的 UEFI 与 `prelinked` `kernel.macho`，再以 `--stage final` 生成新的 B3 候选。
+
+5. **主机侧验证结果（全部 PASS）**：
+   - `python3 scripts/check_harness.py`（PASS）
+   - `python3 -m unittest discover -s tests -p 'test_*.py' -v`（57/57 PASS，含新增 `tests/test_b3_candidate_gates.py`）
+   - `tests/test_packed_data_ramdisk.py`（227 checks）、`tests/test_mailbox_bounds.py`（57 checks）、`tests/test_darwinboot_lzma_parser.py`、`tests/test_builder_reproducibility.py`（112 checks）、`tests/test_r1_provisional_candidate.py`（69 checks）、`tests/test_uefi_ramoops_writer.py`、`tests/test_xnu_early_log_marker.py`（68 checks，ASan+UBSan）、`tests/test_xnu_early_log_parser.py`（52 checks）、`tests/test_capture_pstore_after_boot.sh`（101 checks）、`check-board.py`（PASS）、4 项 C ASan+UBSan 主机测试（PASS）。
+   - `.github/workflows/preflight.yml` 已同步纳入 `test_b3_candidate_gates.py`、`test_packed_data_ramdisk.py`、`test_mailbox_bounds.py`、`test_builder_reproducibility.py`。
+   - 注：`test_xnu_early_log_marker.py` 中 `pinned XNU patch apply` 因离线沙盒未拉取远程 XNU 源文件而跳过（交由 CI `preflight.yml` 执行）；`ci_kernel.py configure` 需与 `upstream.lock.json` 完全一致的 `UniXNU` commit `0c1bac3d`（本机 `upstream/UniXNU` 为 `f6d2ecbb`）。
+
+## 唯一主线与下一步
+
+1. 在联网环境运行 CI（`preflight.yml`、`uefi.yml`、`xnu-early-minimal.yml`），确认本轮修改后的补丁对 pinned XNU/EDK2/UniXNU 编译与 `patch apply` 全部 PASS。
+2. 经用户按现有授权从 UEFI `Tools -> Send live FDT (raw QR)` 连续两次导出原始 live-FDT 并用 `scripts/fdt_dump.py --wrap-raw` 封装校验，解阻 A2 真实 bank 与 `/reserved-memory` 输入；不得使用 768 GiB 占位或推测连续 12 GiB 布局。
+3. 待 A2 实机 FDT 与更新后的 UEFI / `prelinked` `kernel.macho` 到齐后，执行 `build_vendor_boot_b.py --live-fdt ... --live-fdt-2 ...` 与 `build_boot_payload_candidate.py --stage final` 生成可追溯的 B3 候选。
+
+---
+
+# 历史执行快照（2026-12-23 13:50 +0800）
+
+此前 HEAD：`e5e1eab0342a451934343ed47f7fdbd3c9e316df`。
 
 - XNU native run `51242406408` 已真实执行编译，但失败。失败点并非缺少内核源码或编译器：第一次 bootstrap 链接缺少 `_corecrypto_kext_start` 是预期的编译记录生成阶段；随后 CoreCrypto 两个 archive 均构建成功（529 个 C 源文件、0 failures）。最终第二次 XNU 构建被上游脚本的安全前置条件拒绝：`XNU_BOOT_PROGRESS=1` 要求同时启用已审计 UFS、owner-root audit 和 source-corecrypto；而 `xnu-early-minimal` 明确禁用 UFS/owner-root，因此 profile 配置自相矛盾。
 - 已修复：`profiles/xnu-early-minimal/configs/xnu-early-minimal.config` 将 `CONFIG_XNU_BOOT_PROGRESS` 设为 `n`；`tools/ci_kernel.py` 的 profile 校验同步要求该存储依赖的 boot-progress 子系统关闭，但仍强制保留 `XNU_TB710FU_EARLY_LOG=1`；README 解释二者区别。三个提交依次为 `86a52b3b`、`cdc8e6d2`、`e5e1eab0`。

@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Host-only gates for A2 live-FDT import and B3 final candidate verification."""
+from __future__ import annotations
+
+import argparse
+import struct
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts import build_boot_payload_candidate as candidate_builder
+from scripts import build_vendor_boot_b as vendor_builder
+from scripts.fdt_dump import pack_dump
+
+
+def _adt_prop(key: str, value: bytes) -> bytes:
+    encoded = key.encode("ascii")
+    return encoded + bytes(32 - len(encoded)) + struct.pack("<I", len(value)) + value + bytes(-len(value) % 4)
+
+
+def _adt_node(name: str, props: dict[str, bytes] | None = None,
+              children: list[bytes] | None = None) -> bytes:
+    values = {"name": name.encode("ascii") + b"\0", **(props or {})}
+    kids = children or []
+    return (struct.pack("<II", len(values), len(kids))
+            + b"".join(_adt_prop(k, v) for k, v in values.items())
+            + b"".join(kids))
+
+
+def _valid_adt(*, dram_size: int = 0x100000000) -> bytes:
+    chosen = _adt_node("chosen", {
+        "osenvironment": b"1\0",
+        "boot-uuid": b"boot-uuid\0",
+        "apfs-preboot-uuid": b"preboot-uuid\0",
+        "root-matching": b"root-matching\0",
+        "dram-base": struct.pack("<Q", 0x80000000),
+        "dram-size": struct.pack("<Q", dram_size),
+        "darwinboot-memory-size": struct.pack("<Q", 0x140000000),
+        "chip-id": struct.pack("<I", 0x6050),
+        "unique-chip-id": struct.pack("<Q", 0xA85F1EBF),
+    })
+    intc = _adt_node("intc", {
+        "compatible": b"arm,gic-v3\0",
+        "reg": struct.pack("<QQQQ", 0x100000, 0x10000, 0x180000, 0x200000),
+        "redistributor-stride": struct.pack("<Q", 0x40000),
+        "#interrupt-cells": struct.pack("<I", 4),
+        "interrupt-controller": b"",
+    })
+    arm_io = _adt_node("arm-io", {"ranges": struct.pack("<Q", 0x17000000)}, [intc])
+    product = _adt_node("product", {"product-name": b"TB321FU\0"})
+    cpus = _adt_node("cpus", {
+        "#address-cells": struct.pack("<I", 2),
+        "#size-cells": struct.pack("<I", 0),
+        "timebase-frequency": struct.pack("<I", 19_200_000),
+    }, [
+        _adt_node("cpu0", {
+            "device_type": b"cpu\0",
+            "reg": struct.pack("<Q", 0),
+            "compatible": b"arm,cortex-a520\0",
+            "unixnu,cluster-type": b"E\0",
+        }),
+    ])
+    return _adt_node("", {"model": b"Mac17,11\0", "compatible": b"K114cAP\0"},
+                     [chosen, arm_io, product, cpus])
+
+
+def _kernel_blob(*, filetype: int = 12, include_markers: bool = True) -> bytes:
+    header = struct.pack("<8I", 0xFEEDFACF, 0x100000C, 2, filetype, 0, 0, 0, 0)
+    if not include_markers:
+        return header + b"\x00" * 64
+    return header + b"".join(candidate_builder.REQUIRED_B1_B2_KERNEL_MARKERS)
+
+
+def _live_fdt_blob(*, banks: list[tuple[int, int]], duplicate_cpu: bool = False) -> bytes:
+    children = [
+        {
+            "name": f"memory@{base:x}",
+            "props": {
+                "device_type": "memory",
+                "reg": [base >> 32, base & 0xFFFFFFFF, size >> 32, size & 0xFFFFFFFF],
+            },
+        }
+        for base, size in banks
+    ]
+    children.append({
+        "name": "cpus",
+        "props": {"#address-cells": 2, "#size-cells": 0, "timebase-frequency": 19_200_000},
+        "children": [
+            {"name": "cpu@0", "props": {"device_type": "cpu", "compatible": "arm,armv8", "reg": [0, 0]}},
+            {"name": "cpu@100", "props": {"device_type": "cpu", "compatible": "arm,armv8",
+                                          "reg": [0, 0 if duplicate_cpu else 0x100]}},
+        ],
+    })
+    return vendor_builder.fdt_blob({
+        "name": "",
+        "props": {"#address-cells": 2, "#size-cells": 2},
+        "children": children,
+    })
+
+
+class B3CandidateGateTests(unittest.TestCase):
+    def test_early_minimal_board_config_and_boot_args(self) -> None:
+        minimal_board = (
+            Path(__file__).resolve().parents[1]
+            / "port/tb321fu/profiles/xnu-early-minimal/board.toml"
+        )
+        merged = vendor_builder.merged_config(minimal_board)
+        self.assertEqual(merged["board"]["name"], "tb321fu-xnu-early-minimal")
+        self.assertEqual(vendor_builder.boot_args(merged), "serial=3 debug=0x14e -v")
+
+    def test_live_fdt_import_gates(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="tb321fu-livefdt-") as td:
+            root = Path(td)
+            single = pack_dump(_live_fdt_blob(banks=[(0x880000000, 0x140000000)]))
+            cap1 = root / "cap1.y7fdt"
+            cap2 = root / "cap2.y7fdt"
+            cap1.write_bytes(single)
+            cap2.write_bytes(single)
+
+            raw_fdt, summary = vendor_builder.resolve_live_fdt(
+                argparse.Namespace(live_fdt=str(cap1), live_fdt_2=str(cap2))
+            )
+            self.assertIsNotNone(summary)
+            self.assertEqual(len(summary["memory_banks"]), 1)
+            self.assertEqual(raw_fdt[:4], b"\xd0\x0d\xfe\xed")
+
+            # Missing second capture fails closed.
+            with self.assertRaisesRegex(ValueError, "both --live-fdt and --live-fdt-2"):
+                vendor_builder.resolve_live_fdt(
+                    argparse.Namespace(live_fdt=str(cap1), live_fdt_2=None)
+                )
+
+            # Multi-bank non-contiguous live FDT cannot be collapsed.
+            multi = pack_dump(_live_fdt_blob(banks=[(0x80000000, 0x40000000), (0x880000000, 0x140000000)]))
+            m1 = root / "m1.y7fdt"
+            m2 = root / "m2.y7fdt"
+            m1.write_bytes(multi)
+            m2.write_bytes(multi)
+            with self.assertRaisesRegex(ValueError, "multi-bank collapsing is forbidden"):
+                vendor_builder.resolve_live_fdt(
+                    argparse.Namespace(live_fdt=str(m1), live_fdt_2=str(m2))
+                )
+
+            # 768 GiB placeholder inside live FDT fails closed.
+            bad768 = pack_dump(_live_fdt_blob(banks=[(0x80000000, 0xC000000000)]))
+            b1 = root / "b1.y7fdt"
+            b2 = root / "b2.y7fdt"
+            b1.write_bytes(bad768)
+            b2.write_bytes(bad768)
+            with self.assertRaisesRegex(ValueError, "768 GiB placeholder"):
+                vendor_builder.resolve_live_fdt(
+                    argparse.Namespace(live_fdt=str(b1), live_fdt_2=str(b2))
+                )
+
+    def test_final_b3_gates_enforce_prelink_markers_and_a2(self) -> None:
+        valid_report = {
+            "adt": {
+                "live_fdt": {
+                    "fdt_sha256": "a" * 64,
+                    "paired_capture_sha256_match": True,
+                    "memory_banks": [{"base": "0x880000000", "size": "0x140000000"}],
+                }
+            }
+        }
+        gates = candidate_builder.verify_final_b3_gates(
+            _kernel_blob(filetype=12, include_markers=True),
+            _valid_adt(dram_size=0x100000000),
+            valid_report,
+        )
+        self.assertEqual(gates["a2_live_fdt_adt"], "PASS")
+        self.assertEqual(gates["b1_b2_xnu_markers"], "PASS")
+        self.assertEqual(gates["prelinked_kernel"], "PASS")
+
+        # Native-only kernel (MH_EXECUTE, filetype=2) must never pass as prelinked.
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_b3_gates(
+                _kernel_blob(filetype=2, include_markers=True),
+                _valid_adt(),
+                valid_report,
+            )
+        self.assertIn("native-only MH_EXECUTE", str(ctx.exception))
+
+        # Prelinked kernel missing B1/B2 markers must be refused.
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_b3_gates(
+                _kernel_blob(filetype=12, include_markers=False),
+                _valid_adt(),
+                valid_report,
+            )
+        self.assertIn("missing B1/B2 early-log markers", str(ctx.exception))
+
+        # 768 GiB placeholder in ADT must be refused.
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_b3_gates(
+                _kernel_blob(filetype=12, include_markers=True),
+                _valid_adt(dram_size=0xC000000000),
+                valid_report,
+            )
+        self.assertIn("768 GiB placeholder", str(ctx.exception))
+
+        # Missing paired live-FDT provenance in vendor_boot_b report must be refused.
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_b3_gates(
+                _kernel_blob(filetype=12, include_markers=True),
+                _valid_adt(),
+                {"adt": {}},
+            )
+        self.assertIn("paired matching live-FDT provenance", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
