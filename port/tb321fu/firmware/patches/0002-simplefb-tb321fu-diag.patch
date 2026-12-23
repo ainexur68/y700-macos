@@ -238,6 +238,8 @@ index 68af9f3..b73fac1 100644
 +  }
 +  Hdr[1] = Start;
 +  Hdr[2] = Size;
++  /* Make the complete record visible before any later reset/handoff. */
++  __asm__ volatile ("dsb sy" ::: "memory");
 +}
 +
  UINTN
@@ -261,7 +263,8 @@ index deb5647..441bbb4 100644
    SerialPortWrite ((UINT8 *)Buffer, CharCount);
  
 -  // CPU Dead Loop
-+  // Auto warm-reset via PSCI SYSTEM_RESET so logs in ramoops survive to ADB
-+  __asm__ volatile ("movz w0, #0x0009\n\tmovk w0, #0x8400, lsl #16\n\tsmc #0\n\tb ." ::: "x0");
++  // Publish ramoops writes and pass a clean PSCI SYSTEM_RESET register block.
++  __asm__ volatile ("dsb sy\n\tmovz w0, #0x0009\n\tmovk w0, #0x8400, lsl #16\n\tmov x1, xzr\n\tmov x2, xzr\n\tmov x3, xzr\n\tsmc #0\n\tb ."
++                    ::: "x0", "x1", "x2", "x3", "memory");
    CpuDeadLoop ();
  }
