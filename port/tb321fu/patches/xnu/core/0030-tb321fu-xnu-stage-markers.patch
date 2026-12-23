@@ -1,73 +1,39 @@
 From: TB321FU board bring-up (agent, 2026-12-23)
-Subject: [PATCH] tb321fu: extend XNU early markers through BSD init
+Subject: [PATCH] tb321fu: extend XNU marker sequence through BSD init
 
 Base: pinned XNU xnu-12377.121.6 (ac9718fb1af618d5ce8678d0dc6e8a58f252216f),
 after patches 0027-0029.
 
-Marker sequence:
-  01 entry   - start_first_cpu, MMU off
-  02 mmupre  - immediately before SCTLR enables MMU, MMU off
-  03 postvm  - arm_vm_init returned
-  04 kprint  - STARTUP_SUB_KPRINTF completed
-  05 armini  - ARM/platform/CPU init complete, before machine_startup
-  06 bsdini  - bsd_init entry
+The existing 0029 mmupre checkpoint is normalized to sequence 02 by the
+series update. The C writer therefore starts at sequence 03:
+  01 entry, 02 mmupre, 03 postvm, 04 kprint, 05 armini, 06 bsdini.
 
-The mmupre record uses the existing physical byte-store append helper. The
-later markers use the post-VM ml_io_map writer. The sequence counter starts at
-3 because entry and mmupre are emitted before the C writer is used.
+The post-VM writer is exported only so bsd_init can append its marker. The
+armini marker is emitted immediately before machine_startup(), after ARM
+platform initialization and stack-guard setup.
 
 ---
-diff --git a/osfmk/arm64/start.s b/osfmk/arm64/start.s
---- a/osfmk/arm64/start.s
-+++ b/osfmk/arm64/start.s
-@@ -746,6 +746,23 @@ common_start
- #if HAS_APPLE_PAC
- 	PAC_INIT_KEY_STATE tmp=x0, tmp2=x1
- #endif /* HAS_APPLE_PAC */
- 
-+#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
-+	// Record the last point before SCTLR enables caches and the MMU.
-+	// common_start keeps the C entrypoint in LR; preserve it across BL.
-+	mov	x19, lr
-+	adr	x0, 92f
-+	mov	x1, #42
-+	bl	EXT(tb321fu_early_log_append)
-+	mov	lr, x19
-+	b	93f
-+92:
-+	.ascii	"XNUMARK1 v2 stage=mmupre seq=02 sum=0x66\r\n"
-+	.align	3
-+93:
-+#endif
-+
- 	// Enable caches, MMU, ROP and JOP
- 	MOV64   x0, SCTLR_EL1_DEFAULT
- 	MSR_SCTLR_EL1_X0
- 	isb		sy
 diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -1,6 +1,6 @@
+@@ -363,3 +363,3 @@
 -static unsigned int tb710fu_early_log_seq = 2;
 +static unsigned int tb710fu_early_log_seq = 3;
  
+@@ -417,3 +417,3 @@
 -static void
 +void
  tb710fu_early_log_marker(const char *stage)
  {
- 	char record[TB710FU_EARLY_LOG_RECORD_LEN];
-@@ -674,6 +674,10 @@ arm_init(
- #if HIBERNATION
- 	pal_hib_init();
- #endif /* HIBERNATION */
- 
+@@ -811,6 +811,10 @@ arm_init(
+ #if CONFIG_STACK_PROTECTOR
+ 	__stack_chk_guard = 0xdeadbeef;
+ #endif
 +#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
 +	tb710fu_early_log_marker("armini");
 +#endif
-+
- 	/*
- 	 * Initialize the stack protector for all future calls
- 	 * to C code. Since kernel_bootstrap() eventually
+ 	machine_startup(args);
+ }
 diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
 --- a/bsd/kern/bsd_init.c
 +++ b/bsd/kern/bsd_init.c
