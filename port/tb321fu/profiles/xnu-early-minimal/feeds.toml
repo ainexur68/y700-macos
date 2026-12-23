@@ -1,12 +1,12 @@
 [[source]]
 name = "sm8650"
 kind = "soc"
-local = "soc"
+local = "../../soc"
 
 [[source]]
 name = "tb321fu"
 kind = "package"
-local = "package"
+local = "../../package"
 
 [[source]]
 name = "ShengUfsPort"
