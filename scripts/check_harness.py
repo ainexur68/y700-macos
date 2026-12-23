@@ -49,8 +49,8 @@ def main() -> int:
     for source_name, source_text in (("README.md", readme), ("AGENTS.md", agents)):
         for target in re.findall(r"\]\(([^)#]+)(?:#[^)]+)?\)", source_text):
             if "://" not in target and not target.startswith(("mailto:", "#")):
-                require((ROOT / target).is_file(),
-                        f"broken {source_name} link: {target}")
+                require((ROOT / target).exists(),
+                        f"broken {source_name} link target: {target}")
 
     for stage in ("S0", "S1", "S2", "S3", "S4", "S5"):
         require(re.search(rf"\b{stage}\b", matrix) is not None,
