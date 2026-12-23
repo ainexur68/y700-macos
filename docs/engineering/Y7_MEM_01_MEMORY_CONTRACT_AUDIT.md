@@ -21,6 +21,8 @@ The relevant high DDR descriptors are:
 
 The two mid descriptors total 922 MiB; RAM_High is exactly 5 GiB. The source comments and `PLATFORM_MEMORY_MAP.md` identify these as provisional/inherited ranges pending a clean live FDT. The checker explicitly reports `hardware_qualified: false`.
 
+The complete current `SYS_MEM + Conv` set also includes low ranges `RAM_Low0`, `RAM_Low1`, `RAM_Low2`, `DXE_Heap`, and `RAM_Low3`. Those low conventional runs are relevant to DarwinBoot's outside table; they must not be omitted from the candidate-memory audit. `DBI_Dump` and two IMEM ranges have `MemoryType=Conv` in the descriptor source but `ResourceType=MMAP_IO`; the HOB/resource classification, not the MemoryType field alone, determines that they are not normal system-memory free runs. The board checker now distinguishes `SYS_MEM + Conv` from `MMAP_IO` and pins the full reviewed set.
+
 ### Board ADT policy inputs
 
 Both the normal and `xnu-early-minimal` board profiles currently declare:
