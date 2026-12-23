@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import struct
 import subprocess
@@ -78,8 +79,8 @@ def verify_early_minimal_profile(ctx):
             raise SystemExit('early-minimal profile must not compile optional feature macro ' + token)
     if config.get('XNU_BOOT_PROGRESS'):
         raise SystemExit('early-minimal profile must disable storage-dependent boot progress; early ramoops markers remain enabled')
-    if config.get('XNU_CRYPTO_BOOTSTRAP') != 'prelinked':
-        raise SystemExit('early-minimal native-only build must defer original corecrypto startup to the prelinked provider')
+    if config.get('XNU_CRYPTO_BOOTSTRAP') != 'source':
+        raise SystemExit('early-minimal native-only build requires XNU_CRYPTO_BOOTSTRAP=source so OSKext links source_corecrypto14 symbols')
     args = ctx.board.get('payload', {}).get('kernel_args', [])
     required = {'serial=3', 'debug=0x14e', '-v'}
     if set(args) != required:
@@ -87,9 +88,10 @@ def verify_early_minimal_profile(ctx):
     allowed_archives = {
         'build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
         'component:ArmDTPlatform', 'component:ArmCpu', 'build-tb710fu-armcpu.py',
+        'build-libpthread-kernel.py',
     }
     if set(ctx.board.get('kernel', {}).get('archives', [])) != allowed_archives:
-        raise SystemExit('early-minimal profile must link only CoreCrypto and platform/CPU archives')
+        raise SystemExit('early-minimal profile must link only CoreCrypto, pthread, and platform/CPU archives')
     if set(ctx.board.get('components', {}).get('include', [])) != {
         'ArmDTPlatform', 'ArmCpu', 'XnuPrelink', 'DarwinBoot',
     }:
@@ -318,8 +320,12 @@ def main():
               'cpu_subtype': checked['cpu_subtype'], 'mach_o_filetype': checked['mach_o_filetype'],
               'prelink_skipped': native, 'hardware_boot_verified': False}
     if native:
-        from verify_cdc_integration import verify as verify_cdc
-        integrated_cdc = verify_cdc(ctx.tree, ctx.need_config(), ctx.tree / ctx.board['kernel']['prelink']['kernel'])
+        cflags = shlex.split(str(ctx.need_config().get('XNU_EXTRA_CFLAGS', '')))
+        if '-DXNU_TB710FU_CDC=1' in cflags:
+            from verify_cdc_integration import verify as verify_cdc
+            integrated_cdc = verify_cdc(ctx.tree, ctx.need_config(), ctx.tree / ctx.board['kernel']['prelink']['kernel'])
+        else:
+            integrated_cdc = None
         if (ROOT / 'tools/verify_live_log_integration.py').is_file():
             from verify_live_log_integration import verify as verify_live
             integrated_live = verify_live(ctx.tree, ctx.need_config(), ctx.tree / ctx.board['kernel']['prelink']['kernel'])
@@ -335,16 +341,20 @@ def main():
             raise SystemExit('Strict prelink used a different kernel than the verified native build')
         native_input.write_text(json.dumps(provenance, indent=2) + '\n')
         # Carry forward the exact archive and force-load checks from the native build.
-        integrated_cdc = json.loads((output / 'usb-cdc-integration.json').read_text())
+        cdc_report = output / 'usb-cdc-integration.json'
+        integrated_cdc = json.loads(cdc_report.read_text()) if cdc_report.is_file() else None
         live_report = output / 'live-log-integration.json'
         integrated_live = json.loads(live_report.read_text()) if live_report.is_file() else None
         integrated = (json.loads((output / 'source-storage-integration.json').read_text())
                       if ctx.need_config().get('XNU_SOURCE_STORAGE') else None)
         record['archive_verification'] = 'reused-native-run' if args.mode == 'reuse-prelink' else 'same-run-native'
-    (output / 'usb-cdc-integration.json').write_text(json.dumps(integrated_cdc, indent=2) + '\n')
-    record['usb_cdc_transport_linked'] = bool(integrated_cdc.get('linked_into_kernel'))
-    record['usb_cdc_integration_report_sha256'] = hashlib.sha256(
-        (output / 'usb-cdc-integration.json').read_bytes()).hexdigest()
+    if integrated_cdc is not None:
+        (output / 'usb-cdc-integration.json').write_text(json.dumps(integrated_cdc, indent=2) + '\n')
+        record['usb_cdc_transport_linked'] = bool(integrated_cdc.get('linked_into_kernel'))
+        record['usb_cdc_integration_report_sha256'] = hashlib.sha256(
+            (output / 'usb-cdc-integration.json').read_bytes()).hexdigest()
+    else:
+        record['usb_cdc_transport_linked'] = False
     if integrated_live is not None:
         (output / 'live-log-integration.json').write_text(json.dumps(integrated_live, indent=2) + '\n')
         record['live_log_linked'] = bool(integrated_live.get('linked_into_kernel'))
