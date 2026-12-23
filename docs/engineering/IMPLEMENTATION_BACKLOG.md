@@ -8,8 +8,8 @@
 |---|---|---|---|
 | Y7-ADT-01 | HOST-SOURCE PASS | TB321FU identity verifier、GICv3 /arm-io/intc 生成、candidate build hard gate、7 个正反例、Preflight PASS。 | 尚未以完整候选镜像实际生成并验收 ADT；尚无真机 GIC 初始化证据。 |
 | Y7-MEM-01 | IN PROGRESS / DEVICE DATA BLOCKED | 768 GiB 占位值硬失败；raw FDT envelope/解析器、多 bank 与静态 reserved-memory 测试、动态 reserved-memory 约束清单已实现；动态项明确 unresolved，不伪造物理地址。UEFI OneSend raw-FDT exporter 已推送。 | 动态分配结果仍需 live/post-allocation FDT 或权威 allocator 证据；UEFI build workflow 尚未确认；需真机无损 FDT 才能确认 bank/carveout 边界及 XNU usable map。 |
-| Y7-PSCI-01 | HOST-SOURCE PASS / UEFI BUILD FAILED-UNRESOLVED | Board-local ResetSystemLib 清零 ARM_MONITOR_ARGS Arg0..Arg17；所有 monitor call 前 DSB；SEC exception 直接 reset 清 x1-x3；BootShimProbe 与 XNU reset caller 已审计；poisoned-register host tests PASS。 | 最新可见 UEFI Build run 51229014651 结论 failure，需检查失败 job/log 并修复或明确外部原因；真机 PSCI reset 行为未验证。 |
-| Y7-LOG-01 | HOST-SOURCE PASS / DEVICE RETENTION BLOCKED | UEFI RamoopsAppend 与 XNU post-VM writer 增加 DSB；UEFI writer wrap/reset 主机测试、XNU marker host/static tests PASS；A2 owner/mapping/barrier 文档更新。 | 0xA2000000 reset retention、Android pstore 读取和跨阶段实机 marker 可见性仍需设备证据。 |
+| Y7-PSCI-01 | HOST-SOURCE PASS / UEFI BUILD REVALIDATION QUEUED | Board-local ResetSystemLib 清零 ARM_MONITOR_ARGS Arg0..Arg17；SEC exception reset、BootShimProbe diagnostic reset、XNU panic、trap helper 与 arm_init opt-in reset 均已逐点审计；发现并补上 BootShimProbe 的 DSB；host tests 独立断言 direct SMC callsites。 | UEFI Build 51235164128 已由修复后的补丁触发，等待 patch-apply + firmware build 结果；真机 PSCI reset 行为未验证。 |
+| Y7-LOG-01 | HOST-SOURCE PASS / DEVICE RETENTION BLOCKED | UEFI RamoopsAppend、XNU entry/mmupre/postvm/kprint/armini/bsdini writer 增加/保留适当 barrier；ring wrap、fail-closed、parser 与阶段顺序主机测试 PASS；PSCI reset caller inventory 与日志持久化顺序交叉复核。 | 0xA2000000 reset retention、Android pstore 读取和跨阶段实机 marker 可见性仍需设备证据。 |
 | Y7-BOOT-01 | HOST-CONFIG PASS | 新增 xnu-early-minimal 独立 profile；关闭 UFS/SourceStorage、RAM block、GPU/Metal、DPU、CDC 和外围驱动；不注入 SMP/timebase 参数；ci_kernel.py 支持 --device 并在 Preflight 配置验证 PASS。 | profile 尚未进行 XNU build/prelink；vendor boot packaging 仍受 live-FDT/768 GiB hard gate 阻塞；不代表 XNU 已进入。 |
 
 状态定义：HOST-SOURCE/HOST-CONFIG PASS 仅表示源码、主机测试或配置解析通过；UEFI BUILD PENDING 不得视为固件编译成功；DEVICE BLOCKED 不允许用推断值解除。
@@ -71,6 +71,8 @@
 - 分区写入、擦除、切槽、GPT/recovery_b/ABL/XBL 操作：禁止。
 
 
-## 2026-12-23 memory-contract audit update
+## 2026-12-23 memory / PSCI / native-build update
 
 新增 [`Y7_MEM_01_MEMORY_CONTRACT_AUDIT.md`](Y7_MEM_01_MEMORY_CONTRACT_AUDIT.md)。当前只记录源码可证明的交叉层事实，不改任何物理地址。特别登记 `0xd0000000:0x10000` outside-reserved 项在 MemoryMapLib 中没有同名 descriptor，必须先追踪 pinned runtime 消费语义和 owner/source，不能简单要求它映射成 EFI descriptor，也不能忽略此差异。
+
+已按 pinned 源码补充 `Y7_MEM_01_MEMORY_CONTRACT_AUDIT.md` 的 excluded/outside 语义：excluded 是窗口内部的不可用页；outside 是窗口外 EFI ConventionalMemory 候选，XNU 还会应用 DRAM lower bound、outside-kept 和逐页 probe。PSCI 复核补上 BootShimProbe diagnostic reset 的 `dsb sy`，并增强测试分别覆盖 XNU trap helper 与 arm_init reset callsite。`xnu-early-minimal` native-only workflow 已排队，严格 prelink 未启动。
