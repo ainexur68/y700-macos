@@ -231,6 +231,147 @@ def _decode_reg(node: Node, parent: Node) -> list[dict[str, str]]:
     return result
 
 
+def _decode_cpu_mpidr(node: Node, cpus_node: Node) -> int | None:
+    raw = node.props.get("reg")
+    if raw is None:
+        return None
+    address_cells = _cell_count(cpus_node, "#address-cells", 2)
+    size_raw = cpus_node.props.get("#size-cells")
+    size_cells = struct.unpack(">I", size_raw)[0] if size_raw and len(size_raw) == 4 else 0
+    if size_cells != 0:
+        raise FdtDumpError(f"/cpus #size-cells must be 0 for CPU MPIDR reg, got {size_cells}")
+    if len(raw) != address_cells * 4:
+        raise FdtDumpError(
+            f"{node.name}: CPU reg must contain exactly {address_cells} address cells"
+        )
+    cells = struct.unpack(f">{address_cells}I", raw)
+    value = 0
+    for cell in cells:
+        value = (value << 32) | cell
+    return value
+
+
+def _walk_nodes(node: Node, path: str = ""):
+    current = path or "/"
+    yield node, current
+    for child in node.children:
+        child_path = ("" if current == "/" else current) + "/" + child.name
+        yield from _walk_nodes(child, child_path)
+
+
+def _summarize_cpu_topology(root: Node) -> dict[str, Any]:
+    cpus_node = next((child for child in root.children if child.name == "cpus"), None)
+    if cpus_node is None:
+        return {
+            "present": False,
+            "enabled_cpu_count": 0,
+            "cpus": [],
+            "duplicate_mpidr_affinities": [],
+            "unique_mpidr_affinities": False,
+            "topology_valid": False,
+            "warnings": ["/cpus node missing; CPU affinity is not available in this FDT"],
+        }
+
+    cpus = []
+    warnings = []
+    for child in cpus_node.children:
+        device_type = child.props.get("device_type", b"").rstrip(b"\\0")
+        if device_type != b"cpu" and not child.name.startswith("cpu@"):
+            continue
+        status = child.props.get("status", b"okay\\0").rstrip(b"\\0").decode("ascii", "replace")
+        enabled = status not in ("disabled", "fail")
+        try:
+            mpidr = _decode_cpu_mpidr(child, cpus_node)
+        except FdtDumpError as exc:
+            warnings.append(str(exc))
+            mpidr = None
+        if mpidr is None:
+            warnings.append(f"{child.name}: missing CPU MPIDR reg")
+        compatible_raw = child.props.get("compatible", b"")
+        compatible = [part.decode("latin-1", "replace") for part in compatible_raw.split(b"\\0") if part]
+        cluster_raw = child.props.get("unixnu,cluster-type")
+        cluster_type = cluster_raw.rstrip(b"\\0").decode("latin-1", "replace") if cluster_raw else None
+        cpu = {
+            "node": child.name,
+            "status": status,
+            "enabled": enabled,
+            "mpidr_affinity": f"0x{mpidr:x}" if mpidr is not None else None,
+            "affinity_levels": ({
+                "aff0": mpidr & 0xFF,
+                "aff1": (mpidr >> 8) & 0xFF,
+                "aff2": (mpidr >> 16) & 0xFF,
+                "aff3": (mpidr >> 32) & 0xFF,
+            } if mpidr is not None else None),
+            "compatible": compatible,
+            "cluster_type": cluster_type,
+        }
+        cpus.append(cpu)
+
+    by_mpidr: dict[int, list[str]] = {}
+    for cpu in cpus:
+        if cpu["enabled"] and cpu["mpidr_affinity"] is not None:
+            value = int(cpu["mpidr_affinity"], 16)
+            by_mpidr.setdefault(value, []).append(cpu["node"])
+    duplicates = [
+        {"mpidr_affinity": f"0x{value:x}", "nodes": nodes}
+        for value, nodes in sorted(by_mpidr.items()) if len(nodes) > 1
+    ]
+    if duplicates:
+        warnings.extend(
+            f"duplicate MPIDR affinity {item['mpidr_affinity']}: {', '.join(item['nodes'])}"
+            for item in duplicates
+        )
+    enabled_count = sum(1 for cpu in cpus if cpu["enabled"])
+    all_enabled_have_mpidr = all(
+        cpu["mpidr_affinity"] is not None for cpu in cpus if cpu["enabled"]
+    )
+    unique = not duplicates
+    return {
+        "present": True,
+        "enabled_cpu_count": enabled_count,
+        "cpus": cpus,
+        "duplicate_mpidr_affinities": duplicates,
+        "unique_mpidr_affinities": unique,
+        "all_enabled_have_mpidr": all_enabled_have_mpidr,
+        "topology_valid": unique and all_enabled_have_mpidr and enabled_count > 0,
+        "warnings": warnings,
+    }
+
+
+def _summarize_timebase_sources(root: Node) -> dict[str, Any]:
+    sources = []
+    warnings = []
+    for node, path in _walk_nodes(root):
+        for key in ("timebase-frequency", "clock-frequency"):
+            raw = node.props.get(key)
+            if raw is None:
+                continue
+            if len(raw) not in (4, 8):
+                warnings.append(f"{path}: {key} has unsupported {len(raw)}-byte value")
+                sources.append({
+                    "path": path,
+                    "property": key,
+                    "value_hz": None,
+                    "raw_hex": raw.hex(),
+                })
+                continue
+            value = int.from_bytes(raw, "big")
+            sources.append({
+                "path": path,
+                "property": key,
+                "value_hz": value,
+                "raw_hex": raw.hex(),
+            })
+    return {
+        "sources": sources,
+        "cntfrq_el0": {
+            "available_in_fdt": False,
+            "note": "CNTFRQ_EL0 is a CPU system register; it requires a live register read and must not be inferred from an FDT frequency property.",
+        },
+        "warnings": warnings,
+    }
+
+
 def summarize_fdt(blob: bytes) -> dict[str, Any]:
     root = parse_fdt(blob)
     memory_banks = []
@@ -251,11 +392,15 @@ def summarize_fdt(blob: bytes) -> dict[str, Any]:
             for span in _decode_reg(child, reserved_parent):
                 reserved_memory.append({"node": child.name, **span})
 
+    cpu_topology = _summarize_cpu_topology(root)
+    timebase = _summarize_timebase_sources(root)
     return {
         "fdt_bytes": len(blob),
         "fdt_sha256": hashlib.sha256(blob).hexdigest(),
         "memory_banks": memory_banks,
         "reserved_memory": reserved_memory,
+        "cpu_topology": cpu_topology,
+        "timebase": timebase,
     }
 
 
