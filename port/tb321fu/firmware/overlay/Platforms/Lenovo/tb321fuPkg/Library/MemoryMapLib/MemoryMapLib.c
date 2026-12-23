@@ -25,7 +25,7 @@ gMemoryDescriptor[] = {
   {"MPSS_Reserved",       0x86B00000, 0x14500000, HobOnlyNoCacheSetting, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   // Encloses lost_reg_mem (0x9b09c000 + 0x4000) and PIL/ADSP/CDSP regions.
   {"PIL_Reserved",        0x9B000000, 0x06F80000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
-  // DT[6] live Android ramoops console/pmsg (0xA2000000..0xA23FFFFF): uncached so UEFI logs survive warm reset.
+  // DT[6] live Android ramoops console/pmsg (0xA2000000..0xA23FFFFF): uncacheable for cross-stage visibility; reset retention remains device-unverified.
   {"Ramoops_Linux",       0xA2000000, 0x00400000, AddMem, MEM_RES, UNCACHEABLE, Reserv, UNCACHED_UNBUFFERED_XN},
   {"Display_Demura",      0xA3600000, 0x02B00000, AddMem, MEM_RES, SYS_MEM_CAP, Reserv, WRITE_THROUGH_XN},
   {"DBI_Dump",            0xA6100000, 0x00F00000, NoHob,  MMAP_IO, INITIALIZED, Conv,   UNCACHED_UNBUFFERED_XN},
@@ -45,6 +45,7 @@ gMemoryDescriptor[] = {
   {"FV_Region",           0xA7AD9000, 0x00400000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN},
   {"UEFI_RESV",           0xA7ED9000, 0x00127000, AddMem, SYS_MEM, SYS_MEM_CAP, BsData, WRITE_BACK_XN},
   {"RAM_Low1",            0xA8000000, 0x04300000, AddMem, SYS_MEM, SYS_MEM_CAP, Conv,   WRITE_BACK_XN},
+  // Separate UEFI/DXE console snapshot region; not the Linux pstore ring at 0xA2000000.
   {"Ramoops_Reserved",    0xAC300000, 0x00100000, AddMem, SYS_MEM, SYS_MEM_CAP, Reserv, WRITE_BACK_XN},
   // 64 MiB window holding the UNXNFAT1 payload copied by BootShim for embedded
   // boot.img v4 candidates; UniXNURamDiskDxe reads it through the mailbox page.
