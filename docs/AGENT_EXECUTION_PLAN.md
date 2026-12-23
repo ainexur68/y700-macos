@@ -11,6 +11,8 @@
 - Y7-PSCI-01：ResetSystemLib Arg0..Arg17 全清零、DSB、SEC exception direct SMC 修正和 caller audit 已 HOST-SOURCE PASS；UEFI build pending，设备 reset 未验证。
 - Y7-LOG-01：UEFI/XNU writer barriers、ring/marker host tests 已 HOST-SOURCE PASS；reset retention 和 Android pstore 可见性 DEVICE BLOCKED。
 - Y7-BOOT-01：xnu-early-minimal profile 已通过 pinned UniXNU host configure；尚未 build/prelink，不能视为 XNU entry。
+- Y7-XNU-01：patch inventory 已整理；no-prelink native arm64e build workflow 已建立并 queued，尚无编译结论。
+- Y7-XNU-02：entry/post-VM marker 与 ring/reset host tests 已通过；kprint/arm_init/bsd_init 阶段 marker 和版本化记录协议仍待实现。
 - 白色顶栏仅作 handoff 视觉佐证；正式 S3 DarwinBoot 文本 marker 尚缺。S4 XNU entry、S5 early-init、bsd_init、root mount、launchd 均未验证。
 - 完整 rootfs 未完整下载；Data seed 不是 rootfs。
 
@@ -30,8 +32,8 @@
 
 ### Batch 1 — EP-2 XNU 主机侧集成
 
-Y7-XNU-01：pinned XNU build/prelink/patch inventory。  
-Y7-XNU-02：early marker/ring/parser host-only 集成。  
+Y7-XNU-01：pinned XNU patch inventory 已完成；native arm64e build queued，strict prelink 暂缓。  
+Y7-XNU-02：entry/post-VM host tests 已完成；继续补 kprint/arm_init/bsd_init marker、序号/校验和 failure code。  
 Y7-XNU-03：CPU/GIC/timebase 契约检查；QEMU 不替代设备证据。
 
 ### Batch 2 — EP-4 macOS 系统准备
