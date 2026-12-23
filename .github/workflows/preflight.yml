@@ -71,6 +71,7 @@ jobs:
         run: |
           python3 tests/test_uefi_ramoops_writer.py
           python3 tests/test_xnu_early_log_marker.py
+          python3 tests/test_xnu_early_log_parser.py
       - name: Validate UniXNU board config against pinned framework
         working-directory: port/tb321fu
         run: |
