@@ -102,15 +102,22 @@ def inspect_cpu_topology(cpus_node: tuple[dict[str, bytes], list[Any]] | None) -
     cpus_props, cpu_children = cpus_node
     address_raw = cpus_props.get("#address-cells")
     size_raw = cpus_props.get("#size-cells")
-    address_cells = struct.unpack("<I", address_raw)[0] if address_raw and len(address_raw) == 4 else None
-    size_cells = struct.unpack("<I", size_raw)[0] if size_raw and len(size_raw) == 4 else None
-    if address_cells not in (1, 2):
-        failures.append(f"/cpus has invalid or missing #address-cells: {address_cells!r}")
-        address_cells = 2
-    if size_cells != 0:
-        failures.append(f"/cpus #size-cells must be 0 for CPU MPIDR reg, got {size_cells!r}")
+    address_cells = None
+    if address_raw is not None:
+        if len(address_raw) == 4:
+            address_cells = struct.unpack("<I", address_raw)[0]
+            if address_cells not in (1, 2):
+                failures.append(f"/cpus has invalid #address-cells: {address_cells!r}")
+                address_cells = None
+        else:
+            failures.append(f"/cpus has invalid #address-cells byte length {len(address_raw)}")
+    if size_raw is not None:
+        size_cells = struct.unpack("<I", size_raw)[0] if len(size_raw) == 4 else None
+        if size_cells != 0:
+            failures.append(f"/cpus #size-cells must be 0 for CPU MPIDR reg, got {size_cells!r}")
 
     cpus = []
+    cpu_timebases: set[int] = set()
     for child in cpu_children:
         props, _ = child
         name = node_name(child)
@@ -121,22 +128,40 @@ def inspect_cpu_topology(cpus_node: tuple[dict[str, bytes], list[Any]] | None) -
         enabled = status not in ("disabled", "fail")
         reg = props.get("reg", b"")
         mpidr = None
-        if len(reg) == address_cells * 4:
-            if address_cells == 2:
-                mpidr = struct.unpack("<Q", reg)[0]
-            else:
-                mpidr = struct.unpack("<I", reg)[0]
+        expected_widths = (address_cells * 4,) if address_cells in (1, 2) else (4, 8)
+        if len(reg) in expected_widths:
+            mpidr = struct.unpack("<Q" if len(reg) == 8 else "<I", reg)[0]
         else:
+            expected_desc = "/".join(str(w) for w in expected_widths)
             failures.append(
-                f"/cpus/{name} reg must be exactly {address_cells * 4} bytes; got {len(reg)}"
+                f"/cpus/{name} reg must be {expected_desc} bytes; got {len(reg)}"
             )
         compatible = decode_cstr_list(props.get("compatible", b""))
         if not compatible:
             failures.append(f"/cpus/{name} missing compatible")
-        cluster_raw = props.get("unixnu,cluster-type")
-        cluster_type = decode_cstr(cluster_raw) if cluster_raw else None
-        if cluster_type is not None and cluster_type not in ("P", "E"):
-            failures.append(f"/cpus/{name} invalid unixnu,cluster-type {cluster_type!r}")
+        cluster_type = None
+        if "cluster-type" in props:
+            raw_ct = props["cluster-type"]
+            if len(raw_ct) == 4:
+                code = struct.unpack("<I", raw_ct)[0]
+                if code in (ord("E"), ord("P")):
+                    cluster_type = chr(code)
+                else:
+                    failures.append(f"/cpus/{name} invalid cluster-type 0x{code:x}")
+            else:
+                failures.append(f"/cpus/{name} cluster-type must be 4 bytes; got {len(raw_ct)}")
+        elif "unixnu,cluster-type" in props:
+            cluster_type = decode_cstr(props["unixnu,cluster-type"])
+            if cluster_type not in ("P", "E"):
+                failures.append(f"/cpus/{name} invalid unixnu,cluster-type {cluster_type!r}")
+        if "timebase-frequency" in props:
+            tb_raw = props["timebase-frequency"]
+            if len(tb_raw) == 4:
+                cpu_timebases.add(struct.unpack("<I", tb_raw)[0])
+            elif len(tb_raw) == 8:
+                cpu_timebases.add(struct.unpack("<Q", tb_raw)[0])
+            else:
+                failures.append(f"/cpus/{name}/timebase-frequency has invalid {len(tb_raw)}-byte value")
         cpus.append({
             "node": name,
             "status": status,
@@ -171,6 +196,10 @@ def inspect_cpu_topology(cpus_node: tuple[dict[str, bytes], list[Any]] | None) -
             timebase_hz = struct.unpack("<Q", timebase_raw)[0]
         else:
             failures.append(f"/cpus/timebase-frequency has invalid {len(timebase_raw)}-byte value")
+    elif len(cpu_timebases) == 1:
+        timebase_hz = next(iter(cpu_timebases))
+    elif len(cpu_timebases) > 1:
+        failures.append(f"/cpus child nodes disagree on timebase-frequency: {sorted(cpu_timebases)}")
 
     enabled_count = sum(1 for cpu in cpus if cpu["enabled"])
     all_enabled_have_mpidr = all(

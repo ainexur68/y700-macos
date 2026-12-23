@@ -11,6 +11,8 @@ from pathlib import Path
 from scripts import build_boot_payload_candidate as candidate_builder
 from scripts import build_vendor_boot_b as vendor_builder
 from scripts.fdt_dump import pack_dump
+from port.tb321fu.tools.check_adt_identity import inspect as inspect_adt_identity
+from port.tb321fu.tools.verify.verify_adt import inspect_adt as inspect_verify_adt
 
 
 def _adt_prop(key: str, value: bytes) -> bytes:
@@ -170,6 +172,9 @@ class B3CandidateGateTests(unittest.TestCase):
         self.assertEqual(gates["a2_live_fdt_adt"], "PASS")
         self.assertEqual(gates["b1_b2_xnu_markers"], "PASS")
         self.assertEqual(gates["prelinked_kernel"], "PASS")
+        provenance = candidate_builder.load_upstream_provenance()
+        self.assertEqual(len(provenance["lockfile_sha256"]), 64)
+        self.assertEqual(len(provenance["auto_recovery_sources_sha256"]), 5)
 
         # Native-only kernel (MH_EXECUTE, filetype=2) must never pass as prelinked.
         with self.assertRaises(SystemExit) as ctx:
@@ -206,6 +211,72 @@ class B3CandidateGateTests(unittest.TestCase):
                 {"adt": {}},
             )
         self.assertIn("paired matching live-FDT provenance", str(ctx.exception))
+
+    def test_generated_adt_from_fdt_passes_verify_adt_and_rejects_dup_mpidr(self) -> None:
+        minimal_board = (
+            Path(__file__).resolve().parents[1]
+            / "port/tb321fu/profiles/xnu-early-minimal/board.toml"
+        )
+        board = vendor_builder.merged_config(minimal_board)
+
+        def make_fdt(cpu1_mpidr: int) -> bytes:
+            return vendor_builder.fdt_blob({
+                "name": "",
+                "props": {
+                    "#address-cells": 2,
+                    "#size-cells": 2,
+                    "compatible": "lenovo,tb321fu",
+                    "model": "TB321FU",
+                },
+                "children": [
+                    {
+                        "name": "memory@880000000",
+                        "props": {"device_type": "memory", "reg": [0x8, 0x80000000, 0x1, 0x40000000]},
+                    },
+                    {
+                        "name": "cpus",
+                        "props": {"#address-cells": 2, "#size-cells": 0, "timebase-frequency": 19_200_000},
+                        "children": [
+                            {"name": "cpu@0", "props": {"device_type": "cpu", "compatible": "arm,cortex-a520", "reg": [0, 0], "unixnu,cluster-type": "E"}},
+                            {"name": "cpu@200", "props": {"device_type": "cpu", "compatible": "arm,cortex-a720", "reg": [0, cpu1_mpidr], "unixnu,cluster-type": "P"}},
+                        ],
+                    },
+                    {
+                        "name": "psci",
+                        "props": {"compatible": "arm,psci-1.0", "method": "smc"},
+                    },
+                    {
+                        "name": "soc",
+                        "props": {"#address-cells": 2, "#size-cells": 2, "ranges": []},
+                        "children": [{
+                            "name": "interrupt-controller@17100000",
+                            "props": {
+                                "compatible": "arm,gic-v3",
+                                "unixnu,adt-name": "intc",
+                                "reg": [0, 0x17100000, 0, 0x10000, 0, 0x17180000, 0, 0x200000],
+                                "redistributor-stride": [0, 0x40000],
+                                "#interrupt-cells": 4,
+                                "interrupt-controller": b"",
+                            },
+                        }],
+                    },
+                ],
+            })
+
+        with tempfile.TemporaryDirectory(prefix="tb321fu-adt-roundtrip-") as td:
+            dtb = Path(td) / "hw.dtb"
+            dtb.write_bytes(make_fdt(0x200))
+            adt = vendor_builder.devicetree.generate(dtb, board, unique_chip_id="0xa85f1ebf", data=True)
+            report = inspect_verify_adt(adt, require_model="Mac17,11", require_compatible="K114cAP")
+            self.assertTrue(report["passed"], report["failures"])
+            identity = inspect_adt_identity(adt, "Mac17,11")
+            self.assertFalse([f for f in identity["findings"] if f["result"] == "FAIL"])
+
+            dtb.write_bytes(make_fdt(0))
+            dup_adt = vendor_builder.devicetree.generate(dtb, board, unique_chip_id="0xa85f1ebf", data=True)
+            dup_report = inspect_verify_adt(dup_adt, require_model="Mac17,11", require_compatible="K114cAP")
+            self.assertFalse(dup_report["passed"])
+            self.assertTrue(any("duplicate enabled CPU MPIDR" in item for item in dup_report["failures"]))
 
 
 if __name__ == "__main__":

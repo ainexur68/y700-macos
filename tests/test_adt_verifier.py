@@ -113,6 +113,41 @@ class VerifyAdtTests(unittest.TestCase):
         self.assertFalse(malformed["passed"])
         self.assertTrue(any("got 12" in item for item in malformed["failures"]))
 
+    def test_generated_adt_u32_cpu_reg_and_cluster_type_parse(self) -> None:
+        chosen = _node("chosen", {"dram-size": struct.pack("<Q", 0x140000000)})
+        intc = _node("intc", {
+            "compatible": b"arm,gic-v3\0",
+            "reg": struct.pack("<QQQQ", 0x100000, 0x10000, 0x180000, 0x200000),
+            "redistributor-stride": struct.pack("<Q", 0x40000),
+            "#interrupt-cells": struct.pack("<I", 4),
+            "interrupt-controller": b"",
+        })
+        arm_io = _node("arm-io", {"ranges": struct.pack("<Q", 0x17000000)}, [intc])
+        product = _node("product", {"product-name": b"TB321FU\0"})
+        cpus = _node("cpus", {}, [
+            _node("cpu0", {
+                "device_type": b"cpu\0",
+                "reg": struct.pack("<I", 0x0),
+                "compatible": b"arm,cortex-a520\0",
+                "cluster-type": struct.pack("<I", ord("E")),
+                "timebase-frequency": struct.pack("<I", 19_200_000),
+            }),
+            _node("cpu1", {
+                "device_type": b"cpu\0",
+                "reg": struct.pack("<I", 0x200),
+                "compatible": b"arm,cortex-a720\0",
+                "cluster-type": struct.pack("<I", ord("P")),
+                "timebase-frequency": struct.pack("<I", 19_200_000),
+            }),
+        ])
+        adt = _node("", {"model": b"Mac17,11\0", "compatible": b"K114cAP\0"},
+                    [chosen, arm_io, product, cpus])
+        report = inspect_adt(adt)
+        self.assertTrue(report["passed"], report["failures"])
+        self.assertEqual(report["cpu_topology"]["timebase_frequency_hz"], 19_200_000)
+        self.assertEqual([c["cluster_type"] for c in report["cpu_topology"]["cpus"]], ["E", "P"])
+        self.assertEqual([c["mpidr_affinity"] for c in report["cpu_topology"]["cpus"]], ["0x0", "0x200"])
+
     def test_invalid_cluster_type_fails_without_inference(self) -> None:
         report = inspect_adt(_fixture(bad_cluster_type=True))
         self.assertFalse(report["passed"])
