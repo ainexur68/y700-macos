@@ -37,7 +37,7 @@ def _fixture(*, model: str = "Mac17,11", compatible: str = "K114cAP",
         "#interrupt-cells": struct.pack("<I", 3),
         "interrupt-controller": b"",
     }) if include_intc else None
-    arm_props = {"ranges": struct.pack("<Q", 0x17100000)} if include_ranges else {}
+    arm_props = {"ranges": struct.pack("<Q", 0x17000000)} if include_ranges else {}
     arm_children = [intc] if intc else []
     arm_io = _node("arm-io", arm_props, arm_children)
     product = _node("product", {"product-name": b"TB321FU\0"})
