@@ -37,3 +37,5 @@ The dedicated `xnu-early-minimal.yml` workflow is the authoritative native-only 
 4. No strict prelink, IPSW, kernelcache, rootfs, or device operation is part of this gate.
 
 A green Preflight, profile configuration, patch-stack test, or successful artifact upload alone is not a native kernel build PASS. The native workflow result must be tied to the exact tested commit and its build step. Native-only output is not a prelinked kernel and must not be registered as the boot candidate's `kernel` component (`artifact_type=prelinked` is mandatory there).
+
+The native-only profile deliberately disables `XNU_BOOT_PROGRESS`: that broader boot-progress subsystem depends on audited UFS/owner-root support, which this profile explicitly excludes. The early ramoops marker remains enabled independently through `XNU_TB710FU_EARLY_LOG=1`.
