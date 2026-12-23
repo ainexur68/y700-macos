@@ -302,9 +302,15 @@ DrawPage (
       Baseline = Content->Height;
     }
     DrawSpeedBar (BackBuffer, Stride, Content->Height, X, (UINT32)RegionSize, Baseline, SpeedLevel);
-    UnicodeSPrint (StatusLine, sizeof (StatusLine),
-                   L"XNU log QR  %u/%u  left %u  (vol +/- speed)",
-                   (UINT32)(Page + 1), (UINT32)PageCount, (UINT32)(PageCount - Page - 1));
+    if (This == &mPluginFdt) {
+      UnicodeSPrint (StatusLine, sizeof (StatusLine),
+                     L"Live FDT QR  %u/%u  left %u  (vol +/- speed)",
+                     (UINT32)(Page + 1), (UINT32)PageCount, (UINT32)(PageCount - Page - 1));
+    } else {
+      UnicodeSPrint (StatusLine, sizeof (StatusLine),
+                     L"XNU log QR  %u/%u  left %u  (vol +/- speed)",
+                     (UINT32)(Page + 1), (UINT32)PageCount, (UINT32)(PageCount - Page - 1));
+    }
     if (DrawStatus != NULL) {
       DrawStatus (This, 0, StatusLine);
     }
