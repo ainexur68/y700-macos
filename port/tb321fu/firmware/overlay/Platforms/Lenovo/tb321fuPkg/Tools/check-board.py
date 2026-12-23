@@ -66,9 +66,19 @@ def main():
     actual_conventional = {r['name']: (r['base'], r['size']) for r in regions if r['kind'] == 'Conv'}
     require(actual_conventional == expected_conventional,
             'EFI ConventionalMemory descriptor set changed; re-audit DarwinBoot window/outside selection')
-    outside_kept = [(0xA6100000, 0xF00000), (0xD0000000, 0x10000)]
-    require(outside_kept == [(0xA6100000, 0xF00000), (0xD0000000, 0x10000)],
-            'Outside-kept list changed; re-audit XNU outside-memory ownership')
+    repo_root = board.parents[4]
+    board_config = tomllib.loads((repo_root / 'board.toml').read_text(encoding='utf-8'))
+    minimal_config = tomllib.loads((repo_root / 'profiles/xnu-early-minimal/board.toml').read_text(encoding='utf-8'))
+    outside_kept = [tuple(int(value, 0) for value in item.split(':'))
+                    for item in board_config['payload']['adt']['owned_memory_outside_reserved']]
+    minimal_kept = [tuple(int(value, 0) for value in item.split(':'))
+                    for item in minimal_config['payload']['adt']['owned_memory_outside_reserved']]
+    require(outside_kept == [(0xA6100000, 0xF00000), (0xD0000000, 0x10000)] and
+            minimal_kept == outside_kept,
+            'Outside-kept list changed or differs from xnu-early-minimal; re-audit XNU ownership')
+    for profile in (board_config, minimal_config):
+        require(int(profile['payload']['adt']['owned_memory_size'], 0) == by_name['RAM_High']['size'],
+                'DarwinBoot window length must match the reviewed 5 GiB RAM_High span')
     dbi = by_name['DBI_Dump']
     require((dbi['base'], dbi['size']) == outside_kept[0] and dbi['kind'] != 'Conv',
             'DBI_Dump outside-kept entry is not backed by the reviewed non-Conventional descriptor')
