@@ -28,11 +28,6 @@ concurrency:
   group: tb321fu-uefi-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
-env:
-  HOMEBREW_NO_AUTO_UPDATE: 1
-  HOMEBREW_NO_INSTALL_CLEANUP: 1
-  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-
 defaults:
   run:
     shell: bash
@@ -40,7 +35,7 @@ defaults:
 
 jobs:
   firmware:
-    runs-on: macos-26
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -66,12 +61,22 @@ jobs:
           ARGS=()
           if [ "${{ inputs.enable_lzma }}" = "true" ]; then ARGS+=(--lzma); fi
           python3 tools/ci_firmware.py check-patches "${ARGS[@]}"
-      - name: Install official CLANGPDB host tools
+      - name: Install Linux CLANGPDB host tools
         run: |
           set -euo pipefail
-          brew install llvm lld mtools dtc nasm acpica
-          echo "$(brew --prefix llvm)/bin" >> "$GITHUB_PATH"
-          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang lld llvm nasm acpica-tools mtools \
+            device-tree-compiler uuid-dev libssl-dev zlib1g-dev
+          command -v clang
+          command -v lld-link
+          command -v llvm-lib
+          command -v llvm-rc
+          clang --version
+          lld-link --version
+          iasl -v
+          nasm -v
+          dtc --version
       - name: Build TB321FU source-only UEFI firmware
         env:
           GITHUB_TOKEN: ${{ github.token }}
