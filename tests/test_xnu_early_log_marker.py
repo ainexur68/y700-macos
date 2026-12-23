@@ -227,11 +227,12 @@ def test_psci_reset_callers() -> None:
     reset_body = added(P_RESET)
     check(len(re.findall(r'\bsmc\s+#0', reset_body)) == 2,
           'XNU early reset patch must retain exactly the trap helper and arm_init direct SMC sites')
-    inline_reset = ('dsb sy\\n\\tmovz w0, #0x0009\\n\\tmovk w0, #0x8400, lsl #16\\n'
-                    'mov x1, xzr\\n\\tmov x2, xzr\\n\\tmov x3, xzr\\n\\tsmc #0\\n\\tb .')
-    check('tb321fu_early_maybe_reset(int threshold)' in reset_patch and
-          inline_reset in reset_patch,
-          'arm_init opt-in reset must independently DSB and clear x1-x3 before SYSTEM_RESET')
+    start = reset_patch.index('tb321fu_early_maybe_reset(int threshold)')
+    end = reset_patch.index('\n+}', start)
+    inline_body = reset_patch[start:end].replace('\\n', ' ').replace('\\t', ' ')
+    check(start >= 0 and end > start,
+          'arm_init opt-in early reset helper missing')
+    check_direct_system_reset(inline_body, 'XNU arm_init opt-in reset')
     check('tb321fu_early_maybe_reset(1);' in reset_patch and
           'tb321fu_early_maybe_reset(2);' in reset_patch,
           'postvm/kprint opt-in reset thresholds must both remain wired')
