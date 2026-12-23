@@ -1,7 +1,7 @@
 # 项目交接（HANDOFF）
 
 状态快照：2026-12-23（本次架构评审）。  
-main HEAD（评审输入）：deeb72f11f6a0f83bff5ccff0d2cf9c1601a0f13。  
+评审输入基线：deeb72f11f6a0f83bff5ccff0d2cf9c1601a0f13；评审结果提交：91cfd736c18ad59f190b432f8c350316eaeb1375；README 导航提交：6e58eb18825cc150123a6aa283b8f906d544675a。  
 源代码基线：77b0dd5a73bc31ddb6bd429c775a37d4a3d5bf67。该基线之后 7 个提交经 GitHub compare 核验，未修改固件、DarwinBoot、XNU 或构建源码；变化为 harness/交接/原则/路线/研究文档。  
 本次工作：完成三层研究横向评审、风险裁决、工程任务拆分和交接更新；未执行任何设备操作。
 
