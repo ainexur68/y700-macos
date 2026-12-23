@@ -59,3 +59,11 @@
 主机测试扩展为同时验证 postvm/kprint/armini/bsdini 四条 C marker 的 ring append、序号、checksum、wrap 和 fail-closed 行为；并静态验证 entry/mmupre 固定记录。Preflight run 51226473293 完成 64 项 XNU marker checks，并将 0027–0030 完整应用到精确 pinned XNU 源文件成功。独立 no-prelink native kernel build 仍 pending。
 
 **边界：** marker 出现在 ring 中只证明代码到达相应 callsite；它不证明 root mount、launchd、完整 macOS userland，也不等于真机 S4/S5 验证。UEFI 集成编译和 XNU native build 仍分别由独立 workflow 给出结果；strict prelink 不在此 workflow 中运行。
+
+## 6. Host snapshot parser and derived diagnostics（2026-12-23）
+
+新增 `port/tb321fu/scripts/parse_xnu_early_log.py`，输入是从设备侧另行取得的 **原始 2 MiB DBGC 区域快照**（对应 `0xA2000000..0xA2200000`），不是 DXE 的 `0xAC300000..0xAC400000` snapshot，也不是任意 pstore 文本。解析器验证 DBGC header、start/size 边界、ring wrap、XNUMARK1 v2 固定长度、stage/sequence 和 XOR checksum，并在多次启动记录中选择最后一个有效 entry marker。
+
+解析器输出 `Y7E0001..Y7E0010` 诊断码。**这些是主机根据最后一个有效阶段推导的诊断码，不是 XNU 内核写出的 panic/failure code。** 例如 Y7E0004 表示最后到达 postvm、尚未观察到 kprint；Y7E0007 仅表示 bsd_init 已进入，不表示 root mount 或 launchd 成功。坏 header、checksum 错误和序号缺口分别有独立诊断。
+
+`tests/test_xnu_early_log_parser.py` 已加入 Preflight，验证正常六阶段、entry-only、mmupre、ring wrap、多次启动、checksum 错误、序号缺口和损坏 header。Preflight run 51226931605：**52 项 parser checks PASS**。目前没有真实 2 MiB 设备快照，故 parser 仍只有合成数据证据。
