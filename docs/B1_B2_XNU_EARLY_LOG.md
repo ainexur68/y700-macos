@@ -56,6 +56,6 @@
 
 为让 BSD 阶段复用同一个 ring writer，0030 将 post-VM marker helper 导出为 board-local symbol；不改变 writer 的 owner/mapping contract。pre-MMU 的 mmupre 仍使用 0027 提供的物理写入 helper，不调用 `ml_io_map`。
 
-主机测试扩展为同时验证 postvm/kprint/armini/bsdini 四条 C marker 的 ring append、序号、checksum、wrap 和 fail-closed 行为；并静态验证 entry/mmupre 固定记录。Preflight run 51226284424 已对这部分完成 60 项 XNU marker checks。另新增 exact-pinned-XNU patch-stack apply test（0027–0030），等待下一次 Preflight 结果。
+主机测试扩展为同时验证 postvm/kprint/armini/bsdini 四条 C marker 的 ring append、序号、checksum、wrap 和 fail-closed 行为；并静态验证 entry/mmupre 固定记录。Preflight run 51226473293 完成 64 项 XNU marker checks，并将 0027–0030 完整应用到精确 pinned XNU 源文件成功。独立 no-prelink native kernel build 仍 pending。
 
 **边界：** marker 出现在 ring 中只证明代码到达相应 callsite；它不证明 root mount、launchd、完整 macOS userland，也不等于真机 S4/S5 验证。UEFI 集成编译和 XNU native build 仍分别由独立 workflow 给出结果；strict prelink 不在此 workflow 中运行。
