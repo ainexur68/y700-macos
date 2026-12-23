@@ -275,10 +275,10 @@ def _summarize_cpu_topology(root: Node) -> dict[str, Any]:
     cpus = []
     warnings = []
     for child in cpus_node.children:
-        device_type = child.props.get("device_type", b"").rstrip(b"\\0")
+        device_type = child.props.get("device_type", b"").rstrip(b"\0")
         if device_type != b"cpu" and not child.name.startswith("cpu@"):
             continue
-        status = child.props.get("status", b"okay\\0").rstrip(b"\\0").decode("ascii", "replace")
+        status = child.props.get("status", b"okay\0").rstrip(b"\0").decode("ascii", "replace")
         enabled = status not in ("disabled", "fail")
         try:
             mpidr = _decode_cpu_mpidr(child, cpus_node)
@@ -288,9 +288,9 @@ def _summarize_cpu_topology(root: Node) -> dict[str, Any]:
         if mpidr is None:
             warnings.append(f"{child.name}: missing CPU MPIDR reg")
         compatible_raw = child.props.get("compatible", b"")
-        compatible = [part.decode("latin-1", "replace") for part in compatible_raw.split(b"\\0") if part]
+        compatible = [part.decode("latin-1", "replace") for part in compatible_raw.split(b"\0") if part]
         cluster_raw = child.props.get("unixnu,cluster-type")
-        cluster_type = cluster_raw.rstrip(b"\\0").decode("latin-1", "replace") if cluster_raw else None
+        cluster_type = cluster_raw.rstrip(b"\0").decode("latin-1", "replace") if cluster_raw else None
         cpu = {
             "node": child.name,
             "status": status,
