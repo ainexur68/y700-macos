@@ -53,7 +53,8 @@ def install_linux_overrides(kernel_mod, tree_mod):
             if arch == 'arm64e':
                 env['CROSS_EXTRA_FLAGS'] = (
                     '-fptrauth-function-pointer-type-discrimination '
-                    '-mllvm -disable-atexit-based-global-dtor-lowering'
+                    '-mllvm -disable-atexit-based-global-dtor-lowering '
+                    '-D__ARM_ARCH_8_2__=1 -D__ARM_ARCH_8_3__=1'
                 )
         return env
 

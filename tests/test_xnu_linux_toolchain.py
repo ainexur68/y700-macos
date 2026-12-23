@@ -118,6 +118,8 @@ class LinuxUnixnuTests(unittest.TestCase):
         self.assertEqual(env['DARWIN_TRIPLE'], 'arm64e-apple-ios27.0')
         self.assertIn('-fptrauth-function-pointer-type-discrimination', env['CROSS_EXTRA_FLAGS'])
         self.assertIn('-disable-atexit-based-global-dtor-lowering', env['CROSS_EXTRA_FLAGS'])
+        self.assertIn('-D__ARM_ARCH_8_2__=1', env['CROSS_EXTRA_FLAGS'])
+        self.assertIn('-D__ARM_ARCH_8_3__=1', env['CROSS_EXTRA_FLAGS'])
 
         ctx_arm64 = SimpleNamespace(board={'os': {'arch': 'arm64', 'ios_version': '17.0'}})
         env_plain = fake_kernel.linux_env(ctx_arm64)
