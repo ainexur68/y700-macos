@@ -4,6 +4,8 @@
 - **Target Device**: Lenovo Legion Y700 Gen 3 (`TB321FU` / `TB321FU_PRC`), SoC `SM8650-AB`
 - **Baseline Commit**: `1fc04896463539e87fc249e60ffe4a75fb4858b8` (`research/platform-001`)
 
+> **Evidence correction (2026-12-23):** The generated ADT's duplicate MPIDR values are confirmed defects in the synthetic artifact, but the expected SM8650 MPIDR map and the 19.2→24 MHz timebase scaling are not device-confirmed. The source-level CPU driver comment is not a live MPIDR capture; `kXoKHz=19200` is a DVFS XO constant, not proof of `CNTFRQ_EL0`. See [CPU_TOPOLOGY_TIMEBASE_AUDIT.md](../../engineering/CPU_TOPOLOGY_TIMEBASE_AUDIT.md). The early-minimal profile omits the unverified timebase overrides.
+
 ---
 
 ## 1. FDT / ADT Producer-Consumer 契约与当前缺陷核查
@@ -22,8 +24,8 @@
 | ADT 路径 / 属性 | 当前 `minimal_dtb()` 产出 | TB321FU / SM8650-AB 真实/预期契约 | 影响 | 证据 |
 | :--- | :--- | :--- | :--- | :--- |
 | `/chosen/dram-base` & `/chosen/dram-size` | `0x80000000`, `0xC000000000` (768 GiB) | 须反映有效边界或避免把 MMIO/carveout 纳入 `is_dram_addr()` | `is_dram_addr()` 对所有 `>=0x80000000` 地址误返回 True，危害 `pmap_map_bd_with_options`/`wimg_to_pte` | `CONFIRMED` (`kernel.macho.adt`, `vm_param.h:359`) |
-| `/cpus/cpu0..cpu7` (`reg` / `cluster-type` / `state`) | `affinities = [0x100, 0x100, 0x200×5, 0x0]`；`cpu0..6` 全标 `'E'` (`0x45`)，仅 `cpu7` 标 `0x0` / `'P'` (`0x50`)；`cpu0` 为 boot CPU | SM8650-AB 物理 `MPIDR`：`0x000, 0x100` 为 E-core，**`0x200..0x700` 为 P-core/Prime** (`Tb710fuCpuFreq.cpp:69-77`) | **MPIDR 严重重复 (`0x100`×2, `0x200`×5) 且簇型颠倒**，直接导致 PSCI `CPU_ON` 失败、CPU ID 冲突及 `__ARM_AMP__` 调度异常 | `CONFIRMED` (`kernel.macho.adt`, `build_vendor_boot_b.py:208-246`, `Tb710fuCpuFreq.cpp`) |
-| `/cpus/cpu*/timebase-frequency` | `24000000` (24 MHz) | SM8650 硬件 `XO` / `CNTFRQ_EL0` 为 **`19200000` (19.2 MHz)** | 若依赖硬件 `CNTFRQ` 与 `24 MHz` 假设冲突，需与 `timebase-user-scaled-read.patch` 严格对齐 | `CONFIRMED` (`sm8650-lenovo-tb321fu.dts`, `kernel.macho.adt`) |
+| `/cpus/cpu0..cpu7` (`reg` / `cluster-type` / `state`) | `affinities = [0x100, 0x100, 0x200×5, 0x0]`；`cpu0..6` 标 `'E'`，仅 `cpu7` 标 `'P'`；`cpu0` 为 boot CPU | `Tb710fuCpuFreq.cpp:71-80` 的 source-level expected map 为 `0x000,0x100,0x200,0x300,0x400,0x500,0x600,0x700`；**不是 clean live-FDT/MPIDR 证据** | **合成 ADT 的 MPIDR 确有重复且 cluster-type 推断错误**；可能引发 CPU ID/PSCI/SMP 异常，但真机影响尚未测量。不得把 source comment 当作已验证硬件拓扑 | `CONFIRMED` 仅指合成 ADT 与生成代码；期望拓扑为 `SOURCE-LEVEL / DEVICE UNVERIFIED` |
+| `/cpus/timebase-frequency` | `minimal_dtb()` 硬编码 `24000000` (24 MHz) | `Tb710fuCpuFreq.cpp:92` 的 `kXoKHz=19200` 是 DVFS XO 常量；它不证明 `CNTFRQ_EL0=19200000`。板级 DTS overlay 未声明该属性；`timebase-user-scaled-read.patch` 明确未在硬件运行 | 24 MHz ADT/boot-arg 目标与硬件计数器关系尚未测量；不得将 XO、FDT 属性、`CNTFRQ_EL0` 和用户态目标混为一谈 | 24 MHz 为 `CONFIRMED` 合成值；19.2→24 MHz 为 `PROPOSED / NOT DEVICE VALIDATED` |
 | `/arm-io/ranges` & `/arm-io/intc` | `/arm-io/ranges = [0x1000000..0x2000000)`；**子节点数为 0，完全缺失 `/arm-io/intc`** | 必须包含 `0x17000000` GIC 物理映射段，且存在 `/arm-io/intc` (`arm,gic-v3`, GICD `0x17100000`, GICR `0x17180000`) | **阻塞性缺陷**：XNU 无法在早期找到中断控制器节点（`verify_adt.py` FAIL），导致 PE/interrupt 注册失败或 panic | `CONFIRMED` (`verify_adt.py` exit 1, `kernel.macho.adt`) |
 
 ---
@@ -37,8 +39,8 @@ flowchart LR
     StartS --> TrapVec["LowExceptionVectorBase -> 0x84000009 (0029)"]
     ADT["ADT (/cpus MPIDR + /arm-io/intc)"] --> GIC["GICv3 (0x17100000/0x17180000) + LPI"]
     ADT --> SMP["PSCI CPU_ON (flush cpu_ttep to PoC, gpu-abi/0004)"]
-    HWXO["HW XO / CNTFRQ = 19.2 MHz"] --> TimerScale["timebase-user-scaled-read: floor(cnt*5/4) -> 24 MHz"]
-    BootArgsCmd["boot-args: timebase-hz=24000000, smp=1, armcpu-edge=1"] --> TimerScale
+    HWXO["DVFS XO constant 19.2 MHz (not CNTFRQ evidence)"] --> TimerScale["proposed 5/4 scale -> 24 MHz (not hardware validated)"]
+    BootArgsCmd["default board args: timebase-hz=24 MHz; early-minimal omits"] --> TimerScale
     BootArgsCmd --> SMP
     BootArgsCmd --> GIC
 ```
@@ -49,7 +51,7 @@ flowchart LR
 - **早期异常向量 (`0029`, `CONFIRMED` 源码)**: `LowExceptionVectorBase`（16 个槽位覆盖 Synchronous / IRQ / FIQ / SError）不再使用 `b .` 死循环，改为向 `0xD5277000` 绘制白条后跳转 `PSCI SYSTEM_RESET` (`0x84000009`)。
 
 ### 2.2 Secondary CPU、PSCI `CPU_ON` 与 SMP
-- **MPIDR 映射 (`0009`, `CONFIRMED` 源码)**: 在 `BCM2837` 宏控路径下对 `MPIDR_EL1` 执行 `0xFFFF` 掩码抽取 Aff0/Aff1。SM8650-AB 真实核心物理 affinity 为 `0x000, 0x100` (2×E) 和 `0x200..0x700` (5×P + 1×Prime) (`SUPPORTED`: `Tb710fuCpuFreq.cpp:69-77`)。
+- **MPIDR 映射 (`0009`, `CONFIRMED` 源码)**: 在 `BCM2837` 宏控路径下对 `MPIDR_EL1` 执行 `0xFFFF` 掩码抽取 Aff0/Aff1。`Tb710fuCpuFreq.cpp:71-80` 给出 source-level expected affinity 列表 `0x000..0x700`；该注释不是 live MPIDR/FDT 观测。真实设备映射保持 `BLOCKED`，直到 clean live FDT 验证唯一性。
 - **Cache PoC 契约 (`gpu-abi/0004`, `CONFIRMED` 源码)**: Secondary CPU 经 PSCI `CPU_ON` 唤醒时 **MMU 与 D-Cache 均处于关闭状态**，因此主核必须在调用 `CPU_ON` 前将 `cpu_ttep`（根页表物理页）clean 至 PoC。
 - **Edge 调度 (`0023`, `CONFIRMED` 源码)**: 开启 `__ARM_AMP__` 异构调度器支持，依赖 ADT 准确区分 `'E'` 与 `'P'` 簇类型以及 `armcpu-edge=1`。
 
@@ -59,8 +61,8 @@ flowchart LR
 - **阻塞现状 (`CONFIRMED`)**: 因 `kernel.macho.adt` 缺 `/arm-io/intc`，目前 GICv3 契约在 ADT 层**断裂**。
 
 ### 2.4 Generic Timer 与时基缩放
-- **物理时钟源 (`CONFIRMED` DTS / 源码)**: SM8650-AB `arch_timer` 硬件晶振 (XO / `CNTFRQ_EL0`) 为 **19.2 MHz** (`19200000` Hz)。
-- **24 MHz 虚拟时基适配 (`CONFIRMED` 源码: `timebase-user-scaled-read.patch` + `board.toml`)**: 由于 Darwin/XNU 用户态长期假定 24 MHz 时基，`board.toml` 注入 `timebase-hz=24000000 timebase-user=1`，内核补丁通过 `floor(cnt * 5 / 4)` (`19.2 * 5 / 4 = 24.0`) 将硬件计数器线性放大至 24 MHz 对外暴露。
+- **物理计数器频率 (`CNTFRQ_EL0`)**: 尚无 live register read。`Tb710fuCpuFreq.cpp:92` 的 `kXoKHz=19200` 是 DVFS XO/reference 常量，不能代替 `CNTFRQ_EL0` 证据。
+- **24 MHz 虚拟时基适配**: `timebase-user-scaled-read.patch` 与默认 `board.toml` 描述 19.2→24 MHz 的 proposed 5/4 scale；补丁自身注明未在硬件运行。`board.toml` 的 `timebase-hz=24000000 timebase-user=1` 是软件目标/覆盖，不是硬件读数；`xnu-early-minimal` 不启用这两个参数。
 
 ---
 
