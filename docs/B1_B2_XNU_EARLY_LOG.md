@@ -38,3 +38,24 @@
 
 1. **`SFLAGS_GEN` 漏转发与早段自动复位修复（`077871d`）**：实测发现 XNU `makedefs/MakeInc.def` 的 `SFLAGS_GEN` 未转发 `CFLAGS_EXTRA` 中的 `-DXNU_TB710FU_EARLY_LOG=1`，导致 `start.s` 中 `0027` entry marker 调用被编空，且 `LowExceptionVectorBase` 全为 `b .` 死循环；已由 `0029-tb321fu-early-sflags-and-trap-reset.patch` 修复，CI `51116968945` 验证链接及实机 55s 自动热复位闭环成功，但 `r1-auto` 实测 `console-ramoops-0` 不存在（`last_size=65`）。
 2. **`0027` 非回绕追加偏移与 PSCI `x1-x3=0` 修复（`77b0dd5`）**：发现 `0027` 非回绕分支写入地址误用 `x11`（`start`）而非 `x12`（`size`），且 `0014`/`0029` 调用 `smc #0`（`0x84000009`）未清零 `x1-x3`；已在 `77b0dd5` 修复并触发 CI `51124564023`（`queued`），待完成后重建候选重测以取得 `XNUMARK1 v2` 文本证据。
+
+## 5. Y7-XNU-02 扩展（2026-12-23）
+
+在原有 entry/post-VM/kprint marker 基础上，阶段记录扩展为单调序列：
+
+| Seq | Stage | Call site / semantics |
+|---:|---|---|
+| 01 | `entry` | `start_first_cpu`，XNU 首个 CPU 入口 |
+| 02 | `mmupre` | `start.s` 的 pre-MMU checkpoint，使用现有物理 byte-store appender |
+| 03 | `postvm` | `arm_vm_init` 返回后 |
+| 04 | `kprint` | `STARTUP_SUB_KPRINTF` 完成后 |
+| 05 | `armini` | ARM/platform 初始化及 stack guard 设置完成、调用 `machine_startup(args)` 前 |
+| 06 | `bsdini` | `bsd_init` 入口，早于 BSD failure-injection stage |
+
+记录格式仍为固定 42-byte `XNUMARK1 v2`，包含 stage、两位序号和 XOR checksum。原 0029 的 `mmupre` 特殊序号已从 10 归一为 02（checksum `0x66`）；0028 的 C writer 序号起点由 2 调整为 3。这样 entry → mmupre → postvm → kprint → armini → bsdini 的序号连续且唯一。
+
+为让 BSD 阶段复用同一个 ring writer，0030 将 post-VM marker helper 导出为 board-local symbol；不改变 writer 的 owner/mapping contract。pre-MMU 的 mmupre 仍使用 0027 提供的物理写入 helper，不调用 `ml_io_map`。
+
+主机测试扩展为同时验证 postvm/kprint/armini/bsdini 四条 C marker 的 ring append、序号、checksum、wrap 和 fail-closed 行为；并静态验证 entry/mmupre 固定记录。Preflight run 51226284424 已对这部分完成 60 项 XNU marker checks。另新增 exact-pinned-XNU patch-stack apply test（0027–0030），等待下一次 Preflight 结果。
+
+**边界：** marker 出现在 ring 中只证明代码到达相应 callsite；它不证明 root mount、launchd、完整 macOS userland，也不等于真机 S4/S5 验证。UEFI 集成编译和 XNU native build 仍分别由独立 workflow 给出结果；strict prelink 不在此 workflow 中运行。
