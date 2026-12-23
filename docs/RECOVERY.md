@@ -42,7 +42,7 @@
 /mnt/g/dev-tools/platform-tools/fastboot.exe boot <test-boot.img> < /dev/null
 ```
 
-- 优点：一旦黑屏或卡死，**长按电源键强制重启**即可自动回到原厂 Android，几乎零变砖风险。
+- **无人值守测试限制**：长按电源键是人工紧急恢复手段，不是自动恢复机制；它不能满足 AGENTS.md 的无人值守测试门槛，也不能作为候选镜像具备 USB 自动恢复能力的证据。自动测试前必须在候选固件/内核中验证有界 PSCI SYSTEM_RESET 路径可回到 Android ADB/Fastboot 可识别状态。若该路径未通过主机侧审计或尚无可复核证据，不得执行无人值守 `fastboot boot`。
 
 ### 第二层：A/B 双槽位隔离回退
 如果要进行需要写入分区的测试，**只操作一个备用槽位（例如先保留 `a` 槽位为完整原厂 Android，仅在 `b` 槽位做实验）**：
