@@ -1,9 +1,9 @@
-# A2 — ADT / DRAM / ramoops 地址契约审计（只读）
+# A2 — ADT / DRAM / ramoops 地址契约审计与实现状态
 
 - **日期**：2026-12-22
 - **状态**：PASS（marker 相关契约）/ **BLOCKED**（`dram-base/dram-size` 常量修正）
-- **任务**：`docs/AGENT_EXECUTION_PLAN.md` Batch A2（只读优先，不改常量、不实现 logger、不接触设备）
-- **基线**：`main`，本报告所在 commit；证据等级 S0（源码/补丁）+ S1（主机侧结构核对），无设备证据增量
+- **任务**：`docs/AGENT_EXECUTION_PLAN.md` Batch A2（不猜测硬件常量、不接触设备；允许主机侧采集工具和持久化屏障修正）
+- **基线**：`main`；证据等级 S0（源码/补丁）+ S1（主机侧结构核对与行为测试），无设备证据增量
 
 ## 1. `dram-base / dram-size` 的真实语义（源码证实）
 
@@ -33,15 +33,15 @@ Pinned XNU `xnu-12377.121.6`（commit `ac9718fb…`）：
 | owner / 长度 | Linux ramoops 区 `0xA2000000 + 0x400000`；UEFI 串口环使用 `+12` 起容量 `0x200000-12`（DBGC 头 `{sig 0x43474244, start, size}`） | `port/tb321fu/firmware/overlay/.../MemoryMapLib.c:29`（`Ramoops_Linux` Reserv/UNCACHED_UNBUFFERED_XN）；`firmware/patches/0002-simplefb-tb321fu-diag.patch`（BootShim DBGC 头 + `FrameBufferSerialPortLib::RamoopsAppend`，主机可复核源码）；多份独立启动捕获一致显示 `raeoops@0xa2000000 + 0x400000`（位误码下可辨识） |
 | 与 DarwinBoot 窗口关系 | 位于预计 5 GiB 高 bank 窗口（`0x8C0004000..0xA00004000`）之外、`gPhysBase` 之下 ⇒ 不在 XNU 管理 span、`phystokv` 不可用、不会被排除表覆盖 | `docs/T5_XNU_LOG_SINK_EVALUATION.md` §2.1（静态推导，须实机 `DARWINBOOT: ARM64 va/pa` 日志确认） |
 | XNU 覆盖风险 | XNU 不管理 span 外页；`arm_vm_init`/pmap_startup 只触碰 `[gPhysBase, gPhysBase+mem_size)` | `arm_vm_init.c:1842/1958/1962`；`window-memory-excluded-ranges.patch` 把 excluded 裁剪进 span |
-| 写入协议 | UEFI 是 ExitBootServices 前唯一写者；之后 XNU 成为唯一写者；头部/环格式见上 | patch 0002（源码级，S0） |
+| 写入协议 | BootShim 初始化 DBGC 头；UEFI 在 ExitBootServices 前追加；之后 XNU 追加。UEFI `RamoopsAppend` 和 XNU post-VM writer 均在更新头部后执行 `dsb sy`；UEFI SEC exception reset 先 `dsb sy` 再清 x1-x3 并调用 SYSTEM_RESET | patch 0002、0027、0028、0029；`tests/test_uefi_ramoops_writer.py` 与 `tests/test_xnu_early_log_marker.py`（主机行为/静态检查，S1） |
 
 ## 4. 为 B1/B2 审定的映射决策
 
-1. **entry（MMU 关闭）**：`start_first_cpu` 内以物理地址直接字节写 `0xA2000000` 环。MMU 关闭时数据访问直达 DRAM、无映射/属性参与；`DarwinEnter` 已在关 MMU 前清洗窗口 cache，环区域在 UEFI 侧本就按 Device（UNCACHED）写，无脏 cache 风险；仅允许相对分支、无栈、无字面量池（补丁 `0027` 落实并在 `tests/test_xnu_early_log_marker.py` 断言）。
-2. **post-VM（MMU 开启）**：使用 `ml_io_map(0xA2000000, 0x200000)` —— early io_map 路径（`startup_phase < STARTUP_SUB_KMEM` → `pmap_map_bd` default 分支 → `CACHE_ATTRINDX_DISABLE` Device-nGnRE），**不走** `is_dram_addr` 分支、**不使用** `phystokv`。先例：pinned XNU `pexpert/arm/pe_init.c:132/173/185` 在首个 kprintf 前用 `ml_io_map_wcomb/with_prot` 映射 panic 区；TB710FU 参考实现在 CDC 驱动中同样用 `ml_io_map`。风险（pmap_map_bd 需要 VA 页表存在）由 Apple 自身 pre-kprintf 用法背书，仍属 S0 级判断，须以 B3 之后的实机日志确认。
+1. **entry（MMU 关闭）**：`start_first_cpu` 内以物理地址直接字节写 `0xA2000000` 环。`DarwinEnter` 在分支前清除 SCTLR_EL1 的 M/C/I 位并执行 ISB；UEFI 侧该区按 `UNCACHED_UNBUFFERED_XN` 映射，避免留下该区的脏 D-cache line。entry helper 仍限相对分支、无栈、无字面量池和 byte stores（补丁 `0027` 与 `tests/test_xnu_early_log_marker.py`）。这仍是源码级推导，不替代真机 reset-retention 测试。
+2. **post-VM（MMU 开启）**：使用 `ml_io_map(0xA2000000, 0x200000)` —— early io_map 路径（`startup_phase < STARTUP_SUB_KMEM` → `pmap_map_bd` default 分支 → `CACHE_ATTRINDX_DISABLE` Device-nGnRE），**不走** `is_dram_addr` 分支、**不使用** `phystokv`。XNU writer 在更新 start/size 后执行 `dsb sy`，保证后续 reset 不会带走尚未排空的记录。映射路径仍须以 B3 后的真机日志确认。
 
 ## 5. 结论与下一步
 
-- marker 相关契约（环格式、owner、窗口关系、写入协议、映射 API）**PASS**；B1/B2 在该契约上推进。
+- marker 相关源码契约（环格式、owner 顺序、窗口关系、映射 API、writer barriers）**HOST-SOURCE PASS**；UEFI/XNU 两端 writer 有主机行为/静态测试。
 - `dram-base/dram-size` 语义已澄清、常量错误已确认，但**修正 BLOCKED**（缺无误码 live FDT）；不改常量、不改 ADT，仅登记为 provisional blocker。
-- 本任务无设备操作、无分区写入、无 rootfs 下载；证据等级不变（`device-UEFI-verified`）。
+- reset retention、Android pstore 读取完整性、UEFI/XNU 实机 marker 可见性仍 **DEVICE BLOCKED**；`Ramoops_Reserved` 0xAC300000..0xAC400000（DXE console snapshot，含 0xAC340000 zone）与 Linux ramoops 0xA2000000..0xA2400000 是不同区域，不可混用。无设备操作、无分区写入、无 rootfs 下载。
