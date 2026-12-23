@@ -51,7 +51,6 @@ from verify_adt import inspect_adt as inspect_gic_adt  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'scripts'))
 import payload_checks  # noqa: E402
-from fdt_dump import validate_dram_window  # noqa: E402
 from hardware_facts import (  # noqa: E402
     validate_cpu_topology,
     validate_optional_timebase_frequency,
@@ -218,77 +217,24 @@ def fdt_blob(root: dict) -> bytes:
 
 
 def minimal_dtb(
-    dram_base: int,
-    dram_size: int,
-    timebase_frequency_hz: int | None,
     *,
     cpu_affinities: list[int] | None,
     cpu_compatibles: list[str] | None,
     cluster_types: list[str | None] | None = None,
+    timebase_frequency_hz: int | None = None,
 ) -> bytes:
-    """Build a minimal FDT only from explicit, reviewed hardware facts.
+    """Refuse the legacy synthetic-DTB path.
 
-    The production caller intentionally passes no CPU/timebase facts today,
-    so this function fails closed until a clean live FDT is captured and
-    reviewed. It must never invent affinity, cluster type, or counter rate.
+    A valid TB321FU ADT must preserve the complete live FDT (all memory banks,
+    reserved-memory, CPU MPIDRs and GIC topology). This builder cannot safely
+    reconstruct those facts from a single DRAM span or SoC guesses.
     """
-    cpu_nodes = validate_cpu_topology(cpu_affinities, cpu_compatibles, cluster_types)
-    timebase_frequency_hz = validate_optional_timebase_frequency(timebase_frequency_hz)
-    # This is only a single-span guard. A complete generator must consume the
-    # full memory-bank and reserved-memory lists from the reviewed live FDT.
-    validate_dram_window(dram_base, dram_size)
-
-    cpus = []
-    for index, cpu_facts in enumerate(cpu_nodes):
-        affinity = cpu_facts["mpidr_affinity"]
-        props = {
-            "device_type": "cpu",
-            "reg": [affinity >> 32, affinity & 0xFFFFFFFF],
-            "compatible": cpu_facts["compatible"],
-            "enable-method": "psci",
-        }
-        if cpu_facts["cluster_type"] is not None:
-            props["unixnu,cluster-type"] = cpu_facts["cluster_type"]
-        cpus.append({
-            "name": f"cpu@{affinity:x}",
-            "props": props,
-        })
-
-    cpus_props = {
-        "#address-cells": 2,
-        "#size-cells": 0,
-    }
-    if timebase_frequency_hz is not None:
-        cpus_props["timebase-frequency"] = timebase_frequency_hz
-
-    return fdt_blob({
-        "name": "",
-        "props": {
-            "model": "Lenovo Legion Y700 Gen 3 (TB321FU)",
-            "compatible": "lenovo,tb321fu",
-            "#address-cells": 2,
-            "#size-cells": 2,
-        },
-        "children": [
-            {"name": "memory", "props": {
-                "device_type": "memory",
-                "reg": [0, dram_base, dram_size >> 32, dram_size & 0xFFFFFFFF],
-            }},
-            {"name": "cpus", "props": cpus_props, "children": cpus},
-            {"name": "psci", "props": {"method": "smc"}},
-            # Static SM8650 GIC register windows remain subject to the ADT
-            # verifier; this does not replace the live FDT's arm-io mapping.
-            {"name": "interrupt-controller@17100000", "props": {
-                "compatible": "arm,gic-v3",
-                "reg": [0, 0x17100000, 0, 0x10000,
-                        0, 0x17180000, 0, 0x200000],
-                "redistributor-stride": [0, 0x40000],
-                "#interrupt-cells": 4,
-                "interrupt-controller": b"",
-                "unixnu,adt-name": "intc",
-            }},
-        ],
-    })
+    validate_cpu_topology(cpu_affinities, cpu_compatibles, cluster_types)
+    validate_optional_timebase_frequency(timebase_frequency_hz)
+    raise ValueError(
+        "synthetic DTB generation is disabled; provide two matching clean live-FDT captures "
+        "and convert the reviewed raw FDT instead"
+    )
 
 
 # ---- FAT payload -------------------------------------------------------------
@@ -424,11 +370,11 @@ def build(args: argparse.Namespace) -> dict:
     require(len(seed) < seed_max, f'data seed {len(seed)} exceeds the payload FAT allowance {seed_max}')
 
     line = boot_args(board, args.extra_args)
-    # No clean live-FDT/MPIDR/CNTFRQ evidence is currently available. Passing
-    # None is intentional: minimal_dtb must reject synthetic topology/timebase.
+    # Legacy synthetic ADT generation is intentionally blocked until two
+    # matching clean live-FDT captures and separate CNTFRQ evidence exist.
     dtb_bytes = minimal_dtb(
-        0x80000000, 0xC000000000, timebase_frequency_hz=None,
-        cpu_affinities=None, cpu_compatibles=None, cluster_types=None,
+        cpu_affinities=None, cpu_compatibles=None,
+        cluster_types=None, timebase_frequency_hz=None,
     )
     encoded = lzma_kernel(kernel)
 
