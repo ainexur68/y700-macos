@@ -3,7 +3,7 @@
 状态快照：2026-12-23（按顺序完成 1–5 项主机侧实现后）。  
 评审输入基线：deeb72f11f6a0f83bff5ccff0d2cf9c1601a0f13；评审结果提交：91cfd736c18ad59f190b432f8c350316eaeb1375；README 导航提交：6e58eb18825cc150123a6aa283b8f906d544675a。  
 源代码基线：77b0dd5a73bc31ddb6bd429c775a37d4a3d5bf67。该基线之后 7 个提交经 GitHub compare 核验，未修改固件、DarwinBoot、XNU 或构建源码；变化为 harness/交接/原则/路线/研究文档。  
-当前 main HEAD：bdfcf4884a2217f80c8976ccb780ffc1bcbf85c3。Y7-ADT-01、Y7-MEM-01 主机工具、Y7-PSCI-01、Y7-LOG-01、Y7-BOOT-01 已按顺序完成各自可在主机侧完成的部分；已进入 Y7-XNU-01/02；未执行任何设备操作。
+当前 main HEAD：b583c2f7e7c5af301c01555e9de32e457f59b364。Y7-ADT-01、Y7-MEM-01 主机工具、Y7-PSCI-01、Y7-LOG-01、Y7-BOOT-01 已按顺序完成各自可在主机侧完成的部分；Y7-XNU-01/02 已推进到 patch-stack host apply 与六阶段 marker 验收；未执行任何设备操作。
 
 ## 当前状态摘要
 
@@ -12,8 +12,8 @@
 - 当前工程阶段：EP-1 五项主机侧门禁已有实现。Y7-ADT-01、Y7-PSCI-01、Y7-LOG-01 为 HOST-SOURCE PASS；Y7-BOOT-01 为 HOST-CONFIG PASS；Y7-MEM-01 的采集/解析器主机测试 PASS。G2 仍未通过：UEFI 集成构建 pending、真实 DRAM map/ADT-02 仍缺设备数据。
 - 设备证据：已有 UEFI/payload 链证据；DarwinBoot 白色顶栏为 handoff 视觉佐证；r1-auto 55 秒后 PSCI 自动复位回 Android。因无可复核 XNU 文本日志，正式 S3 marker、S4 XNU entry、S5 early-init 均不得标 PASS。bsd_init、root mount、launchd 均无设备证据。
 - CI 证据复核：UEFI run 51091908227 的 firmware job 成功（patch check、source-only UEFI、LZMA variant、artifact upload 均成功），但 publish job 失败，故整个 workflow conclusion=failure；不能写成整个 CI PASS。Kernel run 51124564023 的唯一 kernel job 被 cancelled，steps 未返回，不能作为编译失败或成功证据。Kernel run 51116968945 虽成功，但 head SHA 为较早的 077871d，不覆盖 77b0dd5 的后续改动。
-- 主机侧 Preflight：[run 51224577714](https://github.com/ainexur68/y700-macos/actions/runs/51224577714) 对代码/配置提交 b7254f31a07116a7ed4f888bd0877522175dcf98 已整体 PASS；包含 ADT fixtures、FDT envelope/parser/768 GiB guard、PSCI poisoned-register tests、UEFI ramoops writer 与 XNU marker tests、默认及 xnu-early-minimal UniXNU configure、harness 和 shell syntax。之后 b615fb7、fc6869d、aebd56c、bdfcf48 仅更新文档。该结果不包含 UEFI 集成编译、XNU native build/prelink 或设备证据。
-- UEFI 集成构建：[run 51224229976](https://github.com/ainexur68/y700-macos/actions/runs/51224229976) 对 live-FDT exporter、ResetSystemLib、SEC reset 和日志 barrier 的编译仍处于 pending，尚无编译结论。XNU early-minimal native build：[run 51224577769](https://github.com/ainexur68/y700-macos/actions/runs/51224577769) 已排队；工作流只运行 `ci_kernel.py native --device profiles/xnu-early-minimal`，不执行 strict prelink、不下载 IPSW/kernelcache。旧 kernel prelink run 51124564023 仍未重跑。
+- 主机侧 Preflight：[run 51226473293](https://github.com/ainexur68/y700-macos/actions/runs/51226473293) 对代码/测试提交 4a76f78f7c55b316f4d2c0fccb1c266ad8fc8768 整体 PASS；包括 ADT fixtures、FDT envelope/parser/768 GiB guard、PSCI poisoned-register tests、UEFI ramoops writer、XNU 0027–0030 对精确 pinned XNU 文件的 patch apply、六阶段 marker host tests（64 checks）、默认及 xnu-early-minimal UniXNU configure、harness 和 shell syntax。之后 3699017、9409388、3b5c539、2b148e1、f8ee54e、b583c2f 仅更新文档。该结果不包含 UEFI 集成编译、XNU native build/prelink 或设备证据。
+- UEFI 集成构建：[run 51224229976](https://github.com/ainexur68/y700-macos/actions/runs/51224229976) 对 live-FDT exporter、ResetSystemLib、SEC reset 和日志 barrier 的编译仍处于 pending，尚无编译结论。XNU early-minimal native build：[run 51225854798](https://github.com/ainexur68/y700-macos/actions/runs/51225854798) 仍处于 pending；工作流只运行 `ci_kernel.py native --device profiles/xnu-early-minimal`，不执行 strict prelink、不下载 IPSW/kernelcache。旧 kernel prelink run 51124564023 仍未重跑。
 - 安全边界：本次无 ADB/Fastboot、无设备连接、无重启、无大型资产下载、无分区/卷写入。继续严格遵守 AGENTS.md，不扩大既有授权。
 
 ## 当前 P0 阻塞
@@ -25,7 +25,7 @@
 5. Y7-LOG-01：UEFI/XNU ring writer barrier、UEFI writer wrap 行为和 XNU marker host/static tests PASS。0xA2000000 reset retention、Android pstore 读取和跨阶段实机 marker 可见性仍 DEVICE BLOCKED；0xAC300000..0xAC400000 是不同的 DXE snapshot 区域。
 6. Y7-BOOT-01：xnu-early-minimal profile 已通过 pinned UniXNU host configure；仅保留平台/CPU/CoreCrypto/early-log，默认关闭 UFS/SourceStorage、RAM block、GPU/Metal、DPU、CDC 和外围驱动，不注入 SMP/timebase 覆盖。尚未 kernel build/prelink。
 7. Y7-XNU-01：新增 [XNU early boot inventory](docs/engineering/XNU_EARLY_BOOT_INVENTORY.md) 和 no-prelink native build workflow；workflow queued，尚无编译结果。
-8. Y7-XNU-02：entry/post-VM marker、ring writer、reset ABI host/static tests PASS；kprint、arm_init、bsd_init 阶段 marker、版本/序号/校验和协议仍待实现。
+8. Y7-XNU-02：entry/mmupre/postvm/kprint/armini/bsdini 六阶段 marker、固定 42-byte XNUMARK1 v2 序号/checksum、ring host simulation、reset ABI/barrier 和 pinned patch-stack apply 均 PASS（64 checks）；failure-code 扩展与设备侧可见性仍待。
 9. 第二轮 macOS root 路径仍缺 RootPolicies、kernel.macho.vroot、SHNGROOT v2、TrustCache 等输入；当前不应启用 SourceStorage。
 
 ## 唯一权威任务入口
@@ -40,7 +40,7 @@
 
 ## 下一步唯一建议
 
-等待 UEFI build 51224229976 与 XNU native build 51224577769 的结果，不触发 strict prelink。若 native build PASS，继续 Y7-XNU-02：为 kprint、arm_init、bsd_init 定义版本化/序号/校验记录和失败码，并增加 host tests；并行推进 Y7-ADT-02 的 MPIDR/timebase 源头审计。没有 clean live-FDT 的 CPU/DRAM/timebase 数值保持 BLOCKED。每个可独立验收的小步骤单独提交。
+等待 UEFI build 51224229976 与 XNU native build 51225854798 的真实结果，不触发 strict prelink。XNU 六阶段 marker 已实现并通过 pinned-source patch apply 与 host tests；下一项转为失败码/阶段缺失诊断和 Y7-ADT-02 的 MPIDR/timebase 源头审计。没有 clean live-FDT 的 CPU/DRAM/timebase 数值保持 BLOCKED。每个可独立验收的小步骤单独提交。
 
 ## 历史交接归档
 
