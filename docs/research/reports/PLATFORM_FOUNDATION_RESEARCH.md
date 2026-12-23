@@ -44,7 +44,7 @@
 | **GPU** | SM8650 Adreno 750 (`gen70900_zap.mbn` 903 MHz OPP 声明) | GPU SMMU `0x03DA0000`, CB1 / SID 5 | 共享架构模板 `Tb710fuA750`，尚未在 TB321FU 上实测执行 | `SUPPORTED` (DTS / `Tb710fuA750Driver.cpp`) |
 
 ### 2.3 Clock、Reset、Power Domain 与关键平台资源
-- **时钟源 (`CONFIRMED`)**: 硬件主晶振 XO 与 ARM Generic Timer (`CNTFRQ_EL0`) 为 **`19.2 MHz` (`19200000`)**；XNU 通过 `timebase-user-scaled-read.patch` 将读数按 `floor(cnt * 5 / 4)` 换算为 **`24 MHz`**。外设时钟/电源域高度依赖高通 **RPMh (`rpmhcc`/`rsc`/`cmd-db`)** 与 **GCC / DISPCC / GPUCC**（已在 `sm8650-lenovo-tb321fu.dts` 与 `armada-tb321fu` DTSI 补丁中声明；XNU 早期阶段主要延续 ABL/UEFI 已打开的时钟与供电域，如 `Display` / `usb_1` / `UFS`，尚未独立接管全套 RPMh 电源状态机）。
+- **时钟源 (`SOURCE-LEVEL / NOT DEVICE VERIFIED`)**: `Tb710fuCpuFreq.cpp:92` 的 `kXoKHz=19200` 是 DVFS XO/reference 常量，不证明 ARM Generic Timer 的 `CNTFRQ_EL0` 为 19.2 MHz。Pinned UniXNU `timebase-user-scaled-read.patch` 提出将 19.2 MHz 计数按 5/4 映射到 24 MHz，并注明未在硬件运行；当前没有 live `CNTFRQ_EL0` 读数。外设时钟/电源域高度依赖高通 **RPMh (`rpmhcc`/`rsc`/`cmd-db`)** 与 **GCC / DISPCC / GPUCC**（已在 `sm8650-lenovo-tb321fu.dts` 与 `armada-tb321fu` DTSI 补丁中声明；XNU 早期阶段主要延续 ABL/UEFI 已打开的时钟与供电域，如 `Display` / `usb_1` / `UFS`，尚未独立接管全套 RPMh 电源状态机）。
 - **Reset 通道 (`CONFIRMED` / `SUPPORTED`)**: 统一采用 PSCI SMC (`0x84000009` `SYSTEM_RESET`, `0x84000008` `SYSTEM_OFF`, `0xC4000012` `SYSTEM_RESET2`) 与 UEFI `ResetSystemRuntimeDxe`，外加 `Tb710fuPower/Tb710fuSmc.cpp`；无人值守策略严禁在正常异常路径调用 EDL cookie (`AGENTS.md` §4)。
 - **关键共享平台资源**: Apps SMMU (`0x15000000`, QHEE `USFCFG=1`), GPU SMMU (`0x03DA0000`), GICv3 (`GICD 0x17100000`, `GICR 0x17180000`), `Ramoops_Linux` (`0xA2000000..0xA2400000`), `Ramoops_Reserved` (`0xAC300000..0xAC400000`), `Display_Reserved` (`0xD5100000..0xD7C00000`)。
 
@@ -54,7 +54,7 @@
 
 - **启动链与 `ExitBootServices()` (域 B)**：已确立 `Boot ROM -> ABL v4 (<=96MiB, 忽略 ramdisk, x0=FDT) -> BootShim (0xA2000000 DBGC, 0xAC400000 payload, 0xA70FF000 UNXNRDK1, 0xA7100000 UEFI FD) -> EDK2 -> UniXNU.efi (0005) -> DarwinBoot!Boot() -> ExitBootServices() -> DarwinEnter (0004) -> XNU start.s -> arm_init -> bsd_init`。细节、MMU/Cache/TLB 变换与 `r1-auto` 复位歧义见 [PLATFORM_BOOT_FLOW.md](PLATFORM_BOOT_FLOW.md)。
 - **设备树与内存 (域 C)**：完成全空间地址表（含 TB710FU 继承项与实机确认项严格分离）及三项强制专项核查（`dram-size=0xC000000000` 越界语义、`0xA2000000` vs `0xAC300000` ramoops 生命周期、`0xD51FA000`/`0xD5277000` 严格内嵌于 `[0xD5100000, 0xD60A0000)` 无任何重叠），见 [PLATFORM_MEMORY_MAP.md](PLATFORM_MEMORY_MAP.md)。
-- **ARM64、PSCI、IRQ、Timer 与 DMA (域 D–E)**：梳理 4 KiB 页表 (`T0SZ_BOOT=17`, `T1SZ_BOOT=26`, `22*4KiB`)、SMP (`cpu_ttep` PoC flush)、GICv3 LPI/EOIR1、19.2->24 MHz 时基缩放、PSCI `0x84000009` `x1-x3=0` 约束（含 `BootShim`/`ArchSec.c` 残余漏洞）、QHEE SMMU `USFCFG=1` 下 UFS(`0x60`)/USB(`0x40`)/DPU(`0x1C00`/`0x1C02`)/GPU(`SID 5`) 隔离与 `dc cvac`/`dc civac` 维护策略，见 [PLATFORM_INTERFACE_CONTRACTS.md](PLATFORM_INTERFACE_CONTRACTS.md)。
+- **ARM64、PSCI、IRQ、Timer 与 DMA (域 D–E)**：梳理 4 KiB 页表 (`T0SZ_BOOT=17`, `T1SZ_BOOT=26`, `22*4KiB`)、SMP (`cpu_ttep` PoC flush)、GICv3 LPI/EOIR1、proposed 19.2->24 MHz 时基缩放（未做真机验证）、PSCI `0x84000009` `x1-x3=0` 约束（含 `BootShim`/`ArchSec.c` 残余漏洞）、QHEE SMMU `USFCFG=1` 下 UFS(`0x60`)/USB(`0x40`)/DPU(`0x1C00`/`0x1C02`)/GPU(`SID 5`) 隔离与 `dc cvac`/`dc civac` 维护策略，见 [PLATFORM_INTERFACE_CONTRACTS.md](PLATFORM_INTERFACE_CONTRACTS.md)。
 
 ---
 
@@ -64,7 +64,7 @@
 
 | 目标包 | 仓库文件路径 | 关键符号 / 字段 | 当前缺陷说明 | 建议改造方向 |
 | :--- | :--- | :--- | :--- | :--- |
-| **EP-1** | `scripts/build_vendor_boot_b.py` | `minimal_dtb()`, `affinities`, `/arm-io`, `/chosen/dram-base`, `/chosen/dram-size`, ADT check 调用 | 缺 `/arm-io/intc` (`verify_adt.py` exit 1)；MPIDR 重复且 E/P 标错；`dram-size=0xC000000000` (768 GiB)；仅调用 `check_adt_identity.py` | 生成标准 SM8650 `0x000,0x100` (E) / `0x200..0x700` (P) 拓扑；补齐 `/arm-io/ranges` (`0x17000000`) 与 `/arm-io/intc` (`GICD 0x17100000`, `GICR 0x17180000`)；修正 `dram-base`/`dram-size`；将 `verify_adt.py` 设为硬门禁。 |
+| **EP-1** | `scripts/build_vendor_boot_b.py` | `minimal_dtb()`, `affinities`, `/arm-io`, `/chosen/dram-base`, `/chosen/dram-size`, ADT check 调用 | 缺 `/arm-io/intc` (`verify_adt.py` exit 1)；MPIDR 重复且 E/P 标错；`dram-size=0xC000000000` (768 GiB)；仅调用 `check_adt_identity.py` | 以两份 SHA-256 一致的 clean live FDT 为输入；解析并验证实际 CPU MPIDR 唯一性、memory banks 与 reserved-memory；禁止合成/硬编码 CPU affinity、cluster type、timebase；仅从实际 FDT 生成 ADT，要求 `/arm-io/ranges` 与 `/arm-io/intc` 通过 `verify_adt.py`，否则停止；不得把总 RAM 容量折算成单一连续 DRAM span。 |
 | **EP-1** | `port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch` | `ArchSec.c` L46 `smc #0` (`0x84000009`) | 内联汇编只设 `w0=0x84000009`，未清零 `x1-x3` | 同步 XNU `77b0dd5` 做法，显式清零 `x1, x2, x3` 并声明寄存器 clobber。 |
 | **EP-1** | `port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/MemoryMapLib/MemoryMapLib.c` & `port/tb321fu/board.toml` | 50 项内存表、`owned_memory_size`、`owned_memory_outside_reserved` | 继承自 TB710FU 8 GiB 映射；实机 12 GiB 高段与全量 `reserved-memory` 待洁净 FDT 校对 | **先获取洁净实机 FDT，再逐段核验**；暂维持 5 GiB 安全高段窗口并验证 `DBI_Dump`/`0xd0000000` 安全边界。 |
 | **EP-2** | `port/tb321fu/patches/xnu/core/0027`、`0028`、`0029` | `LowExceptionVectorBase`, `tb321fu_early_psci_reset`, `ml_io_map(0xA2000000)` | 刚合入 `77b0dd5` 的 `x11->x12` 与 `x1-x3=0` 修复，尚未在 TB321FU 取得 `console-ramoops-0` S4 实证 | 以 `CI 51124564023` 验证 `XNUMARK1 v2` 输出；确认跨 UEFI WT -> Pre-MMU -> XNU `gpu-abi/0002` NC 转换无缓存残留。 |
