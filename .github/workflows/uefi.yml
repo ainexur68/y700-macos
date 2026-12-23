@@ -10,7 +10,6 @@ on:
       - 'port/tb321fu/tools/**'
       - 'port/tb321fu/scripts/**'
       - 'port/tb321fu/dts/tb321fu-uefi-boot.dts'
-      - '.github/workflows/uefi.yml'
   workflow_dispatch:
     inputs:
       enable_lzma:
@@ -26,8 +25,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: tb321fu-uefi-cloud
-  cancel-in-progress: false
+  group: tb321fu-uefi-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: 1
