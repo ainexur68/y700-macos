@@ -1,9 +1,21 @@
 # 项目交接（HANDOFF）
 
 状态快照：2026-12-23 组件化产物与缓存基线完成后。
-当前 main HEAD：e4f4a5116cfc88222b172f79983229a90cb331cf。
+当前 main HEAD：b061e62b132d34573053755af08f53de519ab016。
 
 ## 当前状态摘要
+
+## 2026-12-23 latest execution snapshot
+
+- 当前 main HEAD：`b061e62b132d34573053755af08f53de519ab016`。
+- UEFI INF 修复：`e4f4a5116cfc88222b172f79983229a90cb331cf` 已将非法的 `[Constructor]` section 改为 `[Defines] CONSTRUCTOR = ...`。修复后 UEFI Actions run `51242048628` 已创建，但最新查询仍为 `queued`，尚无构建日志/产物，不能判定 PASS。
+- Preflight：`51242406281` 对 `b945c3d91667e27cc4361407e33102f21b6c2feb` 完成 SUCCESS；所有步骤 PASS，包括 harness、component cache、candidate builder syntax、ADT/FDT/DRAM、CPU/timebase、UEFI board checks、ASan/UBSan PSCI/ramoops/input tests、XNU marker/parser tests、pinned UniXNU profile config 和 shell syntax。
+- XNU native-only：为明确 native-only 的验收证据，在 `port/tb321fu/profiles/xnu-early-minimal/README.md` 增加了产物与 provenance 验收要求（commit `b945c3d9`），触发 XNU workflow run `51242406408`；最新状态 `pending`，尚无 job/日志，不能判定 kernel build PASS。该 workflow 的构建命令为 `ci_kernel.py native --device profiles/xnu-early-minimal`，使用 `--skip-prelink`，不下载 IPSW/kernelcache。
+- 启动候选：`scripts/build_boot_payload_candidate.py` 当前明确把输出标记为 `candidate_class=provisional-host-verified-not-for-device`、`device_boot_allowed=false`，并保留 A2（DRAM/ADT 与 ramoops 映射）、B1/B2（XNU entry/early-log）阻塞项。即使候选能在主机生成，也不得用于设备启动，必须先解决这些阻塞并重新构建。
+- 自动恢复：源码具备 UEFI ResetSystem/PSCI SYSTEM_RESET、XNU early trap/panic SYSTEM_RESET 和阶段检查点机制；但 `tb321fu-early-reset=1|2` 检查点复位是 opt-in。源码/host tests 不等于端到端 USB 自动恢复已验证。RECOVERY.md 已修正文案：长按电源键属于人工紧急恢复，不满足无人值守自动恢复门槛。
+- 设备安全：本轮没有连接设备、执行 ADB/Fastboot、重启或写入分区；未下载 IPSW、KDK、rootfs 或其他大型资产。
+- 唯一下一步：等待 UEFI run `51242048628` 和 XNU native run `51242406408` 完成；读取 job logs 与 artifacts，分别确认真实编译结果。UEFI 若失败，按首个实际编译错误最小修复；XNU 若成功，再决定下一阶段候选依赖，不能越过 A2/B1/B2 安全门槛。
+
 
 ## 2026-12-23 build-gate revalidation
 
