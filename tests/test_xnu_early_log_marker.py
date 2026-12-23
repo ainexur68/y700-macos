@@ -35,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PATCH_DIR = ROOT / 'port/tb321fu/patches/xnu/core'
 P_ENTRY = PATCH_DIR / '0027-tb321fu-xnu-entry-log-marker.patch'
 P_POSTVM = PATCH_DIR / '0028-tb321fu-xnu-postvm-log-marker.patch'
+P_RESET = PATCH_DIR / '0029-tb321fu-early-sflags-and-trap-reset.patch'
 UEFI_PATCH = ROOT / 'port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch'
 DEFCONFIG = ROOT / 'port/tb321fu/configs/tb321fu_macos_defconfig'
 SERIES = PATCH_DIR / 'series'
@@ -172,7 +173,7 @@ def test_psci_reset_callers() -> None:
     panic = (PATCH_DIR / '0014-tb710fu-panic-cdc-persist.patch').read_text(encoding='utf-8')
     check('mov x1, xzr' in panic and 'mov x2, xzr' in panic and 'mov x3, xzr' in panic,
           'XNU panic reset must clear x1-x3')
-    early = P_ENTRY.read_text(encoding='utf-8') + P_POSTVM.read_text(encoding='utf-8')
+    early = P_ENTRY.read_text(encoding='utf-8') + P_POSTVM.read_text(encoding='utf-8') + P_RESET.read_text(encoding='utf-8')
     check(re.search(r'mov\s+x1,\s*xzr', early) is not None,
           'XNU early reset paths must clear x1')
     check(re.search(r'mov\s+x2,\s*xzr', early) is not None,
