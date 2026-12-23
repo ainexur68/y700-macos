@@ -29,6 +29,7 @@
 #include <Protocol/SimpleTextIn.h>
 #include <Protocol/UniXNUMenuPlugin.h>
 #include "Ramoops.h"
+#include "LiveFdtRamoops.h"
 
 #define RAMOOPS_CONSOLE_BASE  0xAC340000U
 
@@ -737,6 +738,54 @@ DumpLiveFdtMemorySummary (
   }
 }
 
+STATIC
+VOID
+ExportLiveFdtToRamoops (
+  IN UINT64  MailboxMagic
+  )
+{
+  UINT64        Cntfrq = 0;
+  UINTN         CompCap;
+  UINT8         *CompBuf;
+  UINT32        *HashHead;
+  Y7FDT_RS_CTX  *RsCtx;
+  INTN          Copies;
+
+  if (MailboxMagic == 0x314B44524E584E55ULL) {
+    /* Payload boot: keep the 2 MiB DBGC ring free for UEFI/XNU markers. */
+    return;
+  }
+  if ((mLiveFdtSnapshot == NULL) || (mLiveFdtSize < 40U)) {
+    return;
+  }
+#if defined(__aarch64__)
+  __asm__ volatile ("mrs %0, cntfrq_el0" : "=r" (Cntfrq));
+#endif
+  DEBUG ((DEBUG_ERROR, "LIVEFDT: CNTFRQ_EL0=0x%016lx (%lu Hz)\n", Cntfrq, Cntfrq));
+  CompCap  = mLiveFdtSize + (mLiveFdtSize / 4U) + 128U;
+  CompBuf  = AllocatePool (CompCap);
+  HashHead = AllocatePool (4096U * sizeof (UINT32));
+  RsCtx    = AllocatePool (sizeof (Y7FDT_RS_CTX));
+  if ((CompBuf != NULL) && (HashHead != NULL) && (RsCtx != NULL)) {
+    Copies = Y7FdtWriteDumpToRing (
+               (volatile uint8_t *)(UINTN)0xA2000000ULL,
+               mLiveFdtSnapshot,
+               mLiveFdtSize,
+               Cntfrq,
+               CompBuf,
+               CompCap,
+               HashHead,
+               RsCtx
+               );
+    DEBUG ((DEBUG_ERROR, "LIVEFDT: Y7FDTBIN copies=%d raw=%u\n", (INT32)Copies, (UINT32)mLiveFdtSize));
+  } else {
+    DEBUG ((DEBUG_ERROR, "LIVEFDT: Y7FDTBIN allocation failed\n"));
+  }
+  if (RsCtx != NULL) { FreePool (RsCtx); }
+  if (HashHead != NULL) { FreePool (HashHead); }
+  if (CompBuf != NULL) { FreePool (CompBuf); }
+}
+
 EFI_STATUS
 EFIAPI
 Tb321fuRamoopsEntry (
@@ -766,6 +815,7 @@ Tb321fuRamoopsEntry (
       "TB321FU: payload head=%02x%02x%02x%02x%02x%02x%02x%02x\n",
       Payload[0], Payload[1], Payload[2], Payload[3],
       Payload[4], Payload[5], Payload[6], Payload[7]));
+    ExportLiveFdtToRamoops (Mailbox[0]);
   }
 
   /* Capture the ramoops console before BDS/payload loading. Never clear it. */

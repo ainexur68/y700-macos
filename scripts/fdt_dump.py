@@ -610,18 +610,415 @@ def verify_matching_live_fdt_pair(
     return payload_one, summary_one
 
 
+Y7FDT_BIN_MAGIC = b"Y7FDTBIN"
+Y7FDT_END_MAGIC = b"Y7FDTEND"
+Y7FDT_BIN_HEADER_STRUCT = struct.Struct("<8sIIHBBQ32sI")
+Y7FDT_BIN_HEADER_COPIES = 16
+Y7FDT_RS_N = 255
+Y7FDT_RS_K = 191
+Y7FDT_RS_PARITY = 64
+
+
+class _Rs255_191:
+    """GF(2^8) (poly 0x11d) RS(255, 191) decoder matching LiveFdtRamoops.h."""
+
+    def __init__(self) -> None:
+        gf_exp = [0] * 512
+        gf_log = [0] * 256
+        x = 1
+        for i in range(255):
+            gf_exp[i] = x
+            gf_log[x] = i
+            x <<= 1
+            if x & 0x100:
+                x ^= 0x11D
+        for i in range(255, 512):
+            gf_exp[i] = gf_exp[i - 255]
+        self.gf_exp = gf_exp
+        self.gf_log = gf_log
+
+    def _mul(self, a: int, b: int) -> int:
+        if a == 0 or b == 0:
+            return 0
+        return self.gf_exp[self.gf_log[a] + self.gf_log[b]]
+
+    def _div(self, a: int, b: int) -> int:
+        if b == 0:
+            raise ZeroDivisionError("GF division by zero")
+        if a == 0:
+            return 0
+        return self.gf_exp[(self.gf_log[a] + 255 - self.gf_log[b]) % 255]
+
+    def _poly_eval(self, poly: list[int], x: int) -> int:
+        y = 0
+        for coeff in reversed(poly):
+            y = self._mul(y, x) ^ coeff
+        return y
+
+    def _poly_scale(self, poly: list[int], x: int) -> list[int]:
+        return [self._mul(c, x) for c in poly]
+
+    def _poly_add(self, p: list[int], q: list[int]) -> list[int]:
+        n = max(len(p), len(q))
+        out = [0] * n
+        for i, v in enumerate(p):
+            out[i] ^= v
+        for i, v in enumerate(q):
+            out[i] ^= v
+        return out
+
+    def _poly_mul(self, p: list[int], q: list[int]) -> list[int]:
+        out = [0] * (len(p) + len(q) - 1)
+        for i, a in enumerate(p):
+            if a == 0:
+                continue
+            for j, b in enumerate(q):
+                out[i + j] ^= self._mul(a, b)
+        return out
+
+    def decode_block(self, codeword: bytes) -> tuple[bytes, int]:
+        if len(codeword) != Y7FDT_RS_N:
+            raise FdtDumpError(f"invalid RS block length {len(codeword)}")
+        r = list(codeword)
+        synd = [0] * Y7FDT_RS_PARITY
+        for i in range(Y7FDT_RS_PARITY):
+            root = self.gf_exp[i]
+            val = 0
+            for byte in r:
+                val = self._mul(val, root) ^ byte
+            synd[i] = val
+        if max(synd) == 0:
+            return bytes(r[:Y7FDT_RS_K]), 0
+
+        # Berlekamp-Massey (low-degree-first Lambda)
+        err_loc = [1]
+        old_loc = [1]
+        for i in range(Y7FDT_RS_PARITY):
+            delta = synd[i]
+            for j in range(1, len(err_loc)):
+                delta ^= self._mul(err_loc[j], synd[i - j])
+            old_loc = [0] + old_loc
+            if delta != 0:
+                if len(old_loc) > len(err_loc):
+                    new_loc = self._poly_scale(old_loc, delta)
+                    old_loc = self._poly_scale(err_loc, self._div(1, delta))
+                    err_loc = new_loc
+                err_loc = self._poly_add(err_loc, self._poly_scale(old_loc, delta))
+
+        errs = len(err_loc) - 1
+        if errs * 2 > Y7FDT_RS_PARITY:
+            raise FdtDumpError(f"RS uncorrectable errors ({errs} > {Y7FDT_RS_PARITY // 2})")
+
+        err_pos: list[int] = []
+        for idx in range(Y7FDT_RS_N):
+            pow_x = Y7FDT_RS_N - 1 - idx
+            x_inv = self.gf_exp[(255 - pow_x) % 255]
+            if self._poly_eval(err_loc, x_inv) == 0:
+                err_pos.append(idx)
+        if len(err_pos) != errs:
+            raise FdtDumpError("Chien search failed to find all RS error locations")
+
+        # Forney algorithm (roots alpha^0..alpha^63 => FCR = 0)
+        omega = self._poly_mul(synd, err_loc)[:Y7FDT_RS_PARITY]
+        err_eval_prime = [err_loc[i] if (i & 1) else 0 for i in range(1, len(err_loc))]
+        for idx in err_pos:
+            pow_x = Y7FDT_RS_N - 1 - idx
+            x_val = self.gf_exp[pow_x]
+            x_inv = self.gf_exp[(255 - pow_x) % 255]
+            denom = self._poly_eval(err_eval_prime, x_inv)
+            if denom == 0:
+                raise FdtDumpError("Forney zero denominator")
+            num = self._mul(x_val, self._poly_eval(omega, x_inv))
+            r[idx] ^= self._div(num, denom)
+
+        for i in range(Y7FDT_RS_PARITY):
+            root = self.gf_exp[i]
+            val = 0
+            for byte in r:
+                val = self._mul(val, root) ^ byte
+            if val != 0:
+                raise FdtDumpError("RS post-decode syndrome non-zero")
+        return bytes(r[:Y7FDT_RS_K]), errs
+
+
+_RS_DECODER = _Rs255_191()
+
+
+def _bitwise_majority(slices: list[bytes]) -> bytes:
+    if not slices:
+        return b""
+    length = len(slices[0])
+    out = bytearray(length)
+    thresh = len(slices) / 2.0
+    for idx in range(length):
+        val = 0
+        for bit in range(8):
+            mask = 1 << bit
+            ones = sum(1 for s in slices if s[idx] & mask)
+            if ones > thresh:
+                val |= mask
+        out[idx] = val
+    return bytes(out)
+
+
+def _unpack_y7fdt_header(hdr: bytes) -> dict[str, Any] | None:
+    if len(hdr) != 64:
+        return None
+    magic, raw_len, comp_len, block_count, copies, version, cntfrq_el0, sha_bytes, crc32 = (
+        Y7FDT_BIN_HEADER_STRUCT.unpack(hdr)
+    )
+    if magic != Y7FDT_BIN_MAGIC or version != 1 or copies == 0 or block_count == 0 or raw_len == 0:
+        return None
+    if (zlib.crc32(hdr[:60]) & 0xFFFFFFFF) != crc32:
+        return None
+    return {
+        "raw_len": raw_len,
+        "comp_len": comp_len,
+        "block_count": block_count,
+        "copies": copies,
+        "version": version,
+        "cntfrq_el0": cntfrq_el0,
+        "sha256": sha_bytes,
+    }
+
+
+def _find_y7fdt_header_region(raw_pstore: bytes) -> tuple[int, dict[str, Any]]:
+    """Locate the 16-copy Y7FDTBIN header block and return (payload_offset, parsed_header)."""
+    # Fast path: locate exact CRC32-valid 64-byte copies, then identify alignment across 16 slots.
+    valid_hits: list[tuple[int, dict[str, Any], bytes]] = []
+    search_pos = 0
+    while True:
+        idx = raw_pstore.find(Y7FDT_BIN_MAGIC, search_pos)
+        if idx < 0:
+            break
+        if idx + 64 <= len(raw_pstore):
+            cand = raw_pstore[idx : idx + 64]
+            parsed = _unpack_y7fdt_header(cand)
+            if parsed is not None:
+                valid_hits.append((idx, parsed, cand))
+        search_pos = idx + 1
+
+    # Fallback: fuzzy magic scan + bitwise majority across 16 stride-64 slots
+    candidate_bases: list[int] = []
+    if valid_hits:
+        first_hit, parsed, ref_hdr = valid_hits[0]
+        for slot in range(Y7FDT_BIN_HEADER_COPIES):
+            base = first_hit - slot * 64
+            if base >= 0 and base + Y7FDT_BIN_HEADER_COPIES * 64 <= len(raw_pstore):
+                candidate_bases.append(base)
+        best_base = None
+        best_score = -1
+        for base in candidate_bases:
+            score = 0
+            for slot in range(Y7FDT_BIN_HEADER_COPIES):
+                sl = raw_pstore[base + slot * 64 : base + (slot + 1) * 64]
+                for a, b in zip(sl[:8], Y7FDT_BIN_MAGIC):
+                    if a == b:
+                        score += 2
+                if sl == ref_hdr:
+                    score += 16
+            payload_end = base + Y7FDT_BIN_HEADER_COPIES * 64 + parsed["copies"] * parsed["block_count"] * Y7FDT_RS_N
+            for foot in range(Y7FDT_BIN_HEADER_COPIES):
+                fpos = payload_end + foot * 8
+                if fpos + 8 <= len(raw_pstore):
+                    score += sum(3 for a, b in zip(raw_pstore[fpos : fpos + 8], Y7FDT_END_MAGIC) if a == b)
+            if score > best_score:
+                best_score = score
+                best_base = base
+        if best_base is not None:
+            return best_base + Y7FDT_BIN_HEADER_COPIES * 64, parsed
+
+    # Zero exact CRC32 hits: find fuzzy Y7FDTBIN anchors and majority-vote the 16x64B table
+    n = len(raw_pstore)
+    for off in range(0, max(0, n - Y7FDT_BIN_HEADER_COPIES * 64 + 1)):
+        magic_slice = raw_pstore[off : off + 8]
+        mismatches = sum(1 for a, b in zip(magic_slice, Y7FDT_BIN_MAGIC) if a != b)
+        if mismatches > 2:
+            continue
+        # Check whether slot+1 also resembles Y7FDTBIN to avoid false anchors mid-table
+        next_magic = raw_pstore[off + 64 : off + 72]
+        if sum(1 for a, b in zip(next_magic, Y7FDT_BIN_MAGIC) if a != b) > 3:
+            continue
+        for slot in range(Y7FDT_BIN_HEADER_COPIES):
+            base = off - slot * 64
+            if base < 0 or base + Y7FDT_BIN_HEADER_COPIES * 64 > n:
+                continue
+            slots = [raw_pstore[base + s * 64 : base + (s + 1) * 64] for s in range(Y7FDT_BIN_HEADER_COPIES)]
+            voted = _bitwise_majority(slots)
+            parsed = _unpack_y7fdt_header(voted)
+            if parsed is not None:
+                best_base = base
+                best_score = -1
+                for cand_slot in range(Y7FDT_BIN_HEADER_COPIES):
+                    cand_base = off - cand_slot * 64
+                    if cand_base < 0 or cand_base + Y7FDT_BIN_HEADER_COPIES * 64 > n:
+                        continue
+                    cand_slots = [
+                        raw_pstore[cand_base + s * 64 : cand_base + (s + 1) * 64]
+                        for s in range(Y7FDT_BIN_HEADER_COPIES)
+                    ]
+                    if _unpack_y7fdt_header(_bitwise_majority(cand_slots)) is None:
+                        continue
+                    score = sum(
+                        1
+                        for s in cand_slots
+                        for a, b in zip(s[:8], Y7FDT_BIN_MAGIC)
+                        if a == b
+                    )
+                    payload_end = cand_base + Y7FDT_BIN_HEADER_COPIES * 64 + parsed["copies"] * parsed["block_count"] * Y7FDT_RS_N
+                    for foot in range(Y7FDT_BIN_HEADER_COPIES):
+                        fpos = payload_end + foot * 8
+                        if fpos + 8 <= n:
+                            score += sum(3 for a, b in zip(raw_pstore[fpos : fpos + 8], Y7FDT_END_MAGIC) if a == b)
+                    if score > best_score:
+                        best_score = score
+                        best_base = cand_base
+                return best_base + Y7FDT_BIN_HEADER_COPIES * 64, parsed
+
+    raise FdtDumpError("no valid Y7FDTBIN header region found in pstore image")
+
+
+def _lzss_decompress(comp: bytes, expected_len: int) -> bytes:
+    """Decompress 11-bit LZSS stream produced by Y7FdtLzssCompress."""
+    out = bytearray()
+    sp = 0
+    n = len(comp)
+    while sp < n:
+        flags = comp[sp]
+        sp += 1
+        for bit in range(8):
+            if sp >= n:
+                break
+            if flags & (1 << bit):
+                if sp + 2 > n:
+                    raise FdtDumpError("truncated LZSS back-reference token")
+                token = comp[sp] | (comp[sp + 1] << 8)
+                sp += 2
+                dist = (token >> 5) + 1
+                length = (token & 0x1F) + 3
+                if dist > len(out):
+                    raise FdtDumpError(f"invalid LZSS back-reference dist={dist} > out={len(out)}")
+                for _ in range(length):
+                    out.append(out[-dist])
+            else:
+                out.append(comp[sp])
+                sp += 1
+    if len(out) != expected_len:
+        raise FdtDumpError(f"LZSS output length mismatch: got {len(out)}, expected {expected_len}")
+    return bytes(out)
+
+
+def recover_live_fdt_from_pstore(raw_pstore: bytes) -> tuple[bytes, dict[str, Any]]:
+    """Recover lossless FDT blob and live CNTFRQ_EL0 from noisy pstore binary dump."""
+    payload_off, hdr = _find_y7fdt_header_region(raw_pstore)
+    block_count = hdr["block_count"]
+    copies = hdr["copies"]
+    copy_bytes = block_count * Y7FDT_RS_N
+    need_end = payload_off + copies * copy_bytes
+    if need_end > len(raw_pstore):
+        raise FdtDumpError(
+            f"truncated Y7FDTBIN payload: need {need_end} bytes, got {len(raw_pstore)}"
+        )
+
+    decoded_chunks: list[bytes] = []
+    total_rs_errors_corrected = 0
+    max_block_errors = 0
+    majority_fallbacks = 0
+
+    for blk_idx in range(block_count):
+        blk_copies = [
+            raw_pstore[
+                payload_off + copy_idx * copy_bytes + blk_idx * Y7FDT_RS_N :
+                payload_off + copy_idx * copy_bytes + (blk_idx + 1) * Y7FDT_RS_N
+            ]
+            for copy_idx in range(copies)
+        ]
+        decoded_blk: bytes | None = None
+        errs_used = 0
+        for cand in blk_copies:
+            try:
+                decoded_blk, errs_used = _RS_DECODER.decode_block(cand)
+                break
+            except FdtDumpError:
+                continue
+        if decoded_blk is None and copies >= 3:
+            voted = _bitwise_majority(blk_copies)
+            decoded_blk, errs_used = _RS_DECODER.decode_block(voted)
+            majority_fallbacks += 1
+        if decoded_blk is None:
+            raise FdtDumpError(f"failed to RS-decode block {blk_idx}/{block_count}")
+        decoded_chunks.append(decoded_blk)
+        total_rs_errors_corrected += errs_used
+        if errs_used > max_block_errors:
+            max_block_errors = errs_used
+
+    comp_stream = b"".join(decoded_chunks)[: hdr["comp_len"]]
+    if len(comp_stream) != hdr["comp_len"]:
+        raise FdtDumpError("decoded RS stream shorter than comp_len")
+    raw_fdt = _lzss_decompress(comp_stream, hdr["raw_len"])
+    actual_sha = hashlib.sha256(raw_fdt).digest()
+    if actual_sha != hdr["sha256"]:
+        raise FdtDumpError(
+            f"recovered FDT SHA-256 mismatch: {actual_sha.hex()} != {hdr['sha256'].hex()}"
+        )
+    summary = summarize_fdt(raw_fdt)
+    summary["recovery"] = {
+        "source_format": "Y7FDTBIN v1",
+        "cntfrq_el0_hz": hdr["cntfrq_el0"],
+        "raw_len": hdr["raw_len"],
+        "comp_len": hdr["comp_len"],
+        "block_count": block_count,
+        "copies": copies,
+        "rs_errors_corrected": total_rs_errors_corrected,
+        "rs_max_block_errors": max_block_errors,
+        "rs_majority_fallbacks": majority_fallbacks,
+        "sha256_verified": True,
+    }
+    return raw_fdt, summary
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", required=True, type=Path, help="Raw FDT or Y7FDTDMP v1 capture file")
+    parser.add_argument("--input", type=Path, help="Raw FDT or Y7FDTDMP v1 capture file")
+    parser.add_argument("--recover-pstore", type=Path, help="Recover lossless Y7FDTBIN dump from pstore raw capture")
     parser.add_argument("--compare", type=Path, help="Optional second capture file required to match --input SHA-256")
     parser.add_argument("--allow-raw", action="store_true", help="Allow inspecting raw FDT without Y7FDTDMP envelope")
     parser.add_argument("--json-out", type=Path, help="Optional JSON report output path")
     parser.add_argument("--wrap-raw", action="store_true",
                         help="Wrap an unmodified raw FDT in the checksummed Y7FDTDMP v1 envelope")
-    parser.add_argument("--output", type=Path, help="Output path required with --wrap-raw")
+    parser.add_argument("--output", type=Path, help="Output path required with --wrap-raw or --recover-pstore")
+    parser.add_argument("--cntfrq-out", type=Path, help="Optional output file to record recovered CNTFRQ_EL0 JSON")
     args = parser.parse_args(argv)
     try:
-        if args.wrap_raw:
+        if args.recover_pstore is not None:
+            if args.output is None:
+                raise FdtDumpError("--output is required with --recover-pstore")
+            pstore_bytes = args.recover_pstore.read_bytes()
+            raw_fdt, report = recover_live_fdt_from_pstore(pstore_bytes)
+            wrapped = pack_dump(raw_fdt)
+            args.output.parent.mkdir(parents=True, exist_ok=True)
+            args.output.write_bytes(wrapped)
+            report["dump_version"] = VERSION
+            report["payload_crc32"] = f"{zlib.crc32(raw_fdt) & 0xFFFFFFFF:08x}"
+            report["envelope_bytes"] = len(wrapped)
+            report["output"] = str(args.output)
+            if args.cntfrq_out is not None:
+                args.cntfrq_out.parent.mkdir(parents=True, exist_ok=True)
+                args.cntfrq_out.write_text(
+                    json.dumps(
+                        {
+                            "cntfrq_el0_hz": report["recovery"]["cntfrq_el0_hz"],
+                            "fdt_sha256": report["fdt_sha256"],
+                            "source_pstore": str(args.recover_pstore),
+                        },
+                        indent=2,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+        elif args.input is None:
+            raise FdtDumpError("either --input or --recover-pstore is required")
+        elif args.wrap_raw:
             if args.compare is not None:
                 raise FdtDumpError("--compare cannot be combined with --wrap-raw")
             if args.output is None:

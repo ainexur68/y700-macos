@@ -60,6 +60,11 @@ jobs:
             -o /tmp/tb321fu-ramoops-host
           /tmp/tb321fu-ramoops-host
           cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer \
+            -Iport/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Drivers/Tb321fuRamoopsDxe \
+            port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Drivers/Tb321fuRamoopsDxe/Test/live_fdt_ramoops_host.c \
+            -o /tmp/tb321fu-live-fdt-ramoops-host
+          /tmp/tb321fu-live-fdt-ramoops-host
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer \
             port/tb321fu/tests/tb321fu_hw_host_test.c \
             -o /tmp/tb321fu-hw-host
           /tmp/tb321fu-hw-host

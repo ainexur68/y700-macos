@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
+import random
+import shutil
 import struct
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,6 +18,7 @@ from scripts.fdt_dump import (
     main,
     pack_dump,
     parse_dump,
+    recover_live_fdt_from_pstore,
     unpack_dump,
     validate_dram_window,
     verify_matching_live_fdt_pair,
@@ -319,6 +324,111 @@ class FdtDumpTests(unittest.TestCase):
             self.assertTrue(summary["paired_capture_sha256_match"])
             with self.assertRaisesRegex(FdtDumpError, "do not match"):
                 verify_matching_live_fdt_pair(cap1, cap_diff)
+
+    def test_pstore_binary_dump_rs_recovery_with_noise(self) -> None:
+        cc = shutil.which("cc")
+        self.assertIsNotNone(cc, "cc is required for C/Python Y7FDTBIN roundtrip test")
+        hdr_dir = (
+            Path(__file__).resolve().parent.parent
+            / "port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Drivers/Tb321fuRamoopsDxe"
+        )
+        raw_fdt = _sample_fdt()
+        # Pad raw_fdt slightly with a realistic big property so compression spans multiple RS blocks
+        big_root = _node("", {"#address-cells": struct.pack(">I", 2), "#size-cells": struct.pack(">I", 2)}, [
+            _node("chosen", {"linux,initrd-start": struct.pack(">Q", 0x90000000), "blob": b"ABCD1234" * 200}),
+            _node("memory@80000000", {"device_type": b"memory\0", "reg": struct.pack(">4I", 0, 0x80000000, 0, 0x40000000)}),
+            _node("cpus", {"#address-cells": struct.pack(">I", 1), "#size-cells": struct.pack(">I", 0)}, [
+                _node("cpu@0", {"device_type": b"cpu\0", "reg": struct.pack(">I", 0), "clock-frequency": struct.pack(">I", 19200000)}),
+            ]),
+        ])
+        raw_fdt = _fdt(big_root)
+        c_src = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "LiveFdtRamoops.h"
+int main(int argc, char **argv) {
+  FILE *fi = fopen(argv[1], "rb");
+  fseek(fi, 0, SEEK_END);
+  long flen = ftell(fi);
+  fseek(fi, 0, SEEK_SET);
+  uint8_t *fdt = malloc((size_t)flen);
+  if (fread(fdt, 1, (size_t)flen, fi) != (size_t)flen) return 2;
+  fclose(fi);
+  uint8_t *ring = calloc(1, 0x200000U);
+  uint8_t *comp = malloc((size_t)flen + (size_t)flen / 4U + 64U);
+  uint32_t *hash = malloc(4096U * sizeof(uint32_t));
+  Y7FDT_RS_CTX *rs = malloc(sizeof(Y7FDT_RS_CTX));
+  Y7FdtRsInit(rs);
+  const char *banner = "LIVEFDT: exact snapshot captured\n";
+  Y7FdtRingAppend(ring, (const uint8_t *)banner, strlen(banner));
+  int rc = Y7FdtWriteDumpToRing(ring, fdt, (size_t)flen, 19200000ULL, comp, (size_t)flen + (size_t)flen / 4U + 64U, hash, rs);
+  if (rc <= 0) return 3;
+  uint32_t size = ((uint32_t *)ring)[2];
+  FILE *fo = fopen(argv[2], "wb");
+  fwrite(ring + 12U, 1, size, fo);
+  fclose(fo);
+  free(rs); free(hash); free(comp); free(ring); free(fdt);
+  return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fdt_path = root / "in.dtb"
+            ring_path = root / "pstore.raw"
+            harness_c = root / "emit.c"
+            harness_bin = root / "emit"
+            out_y7fdt = root / "recovered.y7fdt"
+            cntfrq_json = root / "cntfrq.json"
+            fdt_path.write_bytes(raw_fdt)
+            harness_c.write_text(c_src, encoding="utf-8")
+            subprocess.run(
+                [cc, "-std=c11", "-O2", "-I", str(hdr_dir), str(harness_c), "-o", str(harness_bin)],
+                check=True,
+            )
+            subprocess.run([str(harness_bin), str(fdt_path), str(ring_path)], check=True)
+            clean_pstore = ring_path.read_bytes()
+
+            # Inject 4% byte bit-flips across headers and every RS block copy
+            rng = random.Random(20261223)
+            noisy = bytearray(clean_pstore)
+            banner_end = noisy.find(b"Y7FDTBIN")
+            self.assertGreater(banner_end, 0)
+            for idx in range(banner_end, len(noisy)):
+                if rng.random() < 0.04:
+                    noisy[idx] ^= 1 << rng.randrange(8)
+            noisy_path = root / "noisy.raw"
+            noisy_path.write_bytes(bytes(noisy))
+
+            recovered, summary = recover_live_fdt_from_pstore(bytes(noisy))
+            self.assertEqual(recovered, raw_fdt)
+            self.assertEqual(summary["recovery"]["cntfrq_el0_hz"], 19200000)
+            self.assertGreater(summary["recovery"]["rs_errors_corrected"], 0)
+            self.assertTrue(summary["recovery"]["sha256_verified"])
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = main([
+                    "--recover-pstore", str(noisy_path),
+                    "--output", str(out_y7fdt),
+                    "--cntfrq-out", str(cntfrq_json),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertEqual(unpack_dump(out_y7fdt.read_bytes()), raw_fdt)
+            self.assertIn("19200000", cntfrq_json.read_text(encoding="utf-8"))
+
+            # Verify truncated payload and uncorrectable RS corruption both fail closed
+            with self.assertRaisesRegex(FdtDumpError, "truncated Y7FDTBIN payload"):
+                recover_live_fdt_from_pstore(clean_pstore[:-200])
+            fatal = bytearray(clean_pstore)
+            p_start = banner_end + 16 * 64
+            blk_stride = len(clean_pstore) - p_start - 16 * 8
+            copy_stride = blk_stride // 3
+            for c_idx in range(3):
+                off0 = p_start + c_idx * copy_stride
+                for k in range(50):
+                    fatal[off0 + k] ^= 0xFF
+            with self.assertRaisesRegex(FdtDumpError, "RS uncorrectable|RS post-decode|Chien"):
+                recover_live_fdt_from_pstore(bytes(fatal))
 
 
 if __name__ == "__main__":
