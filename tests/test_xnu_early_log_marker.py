@@ -291,32 +291,41 @@ def run_c_behaviour(c_body: str) -> None:
     simulated = c_body.replace(
         '__asm__ volatile("dsb sy" ::: "memory");', 'tb710fu_host_barrier();')
     expected = {
-        'postvm2': c_string(record('postvm', 2)),
-        'kprint3': c_string(record('kprint', 3)),
-        'postvm4': c_string(record('postvm', 4)),
+        'postvm3': c_string(record('postvm', 3)),
+        'kprint4': c_string(record('kprint', 4)),
+        'armini5': c_string(record('armini', 5)),
+        'bsdini6': c_string(record('bsdini', 6)),
+        'postvm7': c_string(record('postvm', 7)),
+        'postvm8': c_string(record('postvm', 8)),
     }
     main = '''
 int main(void) {
-    /* lazy ml_io_map mapping + postvm record */
+    /* lazy ml_io_map mapping + monotonic post-VM stage sequence */
     ring_reset(0, 0, "", 0);
     tb710fu_early_log_marker("postvm");
+    tb710fu_early_log_marker("kprint");
+    tb710fu_early_log_marker("armini");
+    tb710fu_early_log_marker("bsdini");
     REQUIRE(last_map_pa == 0xA2000000UL);
     REQUIRE(last_map_bytes == 0x200000UL);
-    REQUIRE(ring_size() == 42);
+    REQUIRE(ring_size() == 4 * 42);
     REQUIRE(ring_start() == 0);
     for (unsigned i = 0; i < 42; i++) {
-        REQUIRE(fake_ring[12 + i] == (unsigned char)expected["postvm2"][i]);
+        REQUIRE(fake_ring[12 + i] == (unsigned char)expected["postvm3"][i]);
+        REQUIRE(fake_ring[12 + 42 + i] == (unsigned char)expected["kprint4"][i]);
+        REQUIRE(fake_ring[12 + 84 + i] == (unsigned char)expected["armini5"][i]);
+        REQUIRE(fake_ring[12 + 126 + i] == (unsigned char)expected["bsdini6"][i]);
     }
 
     /* append behind an existing UEFI tail */
     ring_reset(0, 10, "UEFI-TAIL\\n", 10);
-    tb710fu_early_log_marker("kprint");
+    tb710fu_early_log_marker("postvm");
     REQUIRE(ring_size() == 52);
     for (unsigned i = 0; i < 10; i++) {
         REQUIRE(fake_ring[12 + i] == (unsigned char)"UEFI-TAIL\\n"[i]);
     }
     for (unsigned i = 0; i < 42; i++) {
-        REQUIRE(fake_ring[12 + 10 + i] == (unsigned char)expected["kprint3"][i]);
+        REQUIRE(fake_ring[12 + 10 + i] == (unsigned char)expected["postvm7"][i]);
     }
 
     /* tail wrap */
@@ -326,7 +335,7 @@ int main(void) {
     REQUIRE(ring_size() == capacity);
     REQUIRE(ring_start() == 5 + 32);
     for (unsigned i = 0; i < 32; i++) {
-        REQUIRE(fake_ring[12 + 5 + i] == (unsigned char)expected["postvm4"][10 + i]);
+        REQUIRE(fake_ring[12 + 5 + i] == (unsigned char)expected["postvm8"][10 + i]);
     }
 
     /* corrupt header: fail closed, UEFI content untouched */
