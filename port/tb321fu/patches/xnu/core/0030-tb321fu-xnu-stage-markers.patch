@@ -4,7 +4,7 @@ Subject: [PATCH] tb321fu: extend XNU marker sequence through BSD init
 Base: pinned XNU xnu-12377.121.6 (ac9718fb1af618d5ce8678d0dc6e8a58f252216f),
 after patches 0027-0029.
 
-The marker sequence is now monotonic across the early boot path:
+The marker sequence is monotonic across the early boot path:
   01 entry, 02 mmupre, 03 postvm, 04 kprint, 05 armini, 06 bsdini.
 
 The post-VM writer is exported only so bsd_init can append its marker.
@@ -15,7 +15,7 @@ ARM/platform initialization and stack-guard setup.
 diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -363,3 +363,3 @@
+@@ -363,2 +363,2 @@
 -static unsigned int tb710fu_early_log_seq = 2;
 +static unsigned int tb710fu_early_log_seq = 3;
  
@@ -24,7 +24,7 @@ diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
 +void
  tb710fu_early_log_marker(const char *stage)
  {
-@@ -810,3 +810,7 @@ arm_init(
+@@ -810,3 +810,6 @@ arm_init(
  	__stack_chk_guard &= ~(0xFFULL << 8);
 +#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
 +	tb710fu_early_log_marker("armini");
@@ -33,8 +33,8 @@ diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
  }
 diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
 --- a/bsd/kern/bsd_init.c
-+++ bsd/kern/bsd_init.c
-@@ -493,6 +493,11 @@ bsd_init(void)
++++ b/bsd/kern/bsd_init.c
+@@ -493,7 +493,12 @@ bsd_init(void)
  #if CONFIG_NETBOOT || CONFIG_IMAGEBOOT
  	boolean_t       netboot = FALSE;
  #endif

@@ -210,7 +210,7 @@ Reason:
 +	dsb		sy
 +	br		x17
 +95:
-+	.ascii	"XNUMARK1 v2 stage=mmupre seq=10 sum=0x65\r\n"
++	.ascii	"XNUMARK1 v2 stage=mmupre seq=02 sum=0x66\r\n"
 +	.align	3
 +
 +	.align	2
