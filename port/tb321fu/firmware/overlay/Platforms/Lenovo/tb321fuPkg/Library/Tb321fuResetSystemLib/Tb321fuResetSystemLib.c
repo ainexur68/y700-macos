@@ -22,6 +22,8 @@ Tb321fuPsciCall (
   ARM_MONITOR_ARGS  Args;
 
   TB321FU_PSCI_SET_ARGS (Args, FunctionId, FirstArgument);
+  // Complete prior device-memory writes (including ramoops) before reset/off.
+  __asm__ volatile ("dsb sy" ::: "memory");
   ArmMonitorCall (&Args);
   return Args.Arg0;
 }
