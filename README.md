@@ -41,6 +41,7 @@
 | [docs/XNU_EARLY_TEST_PLAN.md](docs/XNU_EARLY_TEST_PLAN.md) | DarwinBoot/XNU 早期启动验证方案 |
 | [docs/REFERENCE_PROJECT_COMPARISON.md](docs/REFERENCE_PROJECT_COMPARISON.md) | 参考项目技术差异与可复用性审查 |
 | [docs/RECOVERY.md](docs/RECOVERY.md) | 设备备份、回退和救砖资料 |
+| [docs/COMPONENT_ARTIFACTS.md](docs/COMPONENT_ARTIFACTS.md) | UEFI/XNU/macOS 组件分离、哈希清单、本地缓存与 staging |
 | [AGENTS.md](AGENTS.md) | 自动化 Agent 的强制工作规则 |
 
 ## 项目边界

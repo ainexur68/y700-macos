@@ -6,6 +6,7 @@ build/
 .cache/
 inputs/
 work/
+.local/
 .secrets/
 *.img
 *.bin

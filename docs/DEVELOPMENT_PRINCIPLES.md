@@ -27,6 +27,10 @@ EP-1 是平台契约基础；EP-2/EP-3 在接口稳定后并行；EP-4 可提前
 高频执行编译/lint/静态分析/单测/patch apply；阶段性执行跨模块集成、XNU prelink、UEFI 构建、parser 和镜像检查；低频执行实机零写入启动。候选绑定源 commit、upstream pin、配置、工具版本、产物大小和 SHA-256，不得混用不同输入版本。
 本原则不授予额外设备权限。始终以根目录 AGENTS.md 为安全权威：零分区写入；禁止 flash/erase/切槽/GPT/recovery_b/ABL/XBL 写入或恢复；无人值守 fastboot boot 必须主机校验且内置有界 USB 自动恢复；大型 rootfs/KDK/IPSW 下载另行确认。超出既有授权即停止。
 
+## 组件化构建产物与本地缓存
+UEFI、XNU 内核、macOS system-root 和 Data seed 必须作为独立组件保存、校验和更新。每个组件绑定 board、OS profile、来源 commit、构建阶段/版本、文件大小和 SHA-256；更新一个组件不得要求重新下载其他未变化组件。大型系统资源只在首次准备或系统版本变化时获取，并优先复用本地已验证输入。缓存位于仓库外或 Git 忽略目录，不提交大型镜像、私有固件和设备数据。
+组件分开管理不意味着可以任意混用。最终启动介质仍须由格式专用打包器生成，并验证 UEFI/BootShim、内核、ADT/FDT、启动配置、system-root 和 Data seed 的接口及版本约束。组件清单、缓存和 staging 规范见 [docs/COMPONENT_ARTIFACTS.md](COMPONENT_ARTIFACTS.md)。
+
 ## Agent 交付与文档职责
 每轮一个 Task ID、独立 worktree/branch、唯一文件 owner、明确依赖/验收/停止条件。交付 PASS/FAIL/BLOCKED、起止 HEAD、文件和接口变化、测试命令/退出码、证据/哈希、风险和唯一下一步。未经主协调 Agent review 不得集成并行提交。
 AGENTS.md=永久 harness/安全规则；本文件=开发原则；HANDOFF.md=当前事实；ROADMAP=里程碑；docs/research=三层调研；docs/engineering=四工程包；AGENT_EXECUTION_PLAN=任务队列；RECOVERY=恢复手册，不授予权限。
