@@ -1,14 +1,17 @@
 # 阶段 2C 后半程：研究整合后的主机侧实施计划
 
-计划输入：研究报告完成后的 main deeb72f；源代码最近基线 77b0dd5（后续 7 个提交未修改固件、DarwinBoot、XNU 或构建源码）。领取任务时重新核对最新 main。目标是在不执行真机验证和任何设备操作的前提下，完成可由主机侧解决的架构契约、自动化门禁、构建与测试准备。
+计划输入：研究报告完成后的 main deeb72f；源代码最近基线 77b0dd5。此后已按 Y7-ADT-01 → Y7-MEM-01 → Y7-PSCI-01 → Y7-LOG-01 → Y7-BOOT-01 推进主机侧实现。领取任务时重新核对最新 main。目标是在不执行真机验证和任何设备操作的前提下，完成可由主机侧解决的架构契约、自动化门禁、构建与测试准备。
 
 ## 当前判断
 
 - 三层研究：3/3 任务书完成，15/15 专题报告进入 main。
-- Architecture Review：CONDITIONAL PASS；P0 契约问题仍未修复。
-- 白色顶栏仅作 handoff 视觉佐证；正式 S3 DarwinBoot 文本 marker 尚缺。
-- S4 XNU entry、S5 early-init、bsd_init、root mount、launchd 均未验证。
-- ADT verifier 明确 FAIL；DRAM 描述错误；reset ABI 和默认 boot-args 存在跨层不一致。
+- Architecture Review 基线结论仍为 CONDITIONAL PASS；当前 G2 尚未通过，原因是 UEFI 集成编译待完成、clean live-FDT/DRAM bank 未取得、ADT-02 CPU/timebase 契约仍阻塞。
+- Y7-ADT-01：TB321FU identity/GICv3 ADT verifier、candidate hard gate 和 7 个正反例已 HOST-SOURCE PASS；完整候选镜像/设备 GIC 未验收。
+- Y7-MEM-01：768 GiB guard、raw-FDT OneSend exporter、envelope/parser 和 bank/reserved-memory host tests 已完成；UEFI build pending，真实 DRAM map DEVICE BLOCKED。
+- Y7-PSCI-01：ResetSystemLib Arg0..Arg17 全清零、DSB、SEC exception direct SMC 修正和 caller audit 已 HOST-SOURCE PASS；UEFI build pending，设备 reset 未验证。
+- Y7-LOG-01：UEFI/XNU writer barriers、ring/marker host tests 已 HOST-SOURCE PASS；reset retention 和 Android pstore 可见性 DEVICE BLOCKED。
+- Y7-BOOT-01：xnu-early-minimal profile 已通过 pinned UniXNU host configure；尚未 build/prelink，不能视为 XNU entry。
+- 白色顶栏仅作 handoff 视觉佐证；正式 S3 DarwinBoot 文本 marker 尚缺。S4 XNU entry、S5 early-init、bsd_init、root mount、launchd 均未验证。
 - 完整 rootfs 未完整下载；Data seed 不是 rootfs。
 
 ## 唯一任务入口
@@ -17,12 +20,12 @@
 
 ### Batch 0 — EP-1 平台契约
 
-1. Y7-ADT-01：修复 TB321FU ADT schema、GICv3 节点/ranges 和 verifier hard gate。
+1. Y7-ADT-01：HOST-SOURCE PASS；后续补完整候选镜像验收。
 2. Y7-ADT-02：审计 MPIDR、cluster type、timebase；无可信来源的数据保持 BLOCKED。
-3. Y7-MEM-01：阻止 768 GiB 错误描述，完成 clean FDT capture format/parser；不猜 12 GiB bank。
-4. Y7-PSCI-01：全仓审计 UEFI/BootShim/XNU SYSTEM_RESET ABI。
-5. Y7-LOG-01：审定 early log owner/mapping/cache/ring/reset 假设，完成 host tests。
-6. Y7-BOOT-01：追踪最终 boot-args/config，生成 xnu-early-minimal profile。
+3. Y7-MEM-01：HOST 工具 PASS；UEFI 集成编译 pending，clean FDT 采集仍由设备侧执行。
+4. Y7-PSCI-01：HOST-SOURCE PASS；UEFI 集成编译 pending，设备复位行为未验证。
+5. Y7-LOG-01：HOST-SOURCE PASS；reset retention 继续 DEVICE BLOCKED。
+6. Y7-BOOT-01：HOST-CONFIG PASS；profile 未 build/prelink，package 受 live-FDT gate 阻塞。
 7. Y7-CAND-01：统一候选输入与 manifest，绑定精确 SHA。
 
 ### Batch 1 — EP-2 XNU 主机侧集成
