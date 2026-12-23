@@ -15,7 +15,8 @@ COMPILER = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
 def added_writer() -> str:
     patch = PATCH.read_text(encoding="utf-8")
     start = patch.index("+#define TB321FU_RAMOOPS_BASE")
-    end = patch.index("\n+UINTN\n+EFIAPI\n+SerialPortWrite", start)
+    serial_pos = patch.index("SerialPortWrite (", start)
+    end = patch.rfind("\n", start, serial_pos)
     lines = patch[start:end].splitlines()
     body = "\n".join(line[1:] for line in lines if line.startswith("+"))
     body = body.replace(
