@@ -9,7 +9,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.fdt_dump import FdtDumpError, main, pack_dump, parse_dump, unpack_dump, validate_dram_window
+from scripts.fdt_dump import (
+    FdtDumpError,
+    main,
+    pack_dump,
+    parse_dump,
+    unpack_dump,
+    validate_dram_window,
+    verify_matching_live_fdt_pair,
+)
 
 
 def _node(name: str, props: dict[str, bytes] | None = None,
@@ -17,7 +25,7 @@ def _node(name: str, props: dict[str, bytes] | None = None,
     return {"name": name, "props": props or {}, "children": children or []}
 
 
-def _fdt(root: dict) -> bytes:
+def _fdt(root: dict, memreserve: list[tuple[int, int]] | None = None) -> bytes:
     strings = bytearray()
     offsets: dict[str, int] = {}
     structure = bytearray()
@@ -42,13 +50,16 @@ def _fdt(root: dict) -> bytes:
 
     emit(root)
     structure.extend(struct.pack(">I", 9))
-    reserve = bytes(16)
+    reserve = bytearray()
+    for base, size in memreserve or []:
+        reserve.extend(struct.pack(">QQ", base, size))
+    reserve.extend(struct.pack(">QQ", 0, 0))
     off_struct = 40 + len(reserve)
     off_strings = off_struct + len(structure)
     total = off_strings + len(strings)
     header = struct.pack(">10I", 0xD00DFEED, total, off_struct, off_strings, 40,
                          17, 16, 0, len(strings), len(structure))
-    return header + reserve + bytes(structure) + bytes(strings)
+    return header + bytes(reserve) + bytes(structure) + bytes(strings)
 
 
 def _sample_fdt(*, malformed_reg: bool = False, duplicate_cpu: bool = False, missing_cpu_reg: bool = False, invalid_dynamic_alignment: bool = False, dynamic_also_reg: bool = False) -> bytes:
@@ -224,6 +235,90 @@ class FdtDumpTests(unittest.TestCase):
                 status = main(["--input", str(source), "--wrap-raw", "--output", str(output)])
             self.assertEqual(status, 0)
             self.assertEqual(unpack_dump(output.read_bytes()), raw)
+
+    def test_768_gib_memory_bank_inside_fdt_is_rejected(self) -> None:
+        cells = lambda *values: struct.pack(f">{len(values)}I", *values)
+        root = _node("", {"#address-cells": cells(2), "#size-cells": cells(2)}, [
+            _node("memory@80000000", {
+                "device_type": b"memory\0",
+                "reg": cells(0, 0x80000000, 0xC0, 0),
+            }),
+        ])
+        with self.assertRaisesRegex(FdtDumpError, "768 GiB placeholder"):
+            parse_dump(pack_dump(_fdt(root)))
+
+    def test_overlapping_memory_banks_are_rejected(self) -> None:
+        cells = lambda *values: struct.pack(f">{len(values)}I", *values)
+        root = _node("", {"#address-cells": cells(2), "#size-cells": cells(2)}, [
+            _node("memory@80000000", {
+                "device_type": b"memory\0",
+                "reg": cells(0, 0x80000000, 0, 0x40000000),
+            }),
+            _node("memory@a0000000", {
+                "device_type": b"memory\0",
+                "reg": cells(0, 0xA0000000, 0, 0x40000000),
+            }),
+        ])
+        with self.assertRaisesRegex(FdtDumpError, "overlapping memory banks"):
+            parse_dump(pack_dump(_fdt(root)))
+
+    def test_non_contiguous_memory_layout_and_memreserve_are_reported(self) -> None:
+        raw = _fdt(
+            _node("", {"#address-cells": struct.pack(">I", 2), "#size-cells": struct.pack(">I", 2)}, [
+                _node("memory@80000000", {
+                    "device_type": b"memory\0",
+                    "reg": struct.pack(">4I", 0, 0x80000000, 0, 0x40000000),
+                }),
+                _node("memory@880000000", {
+                    "device_type": b"memory\0",
+                    "reg": struct.pack(">4I", 0x8, 0x80000000, 0, 0x2FB00000),
+                }),
+            ]),
+            memreserve=[(0x80000000, 0x10000)],
+        )
+        report = parse_dump(pack_dump(raw))
+        self.assertEqual(len(report["memreserve"]), 1)
+        self.assertEqual(report["memreserve"][0]["base"], "0x80000000")
+        layout = report["memory_layout"]
+        self.assertEqual(layout["bank_count"], 2)
+        self.assertFalse(layout["contiguous"])
+        self.assertEqual(layout["gaps"], [{
+            "base": "0xc0000000",
+            "size": "0x7c0000000",
+            "end_exclusive": "0x880000000",
+        }])
+
+    def test_overlapping_reserved_memory_is_rejected(self) -> None:
+        cells = lambda *values: struct.pack(f">{len(values)}I", *values)
+        root = _node("", {"#address-cells": cells(2), "#size-cells": cells(2)}, [
+            _node("memory@80000000", {
+                "device_type": b"memory\0",
+                "reg": cells(0, 0x80000000, 0, 0x40000000),
+            }),
+            _node("reserved-memory", {"#address-cells": cells(2), "#size-cells": cells(2), "ranges": b""}, [
+                _node("rsv1@a2000000", {"reg": cells(0, 0xA2000000, 0, 0x00400000)}),
+                _node("rsv2@a2100000", {"reg": cells(0, 0xA2100000, 0, 0x00100000)}),
+            ]),
+        ])
+        with self.assertRaisesRegex(FdtDumpError, "overlapping static reserved-memory"):
+            parse_dump(pack_dump(_fdt(root)))
+
+    def test_matching_and_mismatched_paired_live_fdt_captures(self) -> None:
+        raw_a = _sample_fdt()
+        raw_b = _sample_fdt(duplicate_cpu=True)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cap1 = root / "cap1.y7fdt"
+            cap2 = root / "cap2.y7fdt"
+            cap_diff = root / "cap_diff.y7fdt"
+            cap1.write_bytes(pack_dump(raw_a))
+            cap2.write_bytes(pack_dump(raw_a))
+            cap_diff.write_bytes(pack_dump(raw_b))
+            payload, summary = verify_matching_live_fdt_pair(cap1, cap2)
+            self.assertEqual(payload, raw_a)
+            self.assertTrue(summary["paired_capture_sha256_match"])
+            with self.assertRaisesRegex(FdtDumpError, "do not match"):
+                verify_matching_live_fdt_pair(cap1, cap_diff)
 
 
 if __name__ == "__main__":

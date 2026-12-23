@@ -5,6 +5,7 @@ from __future__ import annotations
 import struct
 import unittest
 
+from port.tb321fu.tools.check_adt_identity import inspect as inspect_adt_identity
 from port.tb321fu.tools.verify.verify_adt import inspect_adt
 
 
@@ -147,6 +148,31 @@ class VerifyAdtTests(unittest.TestCase):
         report = inspect_adt(_fixture(memory_size=0x80000000))
         self.assertFalse(report["passed"])
         self.assertTrue(any("forbidden 0 or 2GiB fallback" in item for item in report["failures"]))
+
+    def test_768gib_placeholder_fails(self) -> None:
+        report = inspect_adt(_fixture(memory_size=0xC000000000))
+        self.assertFalse(report["passed"])
+        self.assertTrue(any("768 GiB placeholder" in item for item in report["failures"]))
+
+    def test_identity_verifier_rejects_768gib_dram_size(self) -> None:
+        chosen = _node("chosen", {
+            "osenvironment": b"1\0",
+            "boot-uuid": b"u\0",
+            "apfs-preboot-uuid": b"p\0",
+            "root-matching": b"r\0",
+            "dram-base": struct.pack("<Q", 0x80000000),
+            "dram-size": struct.pack("<Q", 0xC000000000),
+            "darwinboot-memory-size": struct.pack("<Q", 0x140000000),
+            "chip-id": struct.pack("<I", 0x6050),
+            "unique-chip-id": struct.pack("<Q", 0x1234),
+        })
+        arm_io = _node("arm-io", {}, [])
+        product = _node("product", {"product-name": b"TB321FU\0"})
+        root = _node("", {"model": b"Mac17,11\0", "compatible": b"K114cAP\0"},
+                     [chosen, arm_io, product])
+        identity = inspect_adt_identity(root, "Mac17,11")
+        failed = [item["check"] for item in identity["findings"] if item["result"] == "FAIL"]
+        self.assertIn("/chosen dram-size is non-zero and not 768 GiB placeholder", failed)
 
     def test_root_level_intc_fails(self) -> None:
         report = inspect_adt(_fixture(root_intc=True))

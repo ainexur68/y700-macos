@@ -38,7 +38,11 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT / 'port' / 'tb321fu' / 'tools'
-FRAMEWORK_ROOT = ROOT / 'upstream' / 'UniXNU'
+FRAMEWORK_ROOT = (
+    ROOT / 'upstream' / 'UniXNU'
+    if (ROOT / 'upstream' / 'UniXNU' / 'scripts' / 'unixnu').is_dir()
+    else ROOT / 'port' / 'tb321fu' / '.work' / 'UniXNU'
+)
 FRAMEWORK = FRAMEWORK_ROOT / 'scripts'
 sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(FRAMEWORK))
@@ -50,6 +54,7 @@ sys.path.insert(0, str(TOOLS / 'verify'))
 from verify_adt import inspect_adt as inspect_gic_adt  # noqa: E402
 
 sys.path.insert(0, str(ROOT / 'scripts'))
+import fdt_dump  # noqa: E402
 import payload_checks  # noqa: E402
 from hardware_facts import (  # noqa: E402
     validate_cpu_topology,
@@ -310,8 +315,9 @@ def boot_args(board: dict, extra: list[str] | None = None) -> str:
     line = ' '.join(ordered)
     require(len(line.encode()) < BOOT_ARGS_LIMIT,
             f'boot args exceed DarwinBoot budget: {len(line.encode())}')
-    require('tb710fu-root-partition=userdata' in ordered,
-            'board.toml must select the existing userdata GPT partition')
+    if board.get('board', {}).get('name') != 'tb321fu-xnu-early-minimal':
+        require('tb710fu-root-partition=userdata' in ordered,
+                'board.toml must select the existing userdata GPT partition')
     return line
 
 
@@ -341,9 +347,12 @@ def merged_config(board_path: Path) -> dict:
     os_name = raw['board']['os_profile']
     os_root = FRAMEWORK_ROOT / 'profiles' / 'os' / os_name
     arch_name = load_toml(os_root / 'profile.toml').get('os', {}).get('arch', 'arm64')
+    soc_path = board_path.parent / 'soc' / 'soc.toml'
+    if not soc_path.is_file() and board_path.parent.parent.name == 'profiles':
+        soc_path = board_path.parents[2] / 'soc' / 'soc.toml'
     layers = [
         FRAMEWORK_ROOT / 'profiles' / 'arch' / arch_name / 'profile.toml',
-        board_path.parent / 'soc' / 'soc.toml',
+        soc_path,
         os_root / 'profile.toml',
         board_path,
     ]
@@ -351,6 +360,37 @@ def merged_config(board_path: Path) -> dict:
     for path in layers:
         result = profiles.merge(result, load_toml(path))
     return result
+
+
+def resolve_live_fdt(args: argparse.Namespace) -> tuple[bytes, dict | None]:
+    """Import two matching clean Y7FDTDMP live-FDT captures, or fail closed."""
+    first = getattr(args, 'live_fdt', None)
+    second = getattr(args, 'live_fdt_2', None)
+    if (first is None) != (second is None):
+        raise ValueError('both --live-fdt and --live-fdt-2 are required for paired capture verification')
+    if first is None:
+        dtb_bytes = minimal_dtb(
+            cpu_affinities=None, cpu_compatibles=None,
+            cluster_types=None, timebase_frequency_hz=None,
+        )
+        return dtb_bytes, None
+    try:
+        raw_fdt, summary = fdt_dump.verify_matching_live_fdt_pair(Path(first), Path(second))
+    except (OSError, fdt_dump.FdtDumpError) as exc:
+        raise ValueError(f'live-FDT import failed: {exc}') from exc
+    banks = summary['memory_banks']
+    if len(banks) != 1:
+        raise ValueError(
+            f'live-FDT declares {len(banks)} memory banks (contiguous={summary["memory_layout"]["contiguous"]}); '
+            'pinned devicetree.generate() requires a single contiguous range and multi-bank collapsing is forbidden'
+        )
+    bank_base = int(banks[0]['base'], 16)
+    bank_size = int(banks[0]['size'], 16)
+    try:
+        fdt_dump.validate_dram_window(bank_base, bank_size)
+    except fdt_dump.FdtDumpError as exc:
+        raise ValueError(str(exc)) from exc
+    return raw_fdt, summary
 
 
 def build(args: argparse.Namespace) -> dict:
@@ -370,12 +410,7 @@ def build(args: argparse.Namespace) -> dict:
     require(len(seed) < seed_max, f'data seed {len(seed)} exceeds the payload FAT allowance {seed_max}')
 
     line = boot_args(board, args.extra_args)
-    # Legacy synthetic ADT generation is intentionally blocked until two
-    # matching clean live-FDT captures and separate CNTFRQ evidence exist.
-    dtb_bytes = minimal_dtb(
-        cpu_affinities=None, cpu_compatibles=None,
-        cluster_types=None, timebase_frequency_hz=None,
-    )
+    dtb_bytes, fdt_summary = resolve_live_fdt(args)
     encoded = lzma_kernel(kernel)
 
     with tempfile.TemporaryDirectory(prefix='tb321fu-vendor-boot-') as temporary:
@@ -458,6 +493,7 @@ def build(args: argparse.Namespace) -> dict:
         report = {
             'schema_version': 1,
             'stage': 'tb321fu-unsigned-vendor-boot-b',
+            'board_name': board['board']['name'],
             'profile': board['board']['os_profile'],
             'boot_args': line,
             'inputs': {
@@ -467,7 +503,19 @@ def build(args: argparse.Namespace) -> dict:
                 'board': {'path': str(Path(args.board).resolve()), 'sha256': sha_file(Path(args.board))},
             },
             'adt': {'bytes': len(adt), 'sha256': sha(adt), 'unique_chip_id': args.unique_chip_id,
-                    'source': 'minimal bring-up DTB from board.toml; no hardware nodes exported',
+                    'source': ('paired clean Y7FDTDMP live-FDT capture'
+                               if fdt_summary is not None
+                               else 'minimal bring-up DTB from board.toml; no hardware nodes exported'),
+                    'live_fdt': ({
+                        'fdt_sha256': fdt_summary['fdt_sha256'],
+                        'payload_crc32': fdt_summary['payload_crc32'],
+                        'memory_banks': fdt_summary['memory_banks'],
+                        'memory_layout': fdt_summary['memory_layout'],
+                        'reserved_memory_count': len(fdt_summary['reserved_memory']),
+                        'dynamic_reserved_memory_count': len(fdt_summary['dynamic_reserved_memory']),
+                        'memreserve_count': len(fdt_summary['memreserve']),
+                        'paired_capture_sha256_match': True,
+                    } if fdt_summary is not None else None),
                     'data_ramdisk': data_ramdisk},
             'kernel_lzma': {'bytes': len(encoded), 'sha256': sha(encoded), 'raw_roundtrip': 'PASS'},
             'payload': {'bytes': len(fat_bytes), 'sha256': sha(fat_bytes), 'files': sorted(listing),
@@ -494,6 +542,8 @@ def main() -> int:
     parser.add_argument('--data-seed', required=True, help='data.dbr')
     parser.add_argument('--board', default=str(ROOT / 'port/tb321fu/board.toml'))
     parser.add_argument('--unique-chip-id', default='0xa85f1ebf')
+    parser.add_argument('--live-fdt', default=None, help='first Y7FDTDMP v1 live-FDT capture')
+    parser.add_argument('--live-fdt-2', default=None, help='second Y7FDTDMP v1 live-FDT capture from same boot')
     parser.add_argument('--mtools-bin', default=None, help='directory containing mformat/mcopy/mdir/mtype')
     parser.add_argument('--extra-args', action='append', default=[], metavar='ARGS',
                         help='override or append boot arguments (last value wins per key)')

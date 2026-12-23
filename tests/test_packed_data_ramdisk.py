@@ -256,9 +256,41 @@ def test_generator_output() -> None:
     board = builder.merged_config(ROOT / 'port/tb321fu/board.toml')
     check(board['payload']['adt'].get('packed_data_ramdisk') is True,
           'merged board config lost packed_data_ramdisk')
+    try:
+        builder.minimal_dtb(
+            cpu_affinities=None, cpu_compatibles=None,
+            cluster_types=None, timebase_frequency_hz=None,
+        )
+        raise AssertionError('minimal_dtb must refuse synthetic DTB generation')
+    except ValueError:
+        check(True, 'minimal_dtb refuses synthetic DTB generation')
+
+    test_fdt = builder.fdt_blob({
+        'name': '',
+        'props': {
+            '#address-cells': 2,
+            '#size-cells': 2,
+            'compatible': 'lenovo,tb321fu',
+            'model': 'TB321FU Test',
+        },
+        'children': [
+            {
+                'name': 'memory@880000000',
+                'props': {'device_type': 'memory', 'reg': [0x8, 0x80000000, 0x1, 0x40000000]},
+            },
+            {
+                'name': 'cpus',
+                'props': {'#address-cells': 2, '#size-cells': 0, 'timebase-frequency': 24_000_000},
+                'children': [{
+                    'name': 'cpu@0',
+                    'props': {'device_type': 'cpu', 'compatible': 'arm,armv8', 'reg': [0, 0]},
+                }],
+            },
+        ],
+    })
     with tempfile.TemporaryDirectory(prefix='tb321fu-packed-generate-') as td:
         dtb = Path(td) / 'hardware.dtb'
-        dtb.write_bytes(builder.minimal_dtb(0x80000000, 0xC000000000, 24_000_000))
+        dtb.write_bytes(test_fdt)
         packed = builder.devicetree.generate(dtb, board, unique_chip_id='0xa85f1ebf', data=True)
         check(payload_checks.memory_map_properties(packed) == [('PackedRAMDisk', bytes(16))],
               'generator did not emit exactly one zero16 PackedRAMDisk property')

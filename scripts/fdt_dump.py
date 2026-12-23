@@ -53,7 +53,7 @@ def validate_dram_window(base: int, size: int) -> None:
         )
 
 
-def _validate_fdt_header(blob: bytes) -> tuple[int, int, int, int]:
+def _validate_fdt_header(blob: bytes) -> tuple[int, int, int, int, int]:
     if len(blob) < 40:
         raise FdtDumpError("FDT header is truncated")
     (magic, total, off_struct, off_strings, off_reserve, version,
@@ -74,7 +74,25 @@ def _validate_fdt_header(blob: bytes) -> tuple[int, int, int, int]:
         raise FdtDumpError("FDT reserve-map offset is invalid")
     if off_struct + size_struct > off_strings and off_strings + size_strings > off_struct:
         raise FdtDumpError("FDT structure and strings blocks overlap")
-    return off_struct, size_struct, off_strings, size_strings
+    return off_struct, size_struct, off_strings, size_strings, off_reserve
+
+
+def _parse_memreserve(blob: bytes, off_reserve: int) -> list[dict[str, str]]:
+    entries = []
+    cursor = off_reserve
+    while cursor + 16 <= len(blob):
+        address, size = struct.unpack_from(">QQ", blob, cursor)
+        cursor += 16
+        if address == 0 and size == 0:
+            return entries
+        if size == 0 or address + size > (1 << 64):
+            raise FdtDumpError(f"invalid FDT memreserve span 0x{address:x}+0x{size:x}")
+        entries.append({
+            "base": f"0x{address:x}",
+            "size": f"0x{size:x}",
+            "end_exclusive": f"0x{address + size:x}",
+        })
+    raise FdtDumpError("FDT memreserve table is unterminated")
 
 
 def pack_dump(fdt_blob: bytes) -> bytes:
@@ -133,7 +151,7 @@ def _read_string(strings: bytes, offset: int) -> str:
 
 
 def parse_fdt(blob: bytes) -> Node:
-    off_struct, size_struct, off_strings, size_strings = _validate_fdt_header(blob)
+    off_struct, size_struct, off_strings, size_strings, _off_reserve = _validate_fdt_header(blob)
     strings = blob[off_strings:off_strings + size_strings]
     cursor = off_struct
     limit = off_struct + size_struct
@@ -431,7 +449,62 @@ def _decode_dynamic_reservation(node: Node, parent: Node) -> dict[str, Any] | No
     return item
 
 
+def _span_tuple(entry: dict[str, Any]) -> tuple[int, int, str]:
+    base = int(entry["base"], 16)
+    size = int(entry["size"], 16)
+    return base, base + size, entry["node"]
+
+
+def _analyze_memory_banks(memory_banks: list[dict[str, Any]]) -> dict[str, Any]:
+    if not memory_banks:
+        return {
+            "bank_count": 0,
+            "total_bank_bytes": "0x0",
+            "contiguous": False,
+            "gaps": [],
+        }
+    spans = sorted((_span_tuple(item) for item in memory_banks), key=lambda item: (item[0], item[1]))
+    gaps = []
+    for (left_base, left_end, left_node), (right_base, right_end, right_node) in zip(spans, spans[1:]):
+        if left_end > right_base:
+            raise FdtDumpError(
+                f"overlapping memory banks: {left_node} (0x{left_base:x}..0x{left_end:x}) "
+                f"and {right_node} (0x{right_base:x}..0x{right_end:x})"
+            )
+        if left_end < right_base:
+            gap_size = right_base - left_end
+            gaps.append({
+                "base": f"0x{left_end:x}",
+                "size": f"0x{gap_size:x}",
+                "end_exclusive": f"0x{right_base:x}",
+            })
+    total_bytes = sum(end - base for base, end, _ in spans)
+    return {
+        "bank_count": len(spans),
+        "total_bank_bytes": f"0x{total_bytes:x}",
+        "contiguous": len(spans) == 1 or not gaps,
+        "gaps": gaps,
+    }
+
+
+def _check_reserved_overlaps(reserved_memory: list[dict[str, Any]]) -> None:
+    spans = sorted((_span_tuple(item) for item in reserved_memory), key=lambda item: (item[0], item[1]))
+    for (left_base, left_end, left_node), (right_base, right_end, right_node) in zip(spans, spans[1:]):
+        if left_end > right_base:
+            raise FdtDumpError(
+                f"overlapping static reserved-memory spans: {left_node} "
+                f"(0x{left_base:x}..0x{left_end:x}) and {right_node} "
+                f"(0x{right_base:x}..0x{right_end:x})"
+            )
+
+
+def _within_any_bank(base: int, end_exclusive: int, bank_spans: list[tuple[int, int, str]]) -> bool:
+    return any(bank_base <= base and end_exclusive <= bank_end for bank_base, bank_end, _ in bank_spans)
+
+
 def summarize_fdt(blob: bytes) -> dict[str, Any]:
+    _off_struct, _size_struct, _off_strings, _size_strings, off_reserve = _validate_fdt_header(blob)
+    memreserve = _parse_memreserve(blob, off_reserve)
     root = parse_fdt(blob)
     memory_banks = []
     reserved_memory = []
@@ -441,8 +514,15 @@ def summarize_fdt(blob: bytes) -> dict[str, Any]:
     for child in root.children:
         device_type = child.props.get("device_type", b"").rstrip(b"\0")
         if device_type == b"memory" or child.name.startswith("memory@"):
+            status = child.props.get("status", b"").rstrip(b"\0")
+            if status in (b"disabled", b"fail"):
+                continue
             for span in _decode_reg(child, root):
+                validate_dram_window(int(span["base"], 16), int(span["size"], 16))
                 memory_banks.append({"node": child.name, **span})
+
+    memory_layout = _analyze_memory_banks(memory_banks)
+    bank_spans = [_span_tuple(item) for item in memory_banks]
 
     if reserved_parent is not None:
         for child in reserved_parent.children:
@@ -451,17 +531,29 @@ def summarize_fdt(blob: bytes) -> dict[str, Any]:
                 continue
             spans = _decode_reg(child, reserved_parent)
             for span in spans:
-                reserved_memory.append({"node": child.name, **span})
+                base = int(span["base"], 16)
+                end_exclusive = int(span["end_exclusive"], 16)
+                reserved_memory.append({
+                    "node": child.name,
+                    **span,
+                    "no_map": "no-map" in child.props,
+                    "reusable": "reusable" in child.props,
+                    "within_memory_banks": _within_any_bank(base, end_exclusive, bank_spans),
+                })
             dynamic = _decode_dynamic_reservation(child, reserved_parent)
             if dynamic is not None:
                 dynamic_reserved_memory.append(dynamic)
+
+    _check_reserved_overlaps(reserved_memory)
 
     cpu_topology = _summarize_cpu_topology(root)
     timebase = _summarize_timebase_sources(root)
     return {
         "fdt_bytes": len(blob),
         "fdt_sha256": hashlib.sha256(blob).hexdigest(),
+        "memreserve": memreserve,
         "memory_banks": memory_banks,
+        "memory_layout": memory_layout,
         "reserved_memory": reserved_memory,
         "dynamic_reserved_memory": dynamic_reserved_memory,
         "cpu_topology": cpu_topology,
@@ -477,27 +569,76 @@ def parse_dump(dump: bytes) -> dict[str, Any]:
     return summary
 
 
+def load_live_fdt_capture(path: Path, *, allow_raw: bool = False) -> tuple[bytes, dict[str, Any]]:
+    """Load a Y7FDTDMP v1 capture (or explicit raw FDT) and validate its contents."""
+    raw_bytes = path.read_bytes()
+    if raw_bytes.startswith(MAGIC):
+        payload = unpack_dump(raw_bytes)
+        summary = parse_dump(raw_bytes)
+        return payload, summary
+    if allow_raw:
+        summary = summarize_fdt(raw_bytes)
+        summary["dump_version"] = None
+        summary["payload_crc32"] = f"{zlib.crc32(raw_bytes) & 0xFFFFFFFF:08x}"
+        return raw_bytes, summary
+    raise FdtDumpError(
+        f"{path}: expected Y7FDTDMP v1 envelope (wrap raw FDT with --wrap-raw first)"
+    )
+
+
+def verify_matching_live_fdt_pair(
+    first: Path,
+    second: Path,
+    *,
+    allow_raw: bool = False,
+) -> tuple[bytes, dict[str, Any]]:
+    """Verify two independent captures from the same boot match byte for byte."""
+    payload_one, summary_one = load_live_fdt_capture(first, allow_raw=allow_raw)
+    payload_two, summary_two = load_live_fdt_capture(second, allow_raw=allow_raw)
+    if summary_one["fdt_sha256"] != summary_two["fdt_sha256"]:
+        raise FdtDumpError(
+            "live-FDT captures do not match: "
+            f"{summary_one['fdt_sha256']} != {summary_two['fdt_sha256']}"
+        )
+    if not summary_one["memory_banks"]:
+        raise FdtDumpError("live-FDT contains no enabled memory banks")
+    if not summary_one["cpu_topology"]["topology_valid"]:
+        warnings = "; ".join(summary_one["cpu_topology"]["warnings"]) or "invalid CPU topology"
+        raise FdtDumpError(f"live-FDT CPU topology failed validation: {warnings}")
+    summary_one["paired_capture_sha256_match"] = True
+    summary_one["capture_sources"] = [str(first), str(second)]
+    return payload_one, summary_one
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", required=True, type=Path, help="Raw FDT or Y7FDTDMP v1 capture file")
+    parser.add_argument("--compare", type=Path, help="Optional second capture file required to match --input SHA-256")
+    parser.add_argument("--allow-raw", action="store_true", help="Allow inspecting raw FDT without Y7FDTDMP envelope")
     parser.add_argument("--json-out", type=Path, help="Optional JSON report output path")
     parser.add_argument("--wrap-raw", action="store_true",
                         help="Wrap an unmodified raw FDT in the checksummed Y7FDTDMP v1 envelope")
     parser.add_argument("--output", type=Path, help="Output path required with --wrap-raw")
     args = parser.parse_args(argv)
     try:
-        source = args.input.read_bytes()
         if args.wrap_raw:
+            if args.compare is not None:
+                raise FdtDumpError("--compare cannot be combined with --wrap-raw")
             if args.output is None:
                 raise FdtDumpError("--output is required with --wrap-raw")
+            source = args.input.read_bytes()
             wrapped = pack_dump(source)
             report = parse_dump(wrapped)
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_bytes(wrapped)
             report["envelope_bytes"] = len(wrapped)
             report["output"] = str(args.output)
+        elif args.compare is not None:
+            _payload, report = verify_matching_live_fdt_pair(
+                args.input, args.compare, allow_raw=args.allow_raw
+            )
         else:
-            report = parse_dump(source)
+            _payload, report = load_live_fdt_capture(args.input, allow_raw=args.allow_raw)
     except (OSError, FdtDumpError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)
         return 2

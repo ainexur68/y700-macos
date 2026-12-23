@@ -30,6 +30,7 @@ REQUIRED_INTC_PROPS = (
 )
 SM8650_ARM_IO_WINDOW_BASE = 0x17000000
 FORBIDDEN_2GIB_WINDOW = 0x80000000
+FORBIDDEN_768GIB_PLACEHOLDER = 0xC000000000
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -233,15 +234,38 @@ def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_com
     else:
         chosen_props = chosen_node[0]
 
-    # Require an explicit owned-memory window and reject the historical 2 GiB fallback.
+    # Require an explicit owned-memory window and reject both the historical
+    # 2 GiB fallback and the untrusted 768 GiB DRAM placeholder.
     window_size = None
-    for win_key in ("memory-window-size", "dram-size", "owned-memory-size"):
+    dram_size = None
+    dram_base = None
+    for win_key in ("memory-window-size", "dram-size", "owned-memory-size", "darwinboot-memory-size"):
         raw = chosen_props.get(win_key) or root_props.get(win_key)
-        if raw and len(raw) in (4, 8):
-            window_size = struct.unpack("<Q" if len(raw) == 8 else "<I", raw)[0]
-            if window_size == 0 or window_size == FORBIDDEN_2GIB_WINDOW:
-                failures.append(f"invalid memory window {win_key}=0x{window_size:x} (forbidden 0 or 2GiB fallback)")
-            break
+        if raw is None:
+            continue
+        if len(raw) not in (4, 8):
+            failures.append(f"invalid {win_key} byte length {len(raw)}")
+            continue
+        val = struct.unpack("<Q" if len(raw) == 8 else "<I", raw)[0]
+        if val == 0 or val == FORBIDDEN_2GIB_WINDOW:
+            failures.append(f"invalid memory window {win_key}=0x{val:x} (forbidden 0 or 2GiB fallback)")
+        if val == FORBIDDEN_768GIB_PLACEHOLDER:
+            failures.append(
+                f"untrusted {win_key}=0x{val:x} (768 GiB placeholder); "
+                "capture clean live FDT memory banks instead"
+            )
+        if win_key == "dram-size":
+            dram_size = val
+        if window_size is None:
+            window_size = val
+    dram_base_raw = chosen_props.get("dram-base") or root_props.get("dram-base")
+    if dram_base_raw is not None:
+        if len(dram_base_raw) not in (4, 8):
+            failures.append(f"invalid dram-base byte length {len(dram_base_raw)}")
+        else:
+            dram_base = struct.unpack("<Q" if len(dram_base_raw) == 8 else "<I", dram_base_raw)[0]
+            if dram_size is not None and dram_base + dram_size > (1 << 64):
+                failures.append(f"dram-base+dram-size overflows 64-bit space: 0x{dram_base:x}+0x{dram_size:x}")
     if window_size is None:
         failures.append("missing explicit memory window size in /chosen or root")
 
@@ -292,6 +316,8 @@ def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_com
         "model": model,
         "compatible": compatible,
         "window_size": hex(window_size) if window_size is not None else None,
+        "dram_base": hex(dram_base) if dram_base is not None else None,
+        "dram_size": hex(dram_size) if dram_size is not None else None,
         "arm_io_ranges_has_0x17000000": ranges_has_gic,
         "intc": intc_summary,
         "cpu_topology": cpu_summary,

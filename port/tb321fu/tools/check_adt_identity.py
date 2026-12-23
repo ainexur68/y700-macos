@@ -114,6 +114,9 @@ def inspect(blob, require_model):
     # window or the seed cannot hand memory to DarwinBoot.
     window = int.from_bytes(chosen.get('darwinboot-memory-size', b'\0' * 8), 'little')
     check(window > 0, '/chosen darwinboot-memory-size is set', f'{window:#x}')
+    dram_size = int.from_bytes(chosen.get('dram-size', b'\0' * 8), 'little')
+    check(dram_size > 0 and dram_size != 0xC000000000,
+          '/chosen dram-size is non-zero and not 768 GiB placeholder', f'{dram_size:#x}')
     check('chip-id' in chosen_keys, '/chosen has chip-id',
           'present' if 'chip-id' in chosen_keys else 'MISSING')
     check('unique-chip-id' in chosen_keys, '/chosen has unique-chip-id',

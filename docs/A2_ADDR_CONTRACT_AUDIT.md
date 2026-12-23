@@ -45,3 +45,10 @@ Pinned XNU `xnu-12377.121.6`（commit `ac9718fb…`）：
 - marker 相关源码契约（环格式、owner 顺序、窗口关系、映射 API、writer barriers）**HOST-SOURCE PASS**；UEFI/XNU 两端 writer 有主机行为/静态测试。
 - `dram-base/dram-size` 语义已澄清、常量错误已确认，但**修正 BLOCKED**（缺无误码 live FDT）；不改常量、不改 ADT，仅登记为 provisional blocker。
 - reset retention、Android pstore 读取完整性、UEFI/XNU 实机 marker 可见性仍 **DEVICE BLOCKED**；`Ramoops_Reserved` 0xAC300000..0xAC400000（DXE console snapshot，含 0xAC340000 zone）与 Linux ramoops 0xA2000000..0xA2400000 是不同区域，不可混用。无设备操作、无分区写入、无 rootfs 下载。
+
+## 6. 2026-12-23 工具链硬门禁加固
+
+- `scripts/fdt_dump.py`：`summarize_fdt()` 现对每个 `/memory` bank 强制执行 `validate_dram_window()`（拒绝 `0xC000000000` 768 GiB 占位），解析 `/memreserve/` 表，拒绝重叠 bank 与重叠静态 `/reserved-memory`，并在 `memory_layout` 中如实报告 `bank_count`、`contiguous` 与 `gaps`（禁止合并非连续 bank）；新增 `verify_matching_live_fdt_pair()` 强制校验双份 `Y7FDTDMP` 捕获一致。
+- `scripts/build_vendor_boot_b.py`：保留 `minimal_dtb()` 硬拒绝合成 DTB，并实现 `--live-fdt` / `--live-fdt-2` 导入配对 `Y7FDTDMP` 捕获；遇到多 bank/非连续布局直接拒绝折叠。
+- `port/tb321fu/tools/verify/verify_adt.py` 与 `check_adt_identity.py`：在 ADT 侧独立拒绝 `/chosen/dram-size == 0xC000000000`（768 GiB）。
+- 上述更改已通过 `tests/test_fdt_dump.py`、`tests/test_adt_verifier.py`、`tests/test_b3_candidate_gates.py` 与 `tests/test_packed_data_ramdisk.py` 验证；实机干净 `Y7FDTDMP` live-FDT 捕获仍 **DEVICE BLOCKED**。
