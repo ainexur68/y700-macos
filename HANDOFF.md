@@ -1,14 +1,24 @@
-# 本轮执行快照（2026-12-23 主机侧 A2/B1/B2/自动恢复/B3 门禁加固与 CI 复核）
+# 本轮执行快照（2026-12-23 主机侧 A2/B1/B2/自动恢复/B3 门禁加固与 UEFI S2 复验）
 
-当前主线推进基线：`7f565b4` 之后继续补充了 `verify_adt.py` 对 `devicetree.generate()` 实出 ADT 格式的兼容校验与 `Y7-CAND-01` provenance 门禁（待本提交落库）。未连接/重启测试设备，仅在 `HA25G8YB` 执行只读 `adb` 状态核对（`slot=_a`、`sys.boot_completed=1`、`ddrsize=12GB`、`ls /sys/fs/pstore` 权限受限）；未下载 IPSW/KDK/rootfs，未执行任何分区写入或槽位切换。
+当前主线推进基线：`1f68348`（后接本交接提交）。
 
 ## 最新 CI 与设备状态
 
-- **GitHub Actions（commit `7f565b41`）**：
-  - `TB321FU Preflight Checks`（run `51354361863`）：**completed / success**，全部步骤 PASS，含拉取 pinned XNU `ac9718fb` 验证 `0027`–`0030` 补丁应用、`Test B3 live-FDT and final candidate gates`、4 项 C ASan+UBSan 测试及 `xnu-early-minimal` 配置校验。
-  - `TB321FU XNU early-minimal native build`（run `51354361795`）：**in_progress**（已通过 `Validate xnu-early-minimal profile`，正在 `Install official host tools`）。
-  - `TB321FU UEFI Build`（run `51354361591`）：**completed / cancelled**（在 `Install Linux CLANGPDB host tools` 阶段被取消，需在最新 `main` 上重新触发以产出含 `0002`/`0005` 自动恢复修复的新 UEFI 镜像）。
-- **真机状态（`HA25G8YB`，只读探测）**：`adb` 在线（`slot=_a`、`boot_completed=1`、`TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208`）；`fastboot` 无设备。
+- **GitHub Actions**：
+  - `TB321FU Preflight Checks`（`1f683482` run `51358874555`）：全部 18 项测试步骤 **completed / success**。
+  - `TB321FU UEFI Build`（`1f683482` run `51358874498`）：`firmware` job **completed / success**（`publish` 进行中）。
+  - `TB321FU UEFI Build`（`7d22659f` run `51354517694`）：`firmware` 与 `publish` 均 **completed / success**，已验证含 `0002`/`0005` 自动恢复修复的 UEFI 产物并本地核对 SHA-256（`inputs/ci/uefi-51354517694/`）：
+    - `SILICIUM_UEFI.fd`：`3,145,728 B`，SHA-256 `b37bbe8d616ef948a141446bb2f70450d76aa10dfdaa192418db457106e86a54`（11 个必需 FV 模块齐全）
+    - `tb321fu-uefi-boot.img`：`3,153,920 B`，SHA-256 `12dc9effd53c2e75e128cb046cc3d12ce8705916496b5cf44f422c9401e088d2`
+    - `tb321fu-uefi-lzma-boot.img`：`3,153,920 B`，SHA-256 `0052626cc535db1577bbc9c39a337b99413c6fd5d5d965a99fe5387a90f5d052`
+  - `TB321FU XNU Linux feasibility build`（`7d22659f` run `51354517718`）：**completed / success**（已应用全部 `0014`/`0027`/`0028`/`0029`/`0030` 修复并完成 Linux `arm64e` `xnu-early-minimal` 编译）。
+  - `TB321FU XNU early-minimal native build`（`7f565b41` run `51354361795`）：**in_progress**（`macos-26-intel` 工具链安装中）。
+- **真机 S2 零写入实测（`HA25G8YB`，`uefi-51354517694/tb321fu-uefi-boot.img`）**：
+  - 执行 `bash scripts/capture_pstore_after_boot.sh --serial HA25G8YB inputs/ci/uefi-51354517694/tb321fu-uefi-boot.img uefi-51354517694`：**PASS**（无分区写入、无切槽，`slot_before=_a -> slot_after=_a`，`boot_completed_after=1`）。
+  - 无人值守约 60s 通过 `UniXNU` `exit` → `PlatformBootManagerUnableToBoot` → `EfiResetCold`（`Tb321fuResetSystemLib`）热复位回 Android `_a` 并立即在 `pstore_try=1` 捕获 `console-ramoops-0`：
+    - `logs/uefi-51354517694-pstore-20261223T144317Z-444063-20938.raw`（`48,288 B`，SHA-256 `28715cb3775efaf6d11bc15b87837de45ad4375ca4696bbbd32236be8827bd87`，只读保留）
+    - `logs/uefi-51354517694-pstore-20261223T144317Z-444063-20938.json`（SHA-256 `85094ec1b824d57881406d3043913db20207175fee06d07e05259b21cf3e7298`）
+  - 原始日志证实 `LIVEFDT: exact snapshot captured bytes=1023697`、`LIVEFDT mem memory ac=2 sc=2 len=240`（`mem[0..14]` 多 bank，非单一连续 12 GiB 布局）及 `Tb321fuRamoops: OneSend QR exporters (log ECC 0/16, raw live FDT) installed`；因 `pstore` 文本仍存在单比特翻转，**仍不可替代无损 QR `Y7FDTDMP` 捕获**。S3/S4/S5 仍未取得设备证据。
 
 ## 关键修复与主机侧验证状态
 
