@@ -10,8 +10,8 @@ ml_io_map (the early io_map path, Device-nGnRE via pmap_map_bd), never
 phystokv: 0xA2000000 sits below gPhysBase and outside the DarwinBoot window
 (docs/A2_ADDR_CONTRACT_AUDIT.md). The append loop mirrors the UEFI producer
 protocol (DBGC header start/size, capacity 0x200000 - 12, byte stores,
-fail-closed on header/capacity mismatch) and issues dmb ishst before the
-header update becomes the only new evidence a reader sees. Records continue
+fail-closed on header/capacity mismatch) and issues dsb sy after the header update so payload and metadata are drained
+before a later reset can expose the new record. Records continue
 the fixed XNUMARK1 format with seq=02 (postvm) and seq=03 (kprint).
 Verification: git apply --check against the pinned arm_init.c; host compile
 and behaviour tests in tests/test_xnu_early_log_marker.py (append, wrap,
@@ -89,7 +89,7 @@ required before any device use (S0/S1 only, no device evidence).
 +	ring[9]  = (unsigned char)(size >> 8);
 +	ring[10] = (unsigned char)(size >> 16);
 +	ring[11] = (unsigned char)(size >> 24);
-+	__asm__ volatile("dmb ishst" ::: "memory");
++	__asm__ volatile("dsb sy" ::: "memory");
 +}
 +
 +static void
