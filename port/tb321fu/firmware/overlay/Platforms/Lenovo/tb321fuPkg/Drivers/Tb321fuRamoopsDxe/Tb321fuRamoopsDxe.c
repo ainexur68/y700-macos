@@ -46,6 +46,9 @@
 #define SPEED_GEAR_INITIAL     2
 
 STATIC UINT8  *mSnapshot;
+STATIC UINT8  *mLiveFdtSnapshot;
+STATIC UINTN  mLiveFdtSize;
+#define MAX_LIVE_FDT_BYTES  (64U * 1024U * 1024U)
 STATIC EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mBackground = { 0x0F, 0x0C, 0x0B, 0 };
 STATIC CONST EFI_GRAPHICS_OUTPUT_BLT_PIXEL  mSpeedColors[SPEED_BAR_SEGMENTS] = {
   { 0xFF, 0xFF, 0xFF, 0 }, { 0xFF, 0x8C, 0x1F, 0 }, { 0x5E, 0xC5, 0x22, 0 },
@@ -353,6 +356,7 @@ CollectLog (
 
 STATIC UNIXNU_MENU_PLUGIN_PROTOCOL  mPlugin0;
 STATIC UNIXNU_MENU_PLUGIN_PROTOCOL  mPlugin16;
+STATIC UNIXNU_MENU_PLUGIN_PROTOCOL  mPluginFdt;
 
 STATIC
 EFI_STATUS
@@ -383,25 +387,43 @@ SendLog (
     return EFI_INVALID_PARAMETER;
   }
 
-  Log = CollectLog (Ecc, &LogLen);
-  if (LogLen == 0) {
-    Fill (Gop, Content->X, Content->Y, Content->Width, Content->Height, mBackground);
-    UnicodeSPrint (Footer, sizeof (Footer),
-                   L"XNU log (ECC %u): no valid console / empty. sig/start/size unchanged.", Ecc);
-    if (DrawStatus != NULL) {
-      DrawStatus (This, 0, Footer);
+  if (This == &mPluginFdt) {
+    if ((mLiveFdtSnapshot == NULL) || (mLiveFdtSize == 0)) {
+      Fill (Gop, Content->X, Content->Y, Content->Width, Content->Height, mBackground);
+      UnicodeSPrint (Footer, sizeof (Footer), L"Live FDT unavailable; x0 HOB or snapshot validation failed.");
+      if (DrawStatus != NULL) {
+        DrawStatus (This, 0, Footer);
+      }
+      gBS->Stall (NO_LOG_STALL_MS * 1000);
+      return EFI_NOT_FOUND;
     }
-    gBS->Stall (NO_LOG_STALL_MS * 1000);
-    if (Log != NULL) {
-      FreePool (Log);
+    Payload = AllocatePool (mLiveFdtSize);
+    if (Payload == NULL) {
+      return EFI_OUT_OF_RESOURCES;
     }
-    return EFI_NOT_FOUND;
-  }
+    CopyMem (Payload, mLiveFdtSnapshot, mLiveFdtSize);
+    PayloadLen = mLiveFdtSize;
+  } else {
+    Log = CollectLog (Ecc, &LogLen);
+    if (LogLen == 0) {
+      Fill (Gop, Content->X, Content->Y, Content->Width, Content->Height, mBackground);
+      UnicodeSPrint (Footer, sizeof (Footer),
+                     L"XNU log (ECC %u): no valid console / empty. sig/start/size unchanged.", Ecc);
+      if (DrawStatus != NULL) {
+        DrawStatus (This, 0, Footer);
+      }
+      gBS->Stall (NO_LOG_STALL_MS * 1000);
+      if (Log != NULL) {
+        FreePool (Log);
+      }
+      return EFI_NOT_FOUND;
+    }
 
-  Payload = BuildEnvelope ((CONST UINT8 *)Log, LogLen, &PayloadLen);
-  FreePool (Log);
-  if (Payload == NULL) {
-    return EFI_OUT_OF_RESOURCES;
+    Payload = BuildEnvelope ((CONST UINT8 *)Log, LogLen, &PayloadLen);
+    FreePool (Log);
+    if (Payload == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
   }
 
   PageCount       = (PayloadLen + ONESEND_BLOCK_LENGTH - 1) / ONESEND_BLOCK_LENGTH;
@@ -483,6 +505,10 @@ STATIC UNIXNU_MENU_PLUGIN_PROTOCOL  mPlugin16 = {
   UNIXNU_MENU_PLUGIN_PROTOCOL_SIGNATURE, UNIXNU_MENU_PLUGIN_PROTOCOL_VERSION,
   L"Send XNU log (QR, ECC 16)", SendLog
 };
+STATIC UNIXNU_MENU_PLUGIN_PROTOCOL  mPluginFdt = {
+  UNIXNU_MENU_PLUGIN_PROTOCOL_SIGNATURE, UNIXNU_MENU_PLUGIN_PROTOCOL_VERSION,
+  L"Send live FDT (raw QR)", SendLog
+};
 
 /* Mu-Silicium SEC stores the runtime ABL x0 FDT pointer in this HOB as UINT64. */
 STATIC CONST EFI_GUID  mEntryArgHobGuid = {
@@ -557,6 +583,21 @@ DumpLiveFdtMemorySummary (
       (OffStrings > TotalSize) || (SizeStrings > TotalSize - OffStrings)) {
     DEBUG ((DEBUG_ERROR, "LIVEFDT: malformed bounds\n"));
     return;
+  }
+
+  // Preserve the exact ABL x0 FDT bytes before BDS; do not rebuild or
+  // normalize the tree. OneSend's payload CRC protects QR reconstruction.
+  if ((TotalSize < 40U) || (TotalSize > MAX_LIVE_FDT_BYTES)) {
+    DEBUG ((DEBUG_ERROR, "LIVEFDT: snapshot size out of range: %u\n", TotalSize));
+  } else {
+    mLiveFdtSnapshot = AllocatePool (TotalSize);
+    if (mLiveFdtSnapshot == NULL) {
+      DEBUG ((DEBUG_ERROR, "LIVEFDT: snapshot allocation failed (%u bytes)\n", TotalSize));
+    } else {
+      CopyMem (mLiveFdtSnapshot, Fdt, TotalSize);
+      mLiveFdtSize = TotalSize;
+      DEBUG ((DEBUG_ERROR, "LIVEFDT: exact snapshot captured bytes=%u\n", TotalSize));
+    }
   }
 
   Pos         = OffStruct;
@@ -700,6 +741,7 @@ Tb321fuRamoopsEntry (
   EFI_STATUS  Status;
   EFI_HANDLE  Handle0  = NULL;
   EFI_HANDLE  Handle16 = NULL;
+  EFI_HANDLE  HandleFdt = NULL;
   (VOID)ImageHandle;
   (VOID)SystemTable;
 
@@ -742,11 +784,27 @@ Tb321fuRamoopsEntry (
     }
     goto Failure;
   }
-  DEBUG ((DEBUG_INFO, "Tb321fuRamoops: OneSend QR exporter (ECC 0/16) installed\n"));
+  Status = gBS->InstallProtocolInterface (&HandleFdt, &gUniXNUMenuPluginProtocolGuid,
+                                          EFI_NATIVE_INTERFACE, &mPluginFdt);
+  if (EFI_ERROR (Status)) {
+    if (EFI_ERROR (gBS->UninstallProtocolInterface (Handle16, &gUniXNUMenuPluginProtocolGuid, &mPlugin16))) {
+      return EFI_SUCCESS;
+    }
+    if (EFI_ERROR (gBS->UninstallProtocolInterface (Handle0, &gUniXNUMenuPluginProtocolGuid, &mPlugin0))) {
+      return EFI_SUCCESS;
+    }
+    goto Failure;
+  }
+  DEBUG ((DEBUG_INFO, "Tb321fuRamoops: OneSend QR exporters (log ECC 0/16, raw live FDT) installed\n"));
   return EFI_SUCCESS;
 
 Failure:
   FreePool (mSnapshot);
   mSnapshot = NULL;
+  if (mLiveFdtSnapshot != NULL) {
+    FreePool (mLiveFdtSnapshot);
+    mLiveFdtSnapshot = NULL;
+    mLiveFdtSize = 0;
+  }
   return Status;
 }
