@@ -7,6 +7,11 @@ on:
         type: choice
         options: [prelink, native, ufs-source, ufs-bridges, ufs-integrated]
         default: prelink
+      runner:
+        description: macOS GitHub runner label (use macos-26-intel if macos-26 queue times out)
+        type: choice
+        options: [macos-26, macos-26-intel]
+        default: macos-26
 permissions:
   contents: read
 concurrency:
@@ -16,6 +21,7 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: 1
   HOMEBREW_NO_INSTALL_CLEANUP: 1
   HOMEBREW_NO_ENV_HINTS: 1
+  HOMEBREW_NO_ASK: 1
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 defaults:
   run:
@@ -23,7 +29,7 @@ defaults:
     working-directory: port/tb321fu
 jobs:
   kernel:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 90
     steps:
       - name: Check out device repository
@@ -66,14 +72,28 @@ jobs:
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: ~/Library/Caches/Homebrew
-          key: brew-bottles-macos26-llvm-lld-mtools-dtc-unifdef-v1
+          key: brew-bottles-macos26-${{ runner.arch }}-llvm-lld-mtools-dtc-unifdef-v1
       - name: Install official host tools
         run: |
           set -euo pipefail
-          brew install llvm lld mtools dtc
-          if ! command -v unifdef >/dev/null; then
-            brew install unifdef
-            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          if [ "$(uname -m)" = "x86_64" ]; then
+            LLVM_PREFIX="$(brew --prefix llvm@20)"
+            test -x "$LLVM_PREFIX/bin/clang"
+            LLD_PREFIX="$(brew --prefix lld@20 2>/dev/null || true)"
+            if [[ -z "$LLD_PREFIX" || ! -x "$LLD_PREFIX/bin/ld.lld" ]]; then
+              brew install lld@20
+              LLD_PREFIX="$(brew --prefix lld@20)"
+            fi
+            test -x "$LLD_PREFIX/bin/ld.lld"
+            export PATH="$LLVM_PREFIX/bin:$LLD_PREFIX/bin:$PATH"
+            printf '%s\n' "$LLVM_PREFIX/bin" "$LLD_PREFIX/bin" >> "$GITHUB_PATH"
+            brew install mtools dtc unifdef
+          else
+            brew install llvm lld mtools dtc
+            if ! command -v unifdef >/dev/null; then
+              brew install unifdef
+              echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+            fi
           fi
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
