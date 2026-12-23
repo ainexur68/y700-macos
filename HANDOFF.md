@@ -1,13 +1,21 @@
-# 本轮执行快照（2026-12-23 主机侧 A2/B1/B2/自动恢复/B3 门禁加固）
+# 本轮执行快照（2026-12-23 主机侧 A2/B1/B2/自动恢复/B3 门禁加固与 CI 复核）
 
-起始基线 `main HEAD`：`e9b61287db0fd1af240992a9275db8c4a8262f2f`（`origin/main`）。本轮仅执行主机侧源码审查、修复、单元测试与文档更新；未连接设备、未执行 ADB/Fastboot、未下载大型 IPSW/KDK/rootfs、未执行任何分区写入或槽位切换。
+当前主线推进基线：`7f565b4` 之后继续补充了 `verify_adt.py` 对 `devicetree.generate()` 实出 ADT 格式的兼容校验与 `Y7-CAND-01` provenance 门禁（待本提交落库）。未连接/重启测试设备，仅在 `HA25G8YB` 执行只读 `adb` 状态核对（`slot=_a`、`sys.boot_completed=1`、`ddrsize=12GB`、`ls /sys/fs/pstore` 权限受限）；未下载 IPSW/KDK/rootfs，未执行任何分区写入或槽位切换。
+
+## 最新 CI 与设备状态
+
+- **GitHub Actions（commit `7f565b41`）**：
+  - `TB321FU Preflight Checks`（run `51354361863`）：**completed / success**，全部步骤 PASS，含拉取 pinned XNU `ac9718fb` 验证 `0027`–`0030` 补丁应用、`Test B3 live-FDT and final candidate gates`、4 项 C ASan+UBSan 测试及 `xnu-early-minimal` 配置校验。
+  - `TB321FU XNU early-minimal native build`（run `51354361795`）：**in_progress**（已通过 `Validate xnu-early-minimal profile`，正在 `Install official host tools`）。
+  - `TB321FU UEFI Build`（run `51354361591`）：**completed / cancelled**（在 `Install Linux CLANGPDB host tools` 阶段被取消，需在最新 `main` 上重新触发以产出含 `0002`/`0005` 自动恢复修复的新 UEFI 镜像）。
+- **真机状态（`HA25G8YB`，只读探测）**：`adb` 在线（`slot=_a`、`boot_completed=1`、`TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208`）；`fastboot` 无设备。
 
 ## 关键修复与主机侧验证状态
 
 1. **A2（FDT/ADT/DRAM 工具链 — HOST-SOURCE PASS / DEVICE DATA BLOCKED）**：
    - `scripts/fdt_dump.py`：在 `summarize_fdt()` 中强制对每个 `/memory` bank 调用 `validate_dram_window()` 拒绝 `0xC000000000`（768 GiB 占位），解析并校验 FDT `/memreserve/` 表，检测并拒绝重叠 memory banks 与重叠静态 `/reserved-memory`，如实输出 `memory_layout`（`bank_count`、`total_bank_bytes`、`contiguous`、`gaps`）而不合并非连续内存，新增 `verify_matching_live_fdt_pair()` 与 `--compare` 校验同次启动双份 `Y7FDTDMP` 捕获一致。
    - `scripts/build_vendor_boot_b.py`：新增 `--live-fdt` / `--live-fdt-2` 真实配对 `Y7FDTDMP` 导入路径；若 live-FDT 含多 bank/非连续区间则直接 fail-closed 拒绝折叠；修复 `profiles/<name>/board.toml` 下 `soc.toml` 与 `xnu-early-minimal` `boot_args` 解析。
-   - `port/tb321fu/tools/verify/verify_adt.py` 与 `check_adt_identity.py`：在 ADT 侧独立对 `/chosen/dram-size == 0xC000000000`（768 GiB）和 `0` / `0x80000000` 硬失败。
+   - `port/tb321fu/tools/verify/verify_adt.py` 与 `check_adt_identity.py`：在 ADT 侧独立对 `/chosen/dram-size == 0xC000000000`（768 GiB）和 `0` / `0x80000000` 硬失败；并修正 `verify_adt.py` 兼容 `devicetree.generate()` 实际输出的 ADT CPU 节点格式（`u32` 4-byte `reg`、`cluster-type` `<I` `'E'/'P'`、per-CPU `timebase-frequency`），现已能正确解码真实生成 ADT 中的重复 MPIDR。
    - `tests/test_packed_data_ramdisk.py`：修复与 `minimal_dtb` 禁用占位参数不一致的旧调用并显式断言合成 DTB 被拒绝。
    - **阻塞**：磁盘上尚无干净的实机配对 `Y7FDTDMP` live-FDT 捕获（`logs/adb-devicetree-readonly-20261222.txt` 受 SELinux 拒绝，`inputs/tb321fu-soc-dtb6.dtb` 为 `memory reg = 0` 未填充构建期 DTB）；A2 实机值修正仍 **BLOCKED**。
 
@@ -22,21 +30,20 @@
    - 修复 `0002-simplefb-tb321fu-diag.patch`：`BootShim.S` `_Dead` 改为 `dsb sy` + `PSCI SYSTEM_RESET`。
 
 4. **B3（最终候选构建门禁 — GATE READY / CANDIDATE BUILD BLOCKED）**：
-   - `scripts/build_boot_payload_candidate.py` 新增 `--stage provisional|final`：在 `--stage final` 下强制校验 `MH_FILESET`（禁止 `native-only` `MH_EXECUTE`）、B1/B2 内核 marker 链接、A2 配对 live-FDT provenance 与 `verify_adt` 无 768 GiB 占位通过；未满足任何一项即拒绝生成最终候选。
+   - `scripts/build_boot_payload_candidate.py` 新增 `--stage provisional|final` 与 `upstream_provenance`（记录 `upstream.lock.json` 与自动恢复源码 SHA-256）：在 `--stage final` 下强制校验 `MH_FILESET`（禁止 `native-only` `MH_EXECUTE`）、B1/B2 内核 marker 链接、A2 配对 live-FDT provenance 与 `verify_adt` 无 768 GiB 占位通过；未满足任何一项即拒绝生成最终候选。
    - **B3 当前仍 BLOCKED**：需先在真机捕获两份一致的 `Y7FDTDMP` live-FDT（解阻 A2），并在 CI 重新构建包含本轮修复的 UEFI 与 `prelinked` `kernel.macho`，再以 `--stage final` 生成新的 B3 候选。
 
 5. **主机侧验证结果（全部 PASS）**：
    - `python3 scripts/check_harness.py`（PASS）
-   - `python3 -m unittest discover -s tests -p 'test_*.py' -v`（57/57 PASS，含新增 `tests/test_b3_candidate_gates.py`）
+   - `python3 -m unittest discover -s tests -p 'test_*.py' -v`（59/59 PASS，含 `test_b3_candidate_gates.py` 与 `test_adt_verifier.py` 新增真实生成 ADT 兼容测试）
    - `tests/test_packed_data_ramdisk.py`（227 checks）、`tests/test_mailbox_bounds.py`（57 checks）、`tests/test_darwinboot_lzma_parser.py`、`tests/test_builder_reproducibility.py`（112 checks）、`tests/test_r1_provisional_candidate.py`（69 checks）、`tests/test_uefi_ramoops_writer.py`、`tests/test_xnu_early_log_marker.py`（68 checks，ASan+UBSan）、`tests/test_xnu_early_log_parser.py`（52 checks）、`tests/test_capture_pstore_after_boot.sh`（101 checks）、`check-board.py`（PASS）、4 项 C ASan+UBSan 主机测试（PASS）。
    - `.github/workflows/preflight.yml` 已同步纳入 `test_b3_candidate_gates.py`、`test_packed_data_ramdisk.py`、`test_mailbox_bounds.py`、`test_builder_reproducibility.py`。
-   - 注：`test_xnu_early_log_marker.py` 中 `pinned XNU patch apply` 因离线沙盒未拉取远程 XNU 源文件而跳过（交由 CI `preflight.yml` 执行）；`ci_kernel.py configure` 需与 `upstream.lock.json` 完全一致的 `UniXNU` commit `0c1bac3d`（本机 `upstream/UniXNU` 为 `f6d2ecbb`）。
 
 ## 唯一主线与下一步
 
-1. 在联网环境运行 CI（`preflight.yml`、`uefi.yml`、`xnu-early-minimal.yml`），确认本轮修改后的补丁对 pinned XNU/EDK2/UniXNU 编译与 `patch apply` 全部 PASS。
-2. 经用户按现有授权从 UEFI `Tools -> Send live FDT (raw QR)` 连续两次导出原始 live-FDT 并用 `scripts/fdt_dump.py --wrap-raw` 封装校验，解阻 A2 真实 bank 与 `/reserved-memory` 输入；不得使用 768 GiB 占位或推测连续 12 GiB 布局。
-3. 待 A2 实机 FDT 与更新后的 UEFI / `prelinked` `kernel.macho` 到齐后，执行 `build_vendor_boot_b.py --live-fdt ... --live-fdt-2 ...` 与 `build_boot_payload_candidate.py --stage final` 生成可追溯的 B3 候选。
+1. 等待 `TB321FU XNU early-minimal native build`（run `51354361795`）完成并重新触发被取消的 `TB321FU UEFI Build`（`uefi.yml`），确认两项最新 CI 构建 PASS 并拉取产物核对 SHA-256。
+2. 经用户从 TB321FU UEFI `Tools -> Send live FDT (raw QR)` 连续两次导出原始 live-FDT 并用 `scripts/fdt_dump.py --wrap-raw` 封装校验，解阻 A2 真实 bank 与 `/reserved-memory` 输入；不得使用 768 GiB 占位或推测连续 12 GiB 布局。
+3. 待 A2 实机 FDT 与更新后的 UEFI / `prelinked` `kernel.macho`（`macos-prelink.yml` 另行确认后执行）就绪，再执行 `build_vendor_boot_b.py --live-fdt ... --live-fdt-2 ...` 与 `build_boot_payload_candidate.py --stage final` 生成 B3 候选。
 
 ---
 

@@ -51,6 +51,14 @@ ADT_SHA256 = '97fdaf1cf3948909670463a82da9e39a7770ad8a5b32f43db625fff0998c5279'
 SEED_SHA256 = 'f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467'
 UEFI_BOOT = ROOT / 'inputs/ci/uefi-51007488053/tb321fu-uefi-lzma-boot.img'
 UEFI_BOOT_SHA256 = '2e5afcbe471ef29e0591cf2bd80f1973db150cedb9be4e7e5496babc4b5095d8'
+UPSTREAM_LOCK_PATH = ROOT / 'port/tb321fu/upstream.lock.json'
+AUTO_RECOVERY_SOURCES = (
+    ROOT / 'port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/Tb321fuResetSystemLib/Tb321fuResetSystemLib.c',
+    ROOT / 'port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch',
+    ROOT / 'port/tb321fu/firmware/patches/0005-unixnu-skip-second-menu.patch',
+    ROOT / 'port/tb321fu/patches/xnu/core/0014-tb710fu-panic-cdc-persist.patch',
+    ROOT / 'port/tb321fu/patches/xnu/core/0029-tb321fu-early-sflags-and-trap-reset.patch',
+)
 PROVISIONAL_BLOCKERS = (
     'A2 unresolved: ADT /chosen dram-base=0x80000000, dram-size=0xC000000000 (768 GiB) '
     'not reconciled with TB321FU 12 GiB RAM banks',
@@ -356,6 +364,24 @@ def build_embed_candidate(uefi_boot: dict, fat: bytes, packed: bytes) -> tuple[b
     }
 
 
+def load_upstream_provenance() -> dict:
+    lock = json.loads(UPSTREAM_LOCK_PATH.read_text(encoding='utf-8'))
+    return {
+        'lockfile_sha256': sha256_file(UPSTREAM_LOCK_PATH),
+        'os_profile': lock.get('os_profile'),
+        'unixnu_commit': (lock.get('unixnu') or {}).get('commit'),
+        'uefi_commit': (lock.get('uefi') or {}).get('commit'),
+        'xnu_commit': lock.get('xnu_commit'),
+        'xnu_prelink_commit': (lock.get('xnu_prelink') or {}).get('commit'),
+        'darwin_boot_commit': (lock.get('darwin_boot') or {}).get('commit'),
+        'auto_recovery_sources_sha256': {
+            str(path.relative_to(ROOT)): sha256_file(path)
+            for path in AUTO_RECOVERY_SOURCES
+            if path.is_file()
+        },
+    }
+
+
 def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -> dict:
     """Enforce A2, B1/B2, and prelinked-kernel gates before emitting a B3 final candidate."""
     if len(kernel_bytes) < 32:
@@ -383,6 +409,10 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -
     adt_verify = inspect_verify_adt(adt_bytes, require_model='Mac17,11', require_compatible='K114cAP')
     require(adt_verify['passed'],
             'final candidate ADT contract failed (A2): ' + '; '.join(adt_verify['failures']))
+
+    missing_recovery = [str(p.relative_to(ROOT)) for p in AUTO_RECOVERY_SOURCES if not p.is_file()]
+    require(not missing_recovery,
+            'final candidate missing auto-recovery source contracts: ' + ', '.join(missing_recovery))
 
     return {
         'a2_live_fdt_adt': 'PASS',
@@ -507,6 +537,7 @@ def main() -> int:
         'provisional': args.stage != 'final',
         'provisional_blockers': ([] if args.stage == 'final' else list(PROVISIONAL_BLOCKERS)),
         'gates': final_gates,
+        'upstream_provenance': load_upstream_provenance(),
         'device_boot_allowed': False,
         'device_operations': False,
         'flash_performed': False,
