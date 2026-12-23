@@ -52,6 +52,10 @@ jobs:
             port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/Tb321fuResetSystemLib/Test/psci_host.c \
             -o /tmp/tb321fu-psci-host
           /tmp/tb321fu-psci-host
+      - name: Test UEFI ramoops writer and XNU early log protocol
+        run: |
+          python3 tests/test_uefi_ramoops_writer.py
+          python3 tests/test_xnu_early_log_marker.py
       - name: Validate UniXNU board config against pinned framework
         working-directory: port/tb321fu
         run: python3 tools/ci_kernel.py configure
