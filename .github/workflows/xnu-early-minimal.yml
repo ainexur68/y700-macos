@@ -10,6 +10,7 @@ on:
       - 'port/tb321fu/scripts/build-corecrypto-14.py'
       - 'port/tb321fu/scripts/build-tb710fu-armcpu.py'
       - 'port/tb321fu/upstream.lock.json'
+      - '.github/workflows/xnu-early-minimal.yml'
   workflow_dispatch:
 permissions:
   contents: read
