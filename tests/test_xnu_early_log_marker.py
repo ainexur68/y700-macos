@@ -216,6 +216,12 @@ def test_psci_reset_callers() -> None:
         check(all(token in source for token in required),
               f'{label} must issue SYSTEM_RESET with DSB and clean x1-x3')
 
+    probe_at = exception.find('diff --git a/BootShim/BootShimProbe.S')
+    probe = exception[probe_at:] if probe_at >= 0 else ''
+    probe_tokens = ('dsb   sy', 'ldr   w0, =PSCI_SYSTEM_RESET',
+                    'mov   x1, xzr', 'mov   x2, xzr', 'mov   x3, xzr', 'smc   #0')
+    check(probe_at >= 0 and all(token in probe for token in probe_tokens),
+          'BootShimProbe diagnostic reset must drain writes and clear x1-x3 before SMC')
     check_direct_system_reset(exception, 'UEFI SEC exception reset')
     check_direct_system_reset(panic, 'XNU panic reset')
     check_direct_system_reset(early, 'XNU early trap reset')
