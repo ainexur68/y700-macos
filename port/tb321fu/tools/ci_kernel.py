@@ -66,7 +66,7 @@ def verify_early_minimal_profile(ctx):
     enabled = [name for name in disabled if config.get(name)]
     if enabled:
         raise SystemExit('early-minimal profile unexpectedly enables: ' + ', '.join(enabled))
-    if config.get('XNU_EXTRA_LD_ARCHIVES', '').strip():
+    if str(config.get('XNU_EXTRA_LD_ARCHIVES') or '').strip():
         raise SystemExit('early-minimal profile must not force-load optional driver archives')
     cflags = config.get('XNU_EXTRA_CFLAGS', '')
     if 'XNU_TB710FU_EARLY_LOG=1' not in cflags:
@@ -80,8 +80,18 @@ def verify_early_minimal_profile(ctx):
         raise SystemExit('early-minimal profile must retain boot progress')
     args = ctx.board.get('payload', {}).get('kernel_args', [])
     required = {'serial=3', 'debug=0x14e', '-v'}
-    if not required.issubset(set(args)):
-        raise SystemExit('early-minimal profile is missing serial/debug/verbose boot arguments')
+    if set(args) != required:
+        raise SystemExit('early-minimal profile boot arguments must be exactly serial=3, debug=0x14e, -v')
+    allowed_archives = {
+        'build-corecrypto-14.py', 'build-corecrypto-14.py --namespace',
+        'component:ArmDTPlatform', 'component:ArmCpu', 'build-tb710fu-armcpu.py',
+    }
+    if set(ctx.board.get('kernel', {}).get('archives', [])) != allowed_archives:
+        raise SystemExit('early-minimal profile must link only CoreCrypto and platform/CPU archives')
+    if set(ctx.board.get('components', {}).get('include', [])) != {
+        'ArmDTPlatform', 'ArmCpu', 'XnuPrelink', 'DarwinBoot',
+    }:
+        raise SystemExit('early-minimal profile must include only platform, CPU, prelink, and DarwinBoot components')
     forbidden_prefixes = (
         'native-', 'tb710fu-cdc=', 'tb710fu-gop', 'gpu-', 'dpu-',
         'tb710fu-touch=', 'tb710fu-keys=', 'tb710fu-backlight=',
