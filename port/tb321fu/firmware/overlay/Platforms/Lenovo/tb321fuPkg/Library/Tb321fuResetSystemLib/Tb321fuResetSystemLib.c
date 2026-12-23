@@ -6,11 +6,19 @@
 #include <PiDxe.h>
 #include <IndustryStandard/ArmStdSmc.h>
 #include <Library/ArmMonitorLib.h>
-#include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
 #include <Library/ResetSystemLib.h>
 
 #include "Tb321fuPsciArgs.h"
+
+RETURN_STATUS
+EFIAPI
+Tb321fuResetSystemLibConstructor (
+  VOID
+  )
+{
+  return EFI_SUCCESS;
+}
 
 STATIC
 UINTN
@@ -35,7 +43,6 @@ ResetCold (
   )
 {
   Tb321fuPsciCall (ARM_SMC_ID_PSCI_SYSTEM_RESET, 0);
-  CpuDeadLoop ();
 }
 
 VOID
@@ -55,7 +62,6 @@ ResetWarm (
     ResetCold ();
   }
 
-  CpuDeadLoop ();
 }
 
 VOID
@@ -65,7 +71,6 @@ ResetShutdown (
   )
 {
   Tb321fuPsciCall (ARM_SMC_ID_PSCI_SYSTEM_OFF, 0);
-  CpuDeadLoop ();
 }
 
 VOID
