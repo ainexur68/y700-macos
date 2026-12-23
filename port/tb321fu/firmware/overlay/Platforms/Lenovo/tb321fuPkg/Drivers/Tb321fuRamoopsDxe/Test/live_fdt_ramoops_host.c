@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: BSD-2-Clause-Patent */
+#define Y7FDT_ENABLE_V1 1
 #include "../LiveFdtRamoops.h"
 #include <assert.h>
 #include <stdio.h>

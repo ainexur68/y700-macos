@@ -131,6 +131,7 @@ Y7FdtSha256 (
  * Byte-aligned LZSS with 11-bit distance (1..2048) and 5-bit length (3..34).
  * Requires ScratchHead[4096] supplied by the caller.
  */
+#ifdef Y7FDT_ENABLE_V1
 static size_t
 Y7FdtLzssCompress (
   const uint8_t  *Src,
@@ -199,11 +200,14 @@ Y7FdtLzssCompress (
   }
   return Dp;
 }
+#endif
 
 typedef struct {
   uint8_t  GfExp[512];
   uint8_t  GfLog[256];
   uint8_t  Gen[Y7FDT_RS_PARITY + 1];
+  uint8_t  MsgBuf[3][Y7FDT_RS_N];
+  uint8_t  BlkBuf[3][Y7FDT_RS_N];
 } Y7FDT_RS_CTX;
 
 static void
@@ -239,6 +243,7 @@ Y7FdtRsInitParity (
   }
 }
 
+#ifdef Y7FDT_ENABLE_V1
 static void
 Y7FdtRsInit (
   Y7FDT_RS_CTX  *Ctx
@@ -246,6 +251,7 @@ Y7FdtRsInit (
 {
   Y7FdtRsInitParity (Ctx, Y7FDT_RS_PARITY);
 }
+#endif
 
 static void
 Y7FdtRsEncodeBlockParity (
@@ -284,6 +290,7 @@ Y7FdtRsEncodeBlockParity (
   }
 }
 
+#ifdef Y7FDT_ENABLE_V1
 static void
 Y7FdtRsEncodeBlock (
   const Y7FDT_RS_CTX  *Ctx,
@@ -293,6 +300,7 @@ Y7FdtRsEncodeBlock (
 {
   Y7FdtRsEncodeBlockParity (Ctx, Msg, Y7FDT_RS_K, Y7FDT_RS_PARITY, Out);
 }
+#endif
 
 /* --- Y7FDTBIN v2: LZMA1 (lc=3, lp=0, pb=2) + Cyclic 3-RS + Golay[24,12,8] --- */
 
@@ -558,7 +566,7 @@ Y7FdtLzmaFindMatch (
         break;
       }
       if (BestL < 3U || Src[(size_t)Cand + BestL] == Src[Pos + BestL]) {
-        if (Src[Cand] == Src[Pos] && Src[Cand + 1U] == Src[Pos + 1U] && Src[Cand + 2U] == Src[Pos + 2U]) {
+        if (Src[(size_t)Cand] == Src[Pos] && Src[(size_t)Cand + 1U] == Src[Pos + 1U] && Src[(size_t)Cand + 2U] == Src[Pos + 2U]) {
           size_t  L = 3U;
           while (L < MaxL && Src[(size_t)Cand + L] == Src[Pos + L]) {
             L++;
@@ -792,6 +800,7 @@ Y7FdtBuildHeaderVer (
   Hdr[63] = (uint8_t)(Crc >> 24);
 }
 
+#ifdef Y7FDT_ENABLE_V1
 static void
 Y7FdtBuildHeader (
   uint32_t       RawLen,
@@ -805,6 +814,7 @@ Y7FdtBuildHeader (
 {
   Y7FdtBuildHeaderVer (RawLen, CompLen, BlockCount, Copies, 1U, CntfrqEl0, Sha256, Hdr);
 }
+#endif
 
 static void
 Y7FdtRingAppend (
@@ -846,6 +856,7 @@ Y7FdtRingAppend (
 #endif
 }
 
+#ifdef Y7FDT_ENABLE_V1
 static int
 Y7FdtWriteDumpToRing (
   volatile uint8_t  *RingBase,
@@ -916,6 +927,7 @@ Y7FdtWriteDumpToRing (
   }
   return (int)Copies;
 }
+#endif
 
 static int
 Y7FdtWriteDumpToRingV2 (
@@ -936,8 +948,6 @@ Y7FdtWriteDumpToRingV2 (
   const size_t          MinRetainSize = 0x048000U; /* bit 18 + bit 15 proven intact on cold reset */
   uint8_t               Sha[32];
   uint8_t               Hdr[Y7FDT_BIN_HEADER_BYTES];
-  uint8_t               Msg[3][Y7FDT_RS_N];
-  uint8_t               Blk[3][Y7FDT_RS_N];
   uint8_t               PairBytes[6];
   size_t                CompLen;
   uint8_t               ChosenK    = 0U;
@@ -1001,17 +1011,17 @@ Y7FdtWriteDumpToRingV2 (
     for (size_t r = 0U; r < 3U; r++) {
       size_t  Offset = (g * 3U + r) * (size_t)ChosenK;
       for (size_t j = 0U; j < (size_t)ChosenK; j++) {
-        Msg[r][j] = (Offset + j < CompLen) ? CompBuf[Offset + j] : 0U;
+        RsCtx->MsgBuf[r][j] = (Offset + j < CompLen) ? CompBuf[Offset + j] : 0U;
       }
-      Y7FdtRsEncodeBlockParity (RsCtx, Msg[r], (size_t)ChosenK, (size_t)(Y7FDT_RS_N - ChosenK), Blk[r]);
+      Y7FdtRsEncodeBlockParity (RsCtx, RsCtx->MsgBuf[r], (size_t)ChosenK, (size_t)(Y7FDT_RS_N - ChosenK), RsCtx->BlkBuf[r]);
     }
     for (size_t i = 0U; i < Y7FDT_RS_N; i++) {
       size_t    S0 = i % 3U;
       size_t    S1 = (i + 1U) % 3U;
       size_t    S2 = (i + 2U) % 3U;
-      uint8_t   A  = Blk[S0][i];
-      uint8_t   B  = Blk[S1][i];
-      uint8_t   C  = Blk[S2][i];
+      uint8_t   A  = RsCtx->BlkBuf[S0][i];
+      uint8_t   B  = RsCtx->BlkBuf[S1][i];
+      uint8_t   C  = RsCtx->BlkBuf[S2][i];
       uint16_t  M0 = (uint16_t)((uint16_t)A | (((uint16_t)B & 0x0FU) << 8));
       uint16_t  M1 = (uint16_t)((((uint16_t)B >> 4) & 0x0FU) | ((uint16_t)C << 4));
       uint32_t  G0 = Y7FdtGolay24Encode (M0);

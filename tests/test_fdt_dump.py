@@ -346,6 +346,7 @@ class FdtDumpTests(unittest.TestCase):
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#define Y7FDT_ENABLE_V1 1
 #include "LiveFdtRamoops.h"
 int main(int argc, char **argv) {
   FILE *fi = fopen(argv[1], "rb");
