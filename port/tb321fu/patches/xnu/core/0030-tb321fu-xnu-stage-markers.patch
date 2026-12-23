@@ -8,6 +8,9 @@ The marker sequence is monotonic across the early boot path:
   01 entry, 02 mmupre, 03 postvm, 04 kprint, 05 armini, 06 bsdini.
 
 The post-VM writer is exported only so bsd_init can append its marker.
+Native validation is performed by .github/workflows/xnu-early-minimal.yml:
+that workflow applies the full core patch series and builds arm64e with
+--skip-prelink, without fetching the macOS IPSW/kernelcache input.
 The armini marker is emitted immediately before machine_startup(), after
 ARM/platform initialization and stack-guard setup.
 
