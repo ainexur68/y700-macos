@@ -44,6 +44,7 @@ PRELUDE = r"""
 #define UINT32 uint32_t
 #define UINTN size_t
 #define IN
+#define CONST const
 _Alignas(16) static uint8_t fake_ring[0x400000];
 static unsigned host_dsb_count;
 static void host_dsb(void) { host_dsb_count++; }
@@ -100,9 +101,10 @@ int main(void) {
   RamoopsAppend(wrap, sizeof(wrap) - 1);
   assert(read32(4) == 7);
   assert(read32(8) == capacity);
-  assert(fake_ring[12 + 5] == 'W' || fake_ring[12 + 5] == 'X');
-  assert(fake_ring[12 + 5] == 'Z');
-  assert(fake_ring[12 + 6] == 'Y');
+  assert(fake_ring[12 + capacity - 2] == 'W');
+  assert(fake_ring[12 + capacity - 1] == 'X');
+  assert(fake_ring[12 + 5] == 'Y');
+  assert(fake_ring[12 + 6] == 'Z');
   assert(host_dsb_count == 3);
 
   /* Invalid signature resets the ring rather than trusting corrupt bounds. */
