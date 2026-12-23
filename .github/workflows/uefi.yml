@@ -134,6 +134,7 @@ jobs:
           name: tb321fu-uefi-${{ github.run_id }}
           path: artifacts
       - name: Publish source-only UEFI test image prerelease
+        working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
