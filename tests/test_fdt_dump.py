@@ -76,18 +76,18 @@ def _sample_fdt(*, malformed_reg: bool = False, duplicate_cpu: bool = False, mis
         }),
     ])
     cpu0_props = {
-        "device_type": b"cpu\\0",
-        "compatible": b"arm,cortex-a520\\0",
+        "device_type": b"cpu\0",
+        "compatible": b"arm,cortex-a520\0",
         "reg": cells(0, 0),
     }
     cpu1_props = {
-        "device_type": b"cpu\\0",
-        "compatible": b"arm,cortex-a520\\0",
+        "device_type": b"cpu\0",
+        "compatible": b"arm,cortex-a520\0",
         "reg": cells(0, 0x100),
     }
     cpu2_props = {
-        "device_type": b"cpu\\0",
-        "compatible": b"arm,cortex-a720\\0",
+        "device_type": b"cpu\0",
+        "compatible": b"arm,cortex-a720\0",
         "reg": cells(0, 0x100 if duplicate_cpu else 0x200),
     }
     if missing_cpu_reg:
@@ -102,7 +102,7 @@ def _sample_fdt(*, malformed_reg: bool = False, duplicate_cpu: bool = False, mis
         _node("cpu@200", cpu2_props),
     ])
     timer = _node("timer", {
-        "compatible": b"arm,armv8-timer\\0",
+        "compatible": b"arm,armv8-timer\0",
         "clock-frequency": cells(24_000_000),
     })
     root = _node("", {
