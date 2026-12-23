@@ -54,16 +54,33 @@ jobs:
           set -euo pipefail
           echo "Runner architecture: $(uname -m)"
           test "$(uname -m)" = x86_64
+
           LLVM_PREFIX="$(brew --prefix llvm@20)"
           test -x "$LLVM_PREFIX/bin/clang"
-          test -x "$LLVM_PREFIX/bin/ld.lld"
-          echo "$LLVM_PREFIX/bin" >> "$GITHUB_PATH"
+
+          # Homebrew split LLD into its own formula; llvm@20 alone does not
+          # provide ld.lld. Install only the matching LLVM 20 linker.
+          LLD_PREFIX="$(brew --prefix lld@20 2>/dev/null || true)"
+          if [[ -z "$LLD_PREFIX" || ! -x "$LLD_PREFIX/bin/ld.lld" ]]; then
+            echo "Installing the separately packaged LLVM 20 LLD linker"
+            brew install lld@20
+            LLD_PREFIX="$(brew --prefix lld@20)"
+          fi
+          test -x "$LLD_PREFIX/bin/ld.lld"
+
+          # GITHUB_PATH applies to subsequent steps only; export here too so
+          # the checks below use the same pinned toolchain immediately.
+          export PATH="$LLVM_PREFIX/bin:$LLD_PREFIX/bin:$PATH"
+          printf '%s\n' "$LLVM_PREFIX/bin" "$LLD_PREFIX/bin" >> "$GITHUB_PATH"
+
           echo "Using preinstalled LLVM: $("$LLVM_PREFIX/bin/clang" --version | head -n 1)"
+          echo "Using LLVM linker: $("$LLD_PREFIX/bin/ld.lld" --version | head -n 1)"
           echo "Installing only missing non-toolchain utilities"
           brew install mtools dtc unifdef
           command -v mdir
           command -v dtc
           command -v unifdef
+          command -v clang
           command -v ld.lld
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
