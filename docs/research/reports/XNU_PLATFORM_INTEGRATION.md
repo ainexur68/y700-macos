@@ -54,7 +54,7 @@
   - `/cpus`：8 个 `cpuN`（`minimal_dtb` 生成）；`/psci` method=`smc`；`/arm-io` 无子节点；`/defaults`（`insecure_hpr=1`、`fp-identity-scrambler-version=2`）；`/options`（NVRAM 代理数据）；`/product`。
   - **缺失**：`/arm-io/intc` 与 `/arm-io/ranges`。`verify_adt.py` 对当前 ADT 输出 `FAIL: /arm-io/ranges missing SM8650 GIC physical window 0x17000000`、`expected exactly 1 /arm-io/intc node, found 0`。
 - GIC 设计值（TB321FU/armada DTS、`verify_adt.py`、`package_source_storage.py:GIC_RANGES` 一致）：distributor `0x17100000+0x10000`、redistributor `0x17180000+0x200000`、`redistributor-stride=0x40000`、`#interrupt-cells=3`、`compatible='arm,gic-v3'`。`package_source_storage.py::add_device_gic()` 有投影实现，但绑定 TB710FU FDT SHA 与 `BASE_ADT`/`ROOT_ADT`/`ROOTED_*` 哈希，且 `build_vendor_boot_b.py`/候选构建器未调用；TB321FU 需要新哈希与接入。
-- CPU 拓扑：`minimal_dtb` 写 `timebase-frequency=24000000`（与 boot-arg `timebase-hz=24000000` 一致）、affinities `[0x100,0x100,0x200×5,0x0]`、`unixnu,cluster-type`（affinity 0 为 P，其余 E）。HANDOFF 记录实机 CPU part 为 `0xd80×2 + 0xd81×5 + 0xd82×1`；MPIDR/cluster 真实映射未用 clean FDT 核对（A2 阻塞），可能影响 boot CPU 选择、SMP 与 edge scheduler。
+- CPU/时基：`minimal_dtb` 的 synthetic fallback 曾写入 `timebase-frequency=24000000` 和重复 affinities `[0x100,0x100,0x200×5,0x0]`，并错误地由 affinity 推断 P/E；该 ADT 不可作为硬件证据。`Tb710fuCpuFreq.cpp` 注释中的 `0x000..0x700` 仅为 source-level expected map。实机 CPU part 记录 `0xd80×2 + 0xd81×5 + 0xd82×1` 不等同于 MPIDR affinity。MPIDR/cluster 真实映射未用 clean FDT 核对（A2 阻塞）。
 - 内存字段：`dram-base=0x80000000`、`dram-size=0xC000000000`（768 GiB）来自 `scripts/build_vendor_boot_b.py:minimal_dtb()` 固定值；XNU `is_dram_addr()`/pmap 边界将过宽。正确值需要 clean live FDT（A2 BLOCKED，禁止猜改）。`darwinboot-memory-size=0x140000000`（5 GiB）是 DarwinBoot 窗口请求。
 
 ### 3.2 Mach/BSD/VM/pmap/ARM64
@@ -63,12 +63,12 @@
 - User VA：板级 `0011-tb710fu-macos-user-va-pmap.patch` 对 `arm64e && !16K && XNU_TARGET_OS_OSX` 定义 `TB710FU_ARM64E_4K_USER_VA=1`，`T0SZ_BOOT=17`（47-bit TTBR0）、`T1SZ_BOOT=26`（38-bit TTBR1），增加 `tb710fu_bootstrap_user_l0` L0 root 与 `tb710fu_kernel_pt_attr`。这是 macOS 27 用户指针 ABI 的前置。
 - 物理窗口：`window-memory-excluded-ranges.patch` 读取 `darwinboot-memory-excluded` 并裁剪到 `[gPhysBase, span_end)`，从空闲链表/线性页数组排除并在 physmap 留洞；`window-outside-memory-adoption.patch` 处理 span 外内存。T5 评估指出 `0xA2000000` 位于高 bank 5 GiB 窗口外约 32.47 GiB，不能用 `phystokv`，需显式 `ml_io_map`（0028）或其他落点。
 - 启动路径：`start_first_cpu`（MMU off，建 V=P/KVA bootstrap 表与 47-bit L0，开 SCTLR）→ `arm_init`（`PE_init_platform`、timebase、`arm_vm_init`）→ `serial_init`、`kernel_startup_initialize_upto(STARTUP_SUB_KPRINTF)`、`kprintf("kprintf initialized")`。
-- Early marker 与 trap：`0027` entry marker（`XNUMARK1 v2 stage=entry seq=01 sum=0x23`）写 `0xA2000000` DBGC 环；`0028` postvm/kprint（`seq=02/03`，`ml_io_map`）；`0029` 将 `LowExceptionVectorBase` 16 槽与早期陷阱改为 PSCI `SYSTEM_RESET`（清 x1-x3），增加 Blue / Yellow+mmupre 检查点与 `tb321fu-early-reset=1|2`。设备只有自动复位证据，无文本 marker。
+- Early marker 与 trap：`0027` entry（seq01，MMU-off）；`0029` mmupre（seq02，物理 byte-store）；`0028` postvm/kprint（seq03/04，`ml_io_map`）；`0030` armini/bsdini（seq05/06）。六阶段固定 42-byte XNUMARK1 v2 已通过 host 与 pinned-source patch-apply tests。`0029` 还将 `LowExceptionVectorBase` 16 槽与早期陷阱改为 PSCI `SYSTEM_RESET`（清 x1-x3），增加 Blue / Yellow checkpoint 与 `tb321fu-early-reset=1|2`。设备侧仍无 raw marker dump，只有自动复位恢复证据。
 - 风险：0027 依赖 `SFLAGS_GEN` 转发（已在 0029 补）；0028 的 `ml_io_map` 映射属性、缓存/屏障未在 TB321FU 实测；`dram-size` 过宽可能使 `is_dram_addr` 把不存在地址当 DRAM（所有依赖它的 `ml_io_map`/pmap 路径需在修正后复核）。
 
 ### 3.3 Scheduler / SMP / 异常
 
-- Boot args：`smp=1`、`armcpu-edge=1`、`armcpu-spi-ipi=1`、`armcpu-self-ipi=1`、`timebase-hz=24000000`、`timebase-user=1`、`kern.maxvnodes=65536`、`sched_preemption_disable_debug_mode=0`、`interrupt-masked-debug-mode=0`。
+- 默认 board boot args 包含 `smp=1`、`armcpu-edge=1`、`armcpu-spi-ipi=1`、`armcpu-self-ipi=1`、`timebase-hz=24000000`、`timebase-user=1` 等；其中 24 MHz 是未在硬件验证的用户态目标覆盖。`xnu-early-minimal` profile 不启用 timebase 覆盖，首轮不应继承默认 board 的该参数。
 - SMP：`0009-tb710fu-smp-secondary-reset-vector.patch`、`gpu-abi/0004-tb710fu-smp-secondary-ttbr-clean.patch`。ArmCpu archive 由 `build-tb710fu-armcpu.py` 从 `Tb710fuArmCpu@071fc8ef` 生成，加入 GICv3 LPI 分类/分发、EOIR1（LPI 也 EOI）、PSCI idle/sleep 调整。ArmCpu 需 GIC 资源；当前 ADT 缺 `intc`（INFERRED 失败）。
 - Edge scheduler：`0023-tb710fu-amp-edge-scheduler.patch`（`sheng-edge-prime-cpu` 等一系列 SM8550 参数）。TB321FU 仅设 `armcpu-edge=1`，未设 `edge-prime-cpu` 等；其适用范围需结合 TB321FU CPU 拓扑评审。
 - 异常：0029 之前 `LowExceptionVectorBase` 为 `b .` 死循环；现在 trap/早期失败走 PSCI 复位（有界恢复，符合 AGENTS §4）。`0014-tb710fu-panic-cdc-persist.patch` 依赖 CDC（TB321FU 未枚举）；`0025-tb710fu-platform-sleep.patch`/`0007-tb710fu-cdc-start.patch` 属外设/调试路径。
