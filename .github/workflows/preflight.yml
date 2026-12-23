@@ -37,6 +37,8 @@ jobs:
         run: python3 -m unittest discover -s tests -p 'test_fdt_dump.py' -v
       - name: Test CPU topology and timebase evidence gates
         run: python3 -m unittest discover -s tests -p 'test_hardware_facts.py' -v
+      - name: Test Linux XNU toolchain and driver wrappers
+        run: python3 -m unittest discover -s tests -p 'test_xnu_linux_toolchain.py' -v
       - name: Validate TB321FU UEFI board overlay and memory map
         run: python3 port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Tools/check-board.py
       - name: Run UEFI and board hardware host tests (ASan + UBSan)

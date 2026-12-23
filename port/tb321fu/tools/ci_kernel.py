@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import shlex
 import shutil
 import struct
@@ -210,7 +211,11 @@ def main():
         output = output / device_name
     output.mkdir(parents=True, exist_ok=True)
     work = source / 'out' / device_name / PROFILE / defconfig_name
-    driver = [sys.executable, str(source / 'unixnu')]
+    driver = (
+        [sys.executable, str(ROOT / 'tools/linux_unixnu.py'), '--unixnu-source', str(source)]
+        if platform.system() == 'Linux'
+        else [sys.executable, str(source / 'unixnu')]
+    )
     common = ['-D', str(device_root), '--os', PROFILE]
     resolved_work_file = ROOT / '.work' / ('resolved-work.txt' if device_root == ROOT.resolve()
                                              else f'resolved-work-{device_name}.txt')

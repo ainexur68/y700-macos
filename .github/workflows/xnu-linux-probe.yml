@@ -6,16 +6,19 @@ on:
       - 'port/tb321fu/profiles/xnu-early-minimal/**'
       - 'port/tb321fu/patches/xnu/**'
       - 'port/tb321fu/patches/pre-os/**'
+      - 'port/tb321fu/patches/llvm/**'
       - 'port/tb321fu/tools/ci_kernel.py'
-      - 'port/tb321fu/scripts/build-corecrypto-14.py'
+      - 'port/tb321fu/tools/linux_unixnu.py'
+      - 'port/tb321fu/scripts/setup-linux-toolchain.py'
       - 'port/tb321fu/scripts/build-tb710fu-armcpu.py'
       - 'port/tb321fu/upstream.lock.json'
       - '.github/workflows/xnu-linux-probe.yml'
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: tb321fu-xnu-linux-probe-${{ github.ref }}
-  cancel-in-progress: true
+  group: tb321fu-xnu-linux-probe-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 defaults:
   run:
     shell: bash
@@ -43,15 +46,39 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.13'
-      - name: Install pinned UniXNU Linux XNU toolchain
+      - name: Prepare Linux toolchain prefix and cache key
+        id: toolchain-key
+        run: |
+          set -euo pipefail
+          sudo mkdir -p /opt/unixnu-linux
+          sudo chown -R "$(id -u):$(id -g)" /opt/unixnu-linux
+          key="unixnu-linux-${{ runner.os }}-${{ runner.arch }}-v2-${{ hashFiles('port/tb321fu/.work/UniXNU/scripts/linux/setup-toolchain.py', 'port/tb321fu/.work/UniXNU/scripts/linux/llvm-xnu-builtin-type.patch', 'port/tb321fu/patches/llvm/llvm-ptrauth-null-values.patch', 'port/tb321fu/scripts/setup-linux-toolchain.py') }}"
+          echo "key=$key" >> "$GITHUB_OUTPUT"
+      - name: Restore Linux XNU toolchain cache
+        id: restore-toolchain
+        continue-on-error: true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: /opt/unixnu-linux
+          key: ${{ steps.toolchain-key.outputs.key }}
+          fail-on-cache-miss: false
+      - name: Install pinned UniXNU Linux XNU toolchain with ptrauth patch
         run: |
           set -euo pipefail
           df -h .
-          sudo python3 .work/UniXNU/scripts/linux/setup-toolchain.py --jobs 2
+          sudo python3 scripts/setup-linux-toolchain.py --jobs 4
+          sudo chown -R "$(id -u):$(id -g)" /opt/unixnu-linux
           /opt/unixnu-linux/CommandLineTools/usr/bin/clang --version
           /opt/unixnu-linux/CommandLineTools/usr/bin/ld -v
           /opt/unixnu-linux/bin/lzfse -h || true
           df -h .
+      - name: Save Linux XNU toolchain cache
+        if: success() && steps.restore-toolchain.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: /opt/unixnu-linux
+          key: ${{ steps.toolchain-key.outputs.key }}
       - name: Validate early-minimal profile and build native arm64e kernel
         run: python3 tools/ci_kernel.py native --device profiles/xnu-early-minimal
       - name: Collect profile-specific logs and artifacts
