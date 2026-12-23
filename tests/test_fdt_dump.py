@@ -51,7 +51,7 @@ def _fdt(root: dict) -> bytes:
     return header + reserve + bytes(structure) + bytes(strings)
 
 
-def _sample_fdt(*, malformed_reg: bool = False) -> bytes:
+def _sample_fdt(*, malformed_reg: bool = False, duplicate_cpu: bool = False, missing_cpu_reg: bool = False) -> bytes:
     cells = lambda *values: struct.pack(f">{len(values)}I", *values)
     memory0 = _node("memory@80000000", {
         "device_type": b"memory\0",
@@ -75,10 +75,40 @@ def _sample_fdt(*, malformed_reg: bool = False) -> bytes:
             "status": b"disabled\0",
         }),
     ])
+    cpu0_props = {
+        "device_type": b"cpu\\0",
+        "compatible": b"arm,cortex-a520\\0",
+        "reg": cells(0, 0),
+    }
+    cpu1_props = {
+        "device_type": b"cpu\\0",
+        "compatible": b"arm,cortex-a520\\0",
+        "reg": cells(0, 0x100),
+    }
+    cpu2_props = {
+        "device_type": b"cpu\\0",
+        "compatible": b"arm,cortex-a720\\0",
+        "reg": cells(0, 0x100 if duplicate_cpu else 0x200),
+    }
+    if missing_cpu_reg:
+        cpu2_props.pop("reg")
+    cpus = _node("cpus", {
+        "#address-cells": cells(2),
+        "#size-cells": cells(0),
+        "timebase-frequency": cells(19_200_000),
+    }, [
+        _node("cpu@0", cpu0_props),
+        _node("cpu@100", cpu1_props),
+        _node("cpu@200", cpu2_props),
+    ])
+    timer = _node("timer", {
+        "compatible": b"arm,armv8-timer\\0",
+        "clock-frequency": cells(24_000_000),
+    })
     root = _node("", {
         "#address-cells": cells(2),
         "#size-cells": cells(2),
-    }, [memory0, memory1, reserved])
+    }, [memory0, memory1, reserved, cpus, timer])
     return _fdt(root)
 
 
@@ -93,6 +123,33 @@ class FdtDumpTests(unittest.TestCase):
         self.assertEqual(report["memory_banks"][1]["base"], "0x880000000")
         self.assertEqual(len(report["reserved_memory"]), 1)
         self.assertEqual(report["reserved_memory"][0]["base"], "0xa2000000")
+        topology = report["cpu_topology"]
+        self.assertTrue(topology["topology_valid"], topology["warnings"])
+        self.assertEqual(topology["enabled_cpu_count"], 3)
+        self.assertEqual([cpu["mpidr_affinity"] for cpu in topology["cpus"]],
+                         ["0x0", "0x100", "0x200"])
+        self.assertTrue(all(cpu["cluster_type"] is None for cpu in topology["cpus"]))
+        timebase = report["timebase"]
+        self.assertEqual(
+            [(item["property"], item["value_hz"]) for item in timebase["sources"]],
+            [("timebase-frequency", 19_200_000), ("clock-frequency", 24_000_000)],
+        )
+        self.assertFalse(timebase["cntfrq_el0"]["available_in_fdt"])
+
+    def test_duplicate_cpu_mpidr_is_reported_not_normalized(self) -> None:
+        report = parse_dump(pack_dump(_sample_fdt(duplicate_cpu=True)))
+        topology = report["cpu_topology"]
+        self.assertFalse(topology["topology_valid"])
+        self.assertEqual(topology["duplicate_mpidr_affinities"], [
+            {"mpidr_affinity": "0x100", "nodes": ["cpu@100", "cpu@200"]}
+        ])
+
+    def test_missing_cpu_mpidr_is_reported(self) -> None:
+        report = parse_dump(pack_dump(_sample_fdt(missing_cpu_reg=True)))
+        topology = report["cpu_topology"]
+        self.assertFalse(topology["topology_valid"])
+        self.assertFalse(topology["all_enabled_have_mpidr"])
+        self.assertTrue(any("missing CPU MPIDR reg" in warning for warning in topology["warnings"]))
 
     def test_crc_mismatch_is_rejected(self) -> None:
         dump = bytearray(pack_dump(_sample_fdt()))
