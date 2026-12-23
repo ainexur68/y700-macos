@@ -21,7 +21,7 @@
 | Task ID | 优先级 | 任务范围 | 依赖 | 验收与停止条件 |
 |---|---|---|---|---|
 | Y7-ADT-01 | P0 | 审计 build_vendor_boot_b.py:minimal_dtb() 与 verify_adt.py；补齐 SM8650 GICv3 /arm-io/intc、ranges、TB321FU identity/schema；接入 candidate build hard gate。只修有可信来源字段。 | 无 | 当前缺陷明确 FAIL；修复正例 PASS；缺失 intc/ranges、错误 identity 均 FAIL；不得依赖 TB710FU baseline hash。 |
-| Y7-ADT-02 | P0 | 追溯 CPU MPIDR、cluster-type、timebase-frequency；增加重复 MPIDR/簇类型/时基冲突 verifier 和 fixtures。 | 可与 ADT-01 并行审查 | 有可信 TB321FU 来源才写值；依赖 clean live FDT 则保持 BLOCKED，不猜改。 |
+| Y7-ADT-02 | P0 | 已完成 CPU MPIDR/timebase source audit；`fdt_dump.py` 输出 CPU affinity、重复项、显式 cluster-type、timebase-frequency/clock-frequency 独立来源；FDT host fixtures 覆盖重复 MPIDR、缺失 reg 和 19.2/24 MHz 不混淆（Preflight PASS）。后续仍需扩展 ADT verifier，并移除 builder synthetic topology/timebase fallback。 | ADT-01 并行审查 | clean live FDT 两次同 SHA、enabled CPU MPIDR 唯一、CNTFRQ_EL0 独立实测后才允许写入；不从 XO/FDT/boot-arg 推导 CNTFRQ。 |
 | Y7-MEM-01 | P0 | 梳理 DRAM banks、reserved-memory、UEFI map、DarwinBoot window、XNU excluded/outside 语义；设计 UEFI 侧无损 FDT dump 格式（长度、CRC、版本、SHA）和主机解析器。 | 无 | 对 0xC000000000 的 768 GiB 值增加硬失败；不虚构 12 GiB 连续区；真实 bank 数值无无损 FDT 前保持 BLOCKED。 |
 | Y7-PSCI-01 | P0 | 全仓扫描 PSCI SYSTEM_RESET (0x84000009)、smc #0、ArmCallSmc；统一清零 x1-x3 的 reset ABI helper，覆盖 UEFI/BootShim/XNU。 | 无 | host/static tests 覆盖全部调用点与反汇编；遗漏调用点即 FAIL；不声称设备复位已验证。 |
 | Y7-LOG-01 | P0 | 复核 0xA2000000..0xA2400000 owner/属性/映射生命周期；审查 0027/0028/0029 写入顺序、barrier/cache、环头和 reset retention 假设。 | MEM-01 静态部分 | 不用未经证明的 phystokv；独立 host ring/parser/fuzz tests；reset retention 未知则 BLOCKED。 |
