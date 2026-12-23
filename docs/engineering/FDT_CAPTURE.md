@@ -56,3 +56,16 @@ The parser checks envelope magic/version/header length, exact file length, CRC32
 - Do not change `MemoryMapLib.c`, `dram-base`, `dram-size`, `owned_memory_size`, or XNU physmap from a capacity figure alone.
 - Dynamic `/reserved-memory` nodes that specify `size` rather than `reg` are not yet resolved by the host inventory. Keep them marked unresolved until the live FDT and allocator semantics are reviewed.
 - The first accepted capture must be preserved byte-for-byte together with its SHA-256, OneSend receiver export, device build ID, and capture date.
+
+## CPU topology and timebase evidence
+
+The current `scripts/fdt_dump.py` summary also reports:
+
+- `cpu_topology.cpus[]`: enabled state, raw MPIDR affinity, decoded Aff0–Aff3, compatible strings, and an explicit `unixnu,cluster-type` only if the FDT contains it.
+- `duplicate_mpidr_affinities`, missing CPU `reg`, and `topology_valid`. Duplicate values are reported as errors; they are never normalized or rewritten.
+- `timebase.sources[]`: exact node path and raw value for `timebase-frequency` and `clock-frequency`, kept as separate properties.
+- `timebase.cntfrq_el0.available_in_fdt=false`: `CNTFRQ_EL0` is a CPU system register and requires a separate live register read. Do not infer it from an FDT property or the DVFS XO constant.
+
+For Y7-ADT-02 acceptance, repeat the raw capture twice during the same boot and require identical payload SHA-256 values before treating the FDT as stable evidence. Then require every enabled CPU to have a unique MPIDR `reg`, preserve all memory banks/reserved-memory entries, and record the timer properties without selecting a timebase override by guesswork. The source-level expected MPIDR list is only a comparison reference.
+
+The synthetic `minimal_dtb()` path in `scripts/build_vendor_boot_b.py` is not an acceptable substitute for this capture.
