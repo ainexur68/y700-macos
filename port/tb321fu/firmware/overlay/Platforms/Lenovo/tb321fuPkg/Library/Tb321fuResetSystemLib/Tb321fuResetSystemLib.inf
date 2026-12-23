@@ -5,13 +5,11 @@
   MODULE_TYPE                    = BASE
   VERSION_STRING                 = 1.0
   LIBRARY_CLASS                  = ResetSystemLib
+  CONSTRUCTOR                    = Tb321fuResetSystemLibConstructor
 
 [Sources]
   Tb321fuResetSystemLib.c
   Tb321fuPsciArgs.h
-
-[Constructor]
-  Tb321fuResetSystemLibConstructor
 
 [Packages]
   ArmPkg/ArmPkg.dec
