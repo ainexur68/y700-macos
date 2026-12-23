@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "../Tb321fuPsciArgs.h"
 
@@ -28,11 +29,7 @@ AssertZeroExceptFirstTwo(const HOST_MONITOR_ARGS *Args, uintptr_t FunctionId, ui
 static void
 Poison(HOST_MONITOR_ARGS *Args)
 {
-  uintptr_t *Words = (uintptr_t *)Args;
-  size_t Index;
-  for (Index = 0; Index < 18; Index++) {
-    Words[Index] = (uintptr_t)0xA5A5A5A5A5A5A5A5ULL;
-  }
+  memset(Args, 0xA5, sizeof(*Args));
 }
 
 int
