@@ -1,0 +1,63 @@
+schema_version = 2
+
+[board]
+name = "tb321fu-xnu-early-minimal"
+soc = "SM8650-AB"
+soc_source = "sm8650"
+os_profile = "macos-27.3-26C5035r"
+kit = "tb321fu"
+description = "Headless XNU entry profile: platform/CPU only; no native storage, GPU, DPU, CDC, or peripherals"
+example = false
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot"]
+
+[kernel]
+defconfig = "tb321fu_xnu_early_minimal_defconfig"
+config_fragments = [
+  "arch:configs/common.config",
+  "os:configs/macos.config",
+  "device:configs/xnu-early-minimal.config",
+]
+patch_series = [
+  "arch:patches/xnu/series",
+  "device:../../patches/pre-os/series",
+  "os:patches/xnu/series",
+  "device:../../patches/xnu/core/series",
+]
+archives = [
+  "../../scripts/build-corecrypto-14.py",
+  "../../scripts/build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "../../scripts/build-tb710fu-armcpu.py",
+]
+
+[kernel.prelink]
+tool = "../../scripts/prelink-tb710fu-kernel.py"
+
+[package.defconfig]
+"macos-27.3-26C5035r" = "tb321fu_xnu_early_minimal_defconfig"
+
+[payload]
+size_mib = 86
+kernel_args = [
+  "serial=3",
+  "debug=0x14e",
+  "-v",
+]
+
+[adt.product.string]
+artwork-display-gamut = "sRGB"
+ideal-screen-colorspace = "sRGB"
+
+[adt.product.u32]
+partially-occluded-display = 0
+
+[payload.adt]
+chip_id = "0x6050"
+owned_memory_size = "0x140000000"
+owned_memory_excluded_ranges = 64
+owned_memory_outside_ranges = 64
+owned_memory_outside_reserved = ["0xa6100000:0xf00000", "0xd0000000:0x10000"]
+packed_data_ramdisk = true
