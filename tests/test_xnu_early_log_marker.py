@@ -166,6 +166,31 @@ def test_series_and_defconfig() -> None:
 
 
 
+def test_stage_markers() -> None:
+    entry = P_ENTRY.read_text(encoding='utf-8')
+    check('XNUMARK1 v2 stage=entry  seq=01 sum=0x23\\r\\n' in entry,
+          'entry marker must be sequence 01 with the fixed checksum')
+    reset = P_RESET.read_text(encoding='utf-8')
+    check('XNUMARK1 v2 stage=mmupre seq=02 sum=0x66\\r\\n' in reset,
+          'pre-MMU checkpoint must be sequence 02 with the fixed checksum')
+    check('tb321fu_early_mmupre_checkpoint' in reset and
+          'tb321fu_early_log_append' in reset,
+          'pre-MMU checkpoint must use the physical ring appender')
+    stage = P_STAGE.read_text(encoding='utf-8')
+    check('tb710fu_early_log_marker("armini")' in stage,
+          'ARM init completion marker missing')
+    check('tb710fu_early_log_marker("bsdini")' in stage,
+          'BSD init entry marker missing')
+    check(stage.index('tb710fu_early_log_marker("armini")') <
+          stage.index('machine_startup(args);'),
+          'ARM init marker must precede machine_startup')
+    check(stage.index('tb710fu_early_log_marker("bsdini")') <
+          stage.index('XNU_STAGE_BSD_INIT_START'),
+          'BSD init marker must precede BSD failure-injection stage')
+    check('seq = 3' in stage,
+          'post-VM C marker sequence must continue at sequence 03')
+
+
 def test_psci_reset_callers() -> None:
     reset_lib = (ROOT / 'port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/Tb321fuResetSystemLib/Tb321fuResetSystemLib.c').read_text(encoding='utf-8')
     check('TB321FU_PSCI_SET_ARGS (Args, FunctionId, FirstArgument);' in reset_lib,
@@ -400,6 +425,7 @@ def main() -> int:
     test_entry_marker()
     test_series_and_defconfig()
     test_postvm_marker()
+    test_stage_markers()
     test_psci_reset_callers()
     test_apply_against_pinned()
     for note in SKIP_NOTES:
