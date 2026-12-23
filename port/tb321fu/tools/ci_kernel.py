@@ -9,6 +9,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -62,10 +63,12 @@ def import_native_run(run_id, ctx, output):
     artifact = next((item for item in artifacts if item['name'] == f'tb321fu-native-{run_id}' and not item['expired']), None)
     if not artifact:
         raise SystemExit('The exact native input artifact is missing or expired')
-    for name in ('board.toml', 'configs/tb321fu_macos_defconfig'):
-        saved = gh.api(token, 'GET', f'{base}/contents/port/tb321fu/{name}?ref={run["head_sha"]}')
-        if base64.b64decode(saved['content']) != (ROOT / name).read_bytes():
-            raise SystemExit(f'Native artifact configuration differs: {name}; rebuild native first')
+    repo_root = ROOT.parents[1]
+    device_relative = ctx.device.relative_to(repo_root).as_posix()
+    for name in ('board.toml', f'configs/{ctx.config_name}'):
+        saved = gh.api(token, 'GET', f'{base}/contents/{device_relative}/{name}?ref={run["head_sha"]}')
+        if base64.b64decode(saved['content']) != (ctx.device / name).read_bytes():
+            raise SystemExit(f'Native artifact configuration differs: {device_relative}/{name}; rebuild native first')
     archive = ROOT / '.work/native-input.zip'
     gh.download(token, f'{base}/actions/artifacts/{artifact["id"]}/zip', archive)
     with zipfile.ZipFile(archive) as bundle:
@@ -129,15 +132,31 @@ def main():
     parser.add_argument('mode', choices=['configure', 'native', 'prelink', 'reuse-prelink', 'collect'])
     parser.add_argument('--native-run', type=int)
     parser.add_argument('--source', type=Path, default=ROOT / '.work/UniXNU')
+    parser.add_argument('--device', type=Path, default=ROOT,
+                        help='Device profile root containing board.toml (default: port/tb321fu)')
     args = parser.parse_args()
     source = args.source.resolve()
+    device_root = args.device if args.device.is_absolute() else ROOT / args.device
+    device_root = device_root.resolve()
+    repo_root = ROOT.parents[1]
+    try:
+        device_root.relative_to(repo_root)
+    except ValueError:
+        raise SystemExit('--device must resolve inside this repository')
+    board_config = tomllib.loads((device_root / 'board.toml').read_text(encoding='utf-8'))
+    defconfig_name = board_config['kernel']['defconfig']
+    device_name = board_config['board']['name']
     output = ROOT / '.work/artifacts'
+    if device_root != ROOT.resolve():
+        output = output / device_name
     output.mkdir(parents=True, exist_ok=True)
-    work = source / 'out/tb321fu' / PROFILE / 'tb321fu_macos'
+    work = source / 'out' / device_name / PROFILE / defconfig_name
     driver = [sys.executable, str(source / 'unixnu')]
-    common = ['-D', str(ROOT), '--os', PROFILE]
+    common = ['-D', str(device_root), '--os', PROFILE]
+    resolved_work_file = ROOT / '.work' / ('resolved-work.txt' if device_root == ROOT.resolve()
+                                             else f'resolved-work-{device_name}.txt')
     if args.mode == 'collect':
-        resolved = ROOT / '.work/resolved-work.txt'
+        resolved = resolved_work_file
         if resolved.is_file():
             work = Path(resolved.read_text().strip())
         if (work / 'logs').is_dir():
@@ -149,8 +168,8 @@ def main():
             if (work / name).is_file():
                 shutil.copy2(work / name, output / name)
         for name in ('unixnu.lock',):
-            if (ROOT / name).is_file():
-                shutil.copy2(ROOT / name, output / name)
+            if (device_root / name).is_file():
+                shutil.copy2(device_root / name, output / name)
         if (work / 'kernel').is_dir():
             shutil.copytree(work / 'kernel', output / 'kernel', dirs_exist_ok=True)
         adapter = work / 'tree/build/tb710fu-ufs-adapter'
@@ -185,7 +204,7 @@ def main():
     actual = subprocess.check_output(['git', '-C', str(source), 'rev-parse', 'HEAD'], text=True).strip()
     if actual != LOCK['unixnu']['commit']:
         raise SystemExit('Official source revision differs from upstream.lock.json')
-    command(driver + ['defconfig', 'tb321fu_macos_defconfig'] + common, source, output / 'defconfig.log')
+    command(driver + ['defconfig', defconfig_name] + common, source, output / 'defconfig.log')
     # Context is a documented public configuration entry point used by upstream CI.
     sys.path.insert(0, str(source / 'scripts'))
     from unixnu.cli import parser as cli_parser
@@ -196,7 +215,7 @@ def main():
     if ctx.board['os']['xnu_revision'] != LOCK['xnu_commit']:
         raise SystemExit('Unexpected XNU source revision')
     work = ctx.work
-    (ROOT / '.work/resolved-work.txt').write_text(str(work) + '\n')
+    resolved_work_file.write_text(str(work) + '\n')
     if args.mode == 'configure':
         status_snapshot(driver, common, source, output / 'status.json')
         print(f'Configured {PROFILE}; output {work}', flush=True)
