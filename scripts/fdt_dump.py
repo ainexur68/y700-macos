@@ -386,6 +386,8 @@ def _decode_dynamic_reservation(node: Node, parent: Node) -> dict[str, Any] | No
     size_raw = node.props.get("size")
     if size_raw is None:
         return None
+    if "reg" in node.props:
+        raise FdtDumpError(f"{node.name}: reserved-memory node must not contain both reg and size")
     address_cells = _cell_count(parent, "#address-cells", 2)
     size_cells = _cell_count(parent, "#size-cells", 1)
     size = _decode_cell_value(size_raw, size_cells, f"{node.name}: size")
