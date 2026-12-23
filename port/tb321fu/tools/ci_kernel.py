@@ -76,8 +76,8 @@ def verify_early_minimal_profile(ctx):
                   'XNU_TB710FU_POWER=', 'XNU_TB710FU_OTG=', 'XNU_TB710FU_INPUT='):
         if token in cflags:
             raise SystemExit('early-minimal profile must not compile optional feature macro ' + token)
-    if not config.get('XNU_BOOT_PROGRESS'):
-        raise SystemExit('early-minimal profile must retain boot progress')
+    if config.get('XNU_BOOT_PROGRESS'):
+        raise SystemExit('early-minimal profile must disable storage-dependent boot progress; early ramoops markers remain enabled')
     args = ctx.board.get('payload', {}).get('kernel_args', [])
     required = {'serial=3', 'debug=0x14e', '-v'}
     if set(args) != required:
