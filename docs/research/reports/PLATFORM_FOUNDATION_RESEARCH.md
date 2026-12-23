@@ -30,8 +30,8 @@
 ### 2.1 SoC Revision、CPU Cluster 与物理拓扑
 - **SoC 型号与身份 (`CONFIRMED`)**: `SM8650-AB` (`pineapple`, `qcom,msm-id = <0x241 0x20000>` in `tb321fu-uefi-boot.dts`)；目标机实测 `nproc=8`、12 GiB LPDDR5X (`ddrsize=12GB`)、256 GiB UFS (`LUN0..LUN5`, `userdata` GPT LBA `3613096..60884986`, `4096` B/sector)。
 - **SM8650-AB vs SM8650Q-AB (参考机 TB710FU) 差异 (`CONFIRMED` 源码/文档: `port/TB321FU_vs_TB710FU.md`, `Tb710fuCpuFreq.cpp`)**:
-  - `TB321FU` 搭载满血 **8 核 SM8650-AB**，预期物理 MPIDR 簇拓扑为 2 个小核 E-core (`0x000, 0x100`) 与 6 个大/超大核 P-core/Prime (`0x200..0x700`) (`SUPPORTED`: `Tb710fuCpuFreq.cpp:69-77`)；参考机型 `TB710FU` 为 6 核裁剪版 `SM8650Q-AB` 且标配 8 GiB RAM。
-  - **ADT 当前不一致 (`CONFIRMED`)**: `build_vendor_boot_b.py` `minimal_dtb()` 误用 `affinities = [0x100, 0x100, *([0x200]*5), 0x0]` 并把前 7 核全标为 `'E'`，必须修正。
+  - `TB321FU` 搭载满血 **8 核 SM8650-AB**；`Tb710fuCpuFreq.cpp:71-80` 注释列出 source-level expected MPIDR affinity `0x000,0x100,0x200,0x300,0x400,0x500,0x600,0x700`，其中 2 个 A520 E-core、5 个 A720 与 1 个 X4。该注释不是 live MPIDR/FDT 读数，设备映射仍待 clean live FDT 验证；该列表仅用于对账。参考机型 `TB710FU` 为 6 核裁剪版 `SM8650Q-AB` 且标配 8 GiB RAM。
+  - **ADT 当前不一致 (`CONFIRMED`)**: `build_vendor_boot_b.py` `minimal_dtb()` 的 synthetic fallback 使用重复 affinity `[0x100,0x100,0x200×5,0x0]`，并以 `affinity == 0` 推断 P/E；该生成物无效。正确处理不是替换为 source-level 列表，而是移除硬编码 fallback，等待 clean live FDT。
 
 ### 2.2 `TB321FU` 与 `TB321FU_PRC` 板级差异及外设矩阵
 
