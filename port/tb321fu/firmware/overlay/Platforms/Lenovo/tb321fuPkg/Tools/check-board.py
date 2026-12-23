@@ -74,6 +74,13 @@ def main():
     require('gSiliciumPkgTokenSpaceGuid.PcdFrameBufferWidth|1600' in dsc, 'TB321FU portrait width missing')
     require('gSiliciumPkgTokenSpaceGuid.PcdFrameBufferHeight|2560' in dsc, 'TB321FU portrait height missing')
     require('gQcomPkgTokenSpaceGuid.PcdBuildXblHobs|FALSE' in dsc, 'Stock XBL HOB scan must remain disabled')
+    reset_lib = 'tb321fuPkg/Library/Tb321fuResetSystemLib/Tb321fuResetSystemLib.inf'
+    require((board / 'Library/Tb321fuResetSystemLib/Tb321fuResetSystemLib.inf').is_file(),
+            'TB321FU PSCI ResetSystemLib INF is missing')
+    require('ResetSystemLib|' + reset_lib in dsc,
+            'Board DSC must select the TB321FU reset ABI implementation')
+    require('ArmMonitorLib|ArmPkg/Library/ArmMonitorLib/ArmMonitorLib.inf' in dsc,
+            'Board DSC must select ArmMonitorLib for the PSCI reset ABI')
     config_map = (board / 'Library/ConfigurationMapLib/ConfigurationMapLib.c').read_text(encoding='utf-8')
     for name in ('NumCpus', 'NumActiveCores'):
         require('{"' + name + '", 8}' in config_map, 'Expected 8-core ConfigurationMapLib entry: ' + name)
