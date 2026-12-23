@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""L0 ADT identity and /arm-io/intc hard-assertion verifier for TB321FU.
+"""L0 ADT identity, CPU MPIDR uniqueness, and /arm-io/intc verifier for TB321FU.
 
 Enforces all invariants required to prevent pl113-pl122 silent GIC/ADT regressions:
 - /arm-io/intc MUST exist directly under /arm-io (root-level /intc is rejected)
@@ -91,6 +91,103 @@ def ranges_contains_u64(ranges_raw: bytes, target: int) -> bool:
     return False
 
 
+def inspect_cpu_topology(cpus_node: tuple[dict[str, bytes], list[Any]] | None) -> tuple[dict[str, Any], list[str]]:
+    failures: list[str] = []
+    if cpus_node is None:
+        return {"present": False, "cpu_count": 0, "cpus": [], "duplicates": [],
+                "topology_valid": False, "timebase_frequency_hz": None,
+                "cntfrq_el0_available_in_adt": False}, [ "missing /cpus node" ]
+
+    cpus_props, cpu_children = cpus_node
+    address_raw = cpus_props.get("#address-cells")
+    size_raw = cpus_props.get("#size-cells")
+    address_cells = struct.unpack("<I", address_raw)[0] if address_raw and len(address_raw) == 4 else None
+    size_cells = struct.unpack("<I", size_raw)[0] if size_raw and len(size_raw) == 4 else None
+    if address_cells not in (1, 2):
+        failures.append(f"/cpus has invalid or missing #address-cells: {address_cells!r}")
+        address_cells = 2
+    if size_cells != 0:
+        failures.append(f"/cpus #size-cells must be 0 for CPU MPIDR reg, got {size_cells!r}")
+
+    cpus = []
+    for child in cpu_children:
+        props, _ = child
+        name = node_name(child)
+        device_type = decode_cstr(props.get("device_type", b""))
+        if device_type != "cpu" and not name.startswith("cpu"):
+            continue
+        status = decode_cstr(props.get("status", b"okay\\0")) or "okay"
+        enabled = status not in ("disabled", "fail")
+        reg = props.get("reg", b"")
+        mpidr = None
+        if len(reg) == address_cells * 4:
+            if address_cells == 2:
+                mpidr = struct.unpack("<Q", reg)[0]
+            else:
+                mpidr = struct.unpack("<I", reg)[0]
+        else:
+            failures.append(
+                f"/cpus/{name} reg must be exactly {address_cells * 4} bytes; got {len(reg)}"
+            )
+        compatible = decode_cstr_list(props.get("compatible", b""))
+        if not compatible:
+            failures.append(f"/cpus/{name} missing compatible")
+        cluster_raw = props.get("unixnu,cluster-type")
+        cluster_type = decode_cstr(cluster_raw) if cluster_raw else None
+        if cluster_type is not None and cluster_type not in ("P", "E"):
+            failures.append(f"/cpus/{name} invalid unixnu,cluster-type {cluster_type!r}")
+        cpus.append({
+            "node": name,
+            "status": status,
+            "enabled": enabled,
+            "mpidr_affinity": f"0x{mpidr:x}" if mpidr is not None else None,
+            "compatible": compatible,
+            "cluster_type": cluster_type,
+        })
+
+    if not cpus:
+        failures.append("/cpus has no CPU child nodes")
+    by_mpidr: dict[int, list[str]] = {}
+    for cpu in cpus:
+        if cpu["enabled"] and cpu["mpidr_affinity"] is not None:
+            value = int(cpu["mpidr_affinity"], 16)
+            by_mpidr.setdefault(value, []).append(cpu["node"])
+    duplicates = [
+        {"mpidr_affinity": f"0x{value:x}", "nodes": names}
+        for value, names in sorted(by_mpidr.items()) if len(names) > 1
+    ]
+    for item in duplicates:
+        failures.append(
+            f"duplicate enabled CPU MPIDR affinity {item['mpidr_affinity']}: {', '.join(item['nodes'])}"
+        )
+
+    timebase_raw = cpus_props.get("timebase-frequency")
+    timebase_hz = None
+    if timebase_raw is not None:
+        if len(timebase_raw) == 4:
+            timebase_hz = struct.unpack("<I", timebase_raw)[0]
+        elif len(timebase_raw) == 8:
+            timebase_hz = struct.unpack("<Q", timebase_raw)[0]
+        else:
+            failures.append(f"/cpus/timebase-frequency has invalid {len(timebase_raw)}-byte value")
+
+    enabled_count = sum(1 for cpu in cpus if cpu["enabled"])
+    all_enabled_have_mpidr = all(
+        cpu["mpidr_affinity"] is not None for cpu in cpus if cpu["enabled"]
+    )
+    summary = {
+        "present": True,
+        "cpu_count": enabled_count,
+        "cpus": cpus,
+        "duplicates": duplicates,
+        "all_enabled_have_mpidr": all_enabled_have_mpidr,
+        "topology_valid": not failures and enabled_count > 0,
+        "timebase_frequency_hz": timebase_hz,
+        "cntfrq_el0_available_in_adt": False,
+    }
+    return summary, failures
+
+
 def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_compatible: str | None = "K114cAP") -> dict[str, Any]:
     root_props, children = parse_adt(blob)
     model = decode_cstr(root_props.get("model", b""))
@@ -111,6 +208,7 @@ def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_com
     chosen_node = None
     arm_io_node = None
     product_node = None
+    cpus_node = None
     root_intc_nodes = []
 
     for child in children:
@@ -121,6 +219,8 @@ def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_com
             arm_io_node = child
         elif cname == "product":
             product_node = child
+        elif cname == "cpus":
+            cpus_node = child
         elif cname == "intc":
             root_intc_nodes.append(child)
 
@@ -149,6 +249,9 @@ def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_com
         failures.append("missing /product node")
     elif not any(key != "name" for key in product_node[0]):
         failures.append("/product has no identity properties")
+
+    cpu_summary, cpu_failures = inspect_cpu_topology(cpus_node)
+    failures.extend(cpu_failures)
 
     intc_summary: dict[str, Any] = {"present": False}
     ranges_has_gic = False
@@ -191,6 +294,7 @@ def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_com
         "window_size": hex(window_size) if window_size is not None else None,
         "arm_io_ranges_has_0x17000000": ranges_has_gic,
         "intc": intc_summary,
+        "cpu_topology": cpu_summary,
         "passed": len(failures) == 0,
         "failures": failures,
     }
