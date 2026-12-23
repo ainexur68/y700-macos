@@ -29,7 +29,7 @@ defaults:
     working-directory: port/tb321fu
 jobs:
   kernel:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - name: Check out device repository
@@ -53,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "Runner architecture: $(uname -m)"
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = x86_64
           LLVM_PREFIX="$(brew --prefix llvm@20)"
           test -x "$LLVM_PREFIX/bin/clang"
           test -x "$LLVM_PREFIX/bin/ld.lld"
