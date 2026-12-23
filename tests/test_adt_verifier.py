@@ -32,9 +32,9 @@ def _fixture(*, model: str = "Mac17,11", compatible: str = "K114cAP",
     chosen = _node("chosen", chosen_props)
     intc = _node("intc", {
         "compatible": b"arm,gic-v3\0",
-        "reg": bytes(16),
-        "redistributor-stride": struct.pack("<Q", 0x20000),
-        "#interrupt-cells": struct.pack("<I", 3),
+        "reg": struct.pack("<QQQQ", 0x100000, 0x10000, 0x180000, 0x200000),
+        "redistributor-stride": struct.pack("<Q", 0x40000),
+        "#interrupt-cells": struct.pack("<I", 4),
         "interrupt-controller": b"",
     }) if include_intc else None
     arm_props = {"ranges": struct.pack("<Q", 0x17000000)} if include_ranges else {}
