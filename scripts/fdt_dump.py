@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import lzma
 import struct
 import sys
 import zlib
@@ -676,24 +677,44 @@ class _Rs255_191:
                 out[i + j] ^= self._mul(a, b)
         return out
 
-    def decode_block(self, codeword: bytes) -> tuple[bytes, int]:
+    def decode_block(
+        self,
+        codeword: bytes,
+        *,
+        parity: int = Y7FDT_RS_PARITY,
+        erasures: tuple[int, ...] | list[int] = (),
+    ) -> tuple[bytes, int]:
         if len(codeword) != Y7FDT_RS_N:
             raise FdtDumpError(f"invalid RS block length {len(codeword)}")
+        if parity < 2 or parity > Y7FDT_RS_PARITY:
+            raise FdtDumpError(f"unsupported RS parity {parity}")
+        rs_k = Y7FDT_RS_N - parity
         r = list(codeword)
-        synd = [0] * Y7FDT_RS_PARITY
-        for i in range(Y7FDT_RS_PARITY):
+        synd = [0] * parity
+        for i in range(parity):
             root = self.gf_exp[i]
             val = 0
             for byte in r:
                 val = self._mul(val, root) ^ byte
             synd[i] = val
         if max(synd) == 0:
-            return bytes(r[:Y7FDT_RS_K]), 0
+            return bytes(r[:rs_k]), 0
 
-        # Berlekamp-Massey (low-degree-first Lambda)
-        err_loc = [1]
-        old_loc = [1]
-        for i in range(Y7FDT_RS_PARITY):
+        eras = sorted(set(erasures))
+        e = len(eras)
+        if e > parity:
+            raise FdtDumpError(f"too many RS erasures ({e} > {parity})")
+        gamma = [1]
+        for idx in eras:
+            if idx < 0 or idx >= Y7FDT_RS_N:
+                raise FdtDumpError(f"erasure index out of range: {idx}")
+            xk = self.gf_exp[Y7FDT_RS_N - 1 - idx]
+            gamma = self._poly_mul(gamma, [1, xk])
+
+        # Berlekamp-Massey initialized with erasure locator gamma(x)
+        err_loc = list(gamma)
+        old_loc = list(gamma)
+        for i in range(e, parity):
             delta = synd[i]
             for j in range(1, len(err_loc)):
                 delta ^= self._mul(err_loc[j], synd[i - j])
@@ -706,8 +727,11 @@ class _Rs255_191:
                 err_loc = self._poly_add(err_loc, self._poly_scale(old_loc, delta))
 
         errs = len(err_loc) - 1
-        if errs * 2 > Y7FDT_RS_PARITY:
-            raise FdtDumpError(f"RS uncorrectable errors ({errs} > {Y7FDT_RS_PARITY // 2})")
+        unknown_errs = errs - e
+        if unknown_errs < 0 or unknown_errs * 2 + e > parity:
+            raise FdtDumpError(
+                f"RS uncorrectable errors (errs={unknown_errs}, erasures={e}, parity={parity})"
+            )
 
         err_pos: list[int] = []
         for idx in range(Y7FDT_RS_N):
@@ -718,8 +742,8 @@ class _Rs255_191:
         if len(err_pos) != errs:
             raise FdtDumpError("Chien search failed to find all RS error locations")
 
-        # Forney algorithm (roots alpha^0..alpha^63 => FCR = 0)
-        omega = self._poly_mul(synd, err_loc)[:Y7FDT_RS_PARITY]
+        # Forney algorithm (roots alpha^0..alpha^(parity-1) => FCR = 0)
+        omega = self._poly_mul(synd, err_loc)[:parity]
         err_eval_prime = [err_loc[i] if (i & 1) else 0 for i in range(1, len(err_loc))]
         for idx in err_pos:
             pow_x = Y7FDT_RS_N - 1 - idx
@@ -731,17 +755,70 @@ class _Rs255_191:
             num = self._mul(x_val, self._poly_eval(omega, x_inv))
             r[idx] ^= self._div(num, denom)
 
-        for i in range(Y7FDT_RS_PARITY):
+        for i in range(parity):
             root = self.gf_exp[i]
             val = 0
             for byte in r:
                 val = self._mul(val, root) ^ byte
             if val != 0:
                 raise FdtDumpError("RS post-decode syndrome non-zero")
-        return bytes(r[:Y7FDT_RS_K]), errs
+        return bytes(r[:rs_k]), errs
 
 
 _RS_DECODER = _Rs255_191()
+
+
+class _Golay24Decoder:
+    """Extended [24,12,8] Golay decoder with explicit weight>=4 erasure reporting."""
+
+    _ROWS = (
+        0x8EB, 0x93E, 0xA97, 0xDC6, 0x367, 0x6CD,
+        0xD99, 0x3DA, 0x7B4, 0xF68, 0x63B, 0xC75,
+    )
+
+    def __init__(self) -> None:
+        self._par: list[int] | None = None
+        self._synd: list[int | None] | None = None
+
+    def _ensure_tables(self) -> tuple[list[int], list[int | None]]:
+        if self._par is not None and self._synd is not None:
+            return self._par, self._synd
+        par = [0] * 4096
+        for m in range(4096):
+            p = 0
+            for bit in range(12):
+                if (m >> bit) & 1:
+                    p ^= self._ROWS[bit]
+            par[m] = p
+        synd: list[int | None] = [None] * 4096
+        synd[0] = 0
+        for i in range(24):
+            e1 = 1 << i
+            synd[(e1 >> 12) ^ par[e1 & 0xFFF]] = e1
+        for i in range(24):
+            for j in range(i + 1, 24):
+                e2 = (1 << i) | (1 << j)
+                synd[(e2 >> 12) ^ par[e2 & 0xFFF]] = e2
+        for i in range(24):
+            for j in range(i + 1, 24):
+                for k in range(j + 1, 24):
+                    e3 = (1 << i) | (1 << j) | (1 << k)
+                    synd[(e3 >> 12) ^ par[e3 & 0xFFF]] = e3
+        self._par = par
+        self._synd = synd
+        return par, synd
+
+    def decode24(self, cw: int) -> tuple[int, bool, int]:
+        par, synd = self._ensure_tables()
+        lo = cw & 0xFFF
+        hi = (cw >> 12) & 0xFFF
+        err = synd[hi ^ par[lo]]
+        if err is None:
+            return lo, True, 4
+        return (lo ^ (err & 0xFFF)), False, err.bit_count()
+
+
+_GOLAY_DECODER = _Golay24Decoder()
 
 
 def _bitwise_majority(slices: list[bytes]) -> bytes:
@@ -764,10 +841,22 @@ def _bitwise_majority(slices: list[bytes]) -> bytes:
 def _unpack_y7fdt_header(hdr: bytes) -> dict[str, Any] | None:
     if len(hdr) != 64:
         return None
-    magic, raw_len, comp_len, block_count, copies, version, cntfrq_el0, sha_bytes, crc32 = (
+    magic, raw_len, comp_len, block_count, param, version, cntfrq_el0, sha_bytes, crc32 = (
         Y7FDT_BIN_HEADER_STRUCT.unpack(hdr)
     )
-    if magic != Y7FDT_BIN_MAGIC or version != 1 or copies == 0 or block_count == 0 or raw_len == 0:
+    if magic != Y7FDT_BIN_MAGIC or block_count == 0 or raw_len == 0 or comp_len == 0:
+        return None
+    if version == 1:
+        if param == 0 or param > 16:
+            return None
+        copies = param
+        rs_k = Y7FDT_RS_K
+    elif version == 2:
+        if block_count % 3 != 0 or param < 191 or param > 245:
+            return None
+        copies = 1
+        rs_k = param
+    else:
         return None
     if (zlib.crc32(hdr[:60]) & 0xFFFFFFFF) != crc32:
         return None
@@ -776,10 +865,17 @@ def _unpack_y7fdt_header(hdr: bytes) -> dict[str, Any] | None:
         "comp_len": comp_len,
         "block_count": block_count,
         "copies": copies,
+        "rs_k": rs_k,
         "version": version,
         "cntfrq_el0": cntfrq_el0,
         "sha256": sha_bytes,
     }
+
+
+def _expected_y7fdt_payload_bytes(hdr: dict[str, Any]) -> int:
+    if hdr["version"] == 2:
+        return (hdr["block_count"] // 3) * Y7FDT_RS_N * 6
+    return hdr["copies"] * hdr["block_count"] * Y7FDT_RS_N
 
 
 def _find_y7fdt_header_region(raw_pstore: bytes) -> tuple[int, dict[str, Any]]:
@@ -817,7 +913,7 @@ def _find_y7fdt_header_region(raw_pstore: bytes) -> tuple[int, dict[str, Any]]:
                         score += 2
                 if sl == ref_hdr:
                     score += 16
-            payload_end = base + Y7FDT_BIN_HEADER_COPIES * 64 + parsed["copies"] * parsed["block_count"] * Y7FDT_RS_N
+            payload_end = base + Y7FDT_BIN_HEADER_COPIES * 64 + _expected_y7fdt_payload_bytes(parsed)
             for foot in range(Y7FDT_BIN_HEADER_COPIES):
                 fpos = payload_end + foot * 8
                 if fpos + 8 <= len(raw_pstore):
@@ -865,7 +961,7 @@ def _find_y7fdt_header_region(raw_pstore: bytes) -> tuple[int, dict[str, Any]]:
                         for a, b in zip(s[:8], Y7FDT_BIN_MAGIC)
                         if a == b
                     )
-                    payload_end = cand_base + Y7FDT_BIN_HEADER_COPIES * 64 + parsed["copies"] * parsed["block_count"] * Y7FDT_RS_N
+                    payload_end = cand_base + Y7FDT_BIN_HEADER_COPIES * 64 + _expected_y7fdt_payload_bytes(parsed)
                     for foot in range(Y7FDT_BIN_HEADER_COPIES):
                         fpos = payload_end + foot * 8
                         if fpos + 8 <= n:
@@ -908,9 +1004,11 @@ def _lzss_decompress(comp: bytes, expected_len: int) -> bytes:
     return bytes(out)
 
 
-def recover_live_fdt_from_pstore(raw_pstore: bytes) -> tuple[bytes, dict[str, Any]]:
-    """Recover lossless FDT blob and live CNTFRQ_EL0 from noisy pstore binary dump."""
-    payload_off, hdr = _find_y7fdt_header_region(raw_pstore)
+def _recover_v1_payload(
+    raw_pstore: bytes,
+    payload_off: int,
+    hdr: dict[str, Any],
+) -> tuple[bytes, dict[str, Any]]:
     block_count = hdr["block_count"]
     copies = hdr["copies"]
     copy_bytes = block_count * Y7FDT_RS_N
@@ -956,13 +1054,7 @@ def recover_live_fdt_from_pstore(raw_pstore: bytes) -> tuple[bytes, dict[str, An
     if len(comp_stream) != hdr["comp_len"]:
         raise FdtDumpError("decoded RS stream shorter than comp_len")
     raw_fdt = _lzss_decompress(comp_stream, hdr["raw_len"])
-    actual_sha = hashlib.sha256(raw_fdt).digest()
-    if actual_sha != hdr["sha256"]:
-        raise FdtDumpError(
-            f"recovered FDT SHA-256 mismatch: {actual_sha.hex()} != {hdr['sha256'].hex()}"
-        )
-    summary = summarize_fdt(raw_fdt)
-    summary["recovery"] = {
+    return raw_fdt, {
         "source_format": "Y7FDTBIN v1",
         "cntfrq_el0_hz": hdr["cntfrq_el0"],
         "raw_len": hdr["raw_len"],
@@ -972,8 +1064,112 @@ def recover_live_fdt_from_pstore(raw_pstore: bytes) -> tuple[bytes, dict[str, An
         "rs_errors_corrected": total_rs_errors_corrected,
         "rs_max_block_errors": max_block_errors,
         "rs_majority_fallbacks": majority_fallbacks,
-        "sha256_verified": True,
     }
+
+
+def _recover_v2_payload(
+    raw_pstore: bytes,
+    payload_off: int,
+    hdr: dict[str, Any],
+) -> tuple[bytes, dict[str, Any]]:
+    block_count = hdr["block_count"]
+    rs_k = hdr["rs_k"]
+    parity = Y7FDT_RS_N - rs_k
+    group_count = block_count // 3
+    group_stride = Y7FDT_RS_N * 6
+    need_end = payload_off + group_count * group_stride
+    if need_end > len(raw_pstore):
+        raise FdtDumpError(
+            f"truncated Y7FDTBIN v2 payload: need {need_end} bytes, got {len(raw_pstore)}"
+        )
+
+    decoded_chunks: list[bytes] = []
+    golay_bit_fixes = 0
+    golay_erasures = 0
+    rs_errors_corrected = 0
+    rs_erasure_fallbacks = 0
+
+    for g in range(group_count):
+        base = payload_off + g * group_stride
+        streams = [bytearray(Y7FDT_RS_N), bytearray(Y7FDT_RS_N), bytearray(Y7FDT_RS_N)]
+        eras: list[list[int]] = [[], [], []]
+        for i in range(Y7FDT_RS_N):
+            off = base + i * 6
+            g0_cw = raw_pstore[off] | (raw_pstore[off + 1] << 8) | (raw_pstore[off + 2] << 16)
+            g1_cw = raw_pstore[off + 3] | (raw_pstore[off + 4] << 8) | (raw_pstore[off + 5] << 16)
+            m0, er0, bf0 = _GOLAY_DECODER.decode24(g0_cw)
+            m1, er1, bf1 = _GOLAY_DECODER.decode24(g1_cw)
+            golay_bit_fixes += bf0 + bf1
+            a = m0 & 0xFF
+            b = ((m0 >> 8) & 0x0F) | ((m1 & 0x0F) << 4)
+            c = (m1 >> 4) & 0xFF
+            s0, s1, s2 = i % 3, (i + 1) % 3, (i + 2) % 3
+            streams[s0][i] = a
+            streams[s1][i] = b
+            streams[s2][i] = c
+            if er0:
+                golay_erasures += 1
+                eras[s0].append(i)
+                eras[s1].append(i)
+            if er1:
+                golay_erasures += 1
+                if i not in eras[s1]:
+                    eras[s1].append(i)
+                eras[s2].append(i)
+
+        for r in range(3):
+            cw_bytes = bytes(streams[r])
+            try:
+                dec_msg, errs = _RS_DECODER.decode_block(cw_bytes, parity=parity)
+            except FdtDumpError:
+                rs_erasure_fallbacks += 1
+                dec_msg, errs = _RS_DECODER.decode_block(
+                    cw_bytes, parity=parity, erasures=eras[r]
+                )
+            rs_errors_corrected += errs
+            decoded_chunks.append(dec_msg)
+
+    comp_stream = b"".join(decoded_chunks)[: hdr["comp_len"]]
+    if len(comp_stream) != hdr["comp_len"]:
+        raise FdtDumpError("decoded v2 RS stream shorter than comp_len")
+    try:
+        raw_fdt = lzma.decompress(comp_stream, format=lzma.FORMAT_ALONE)
+    except lzma.LZMAError as exc:
+        raise FdtDumpError(f"LZMA1 decompression failed: {exc}") from exc
+    if len(raw_fdt) != hdr["raw_len"]:
+        raise FdtDumpError(
+            f"LZMA1 output length mismatch: got {len(raw_fdt)}, expected {hdr['raw_len']}"
+        )
+    return raw_fdt, {
+        "source_format": "Y7FDTBIN v2",
+        "cntfrq_el0_hz": hdr["cntfrq_el0"],
+        "raw_len": hdr["raw_len"],
+        "comp_len": hdr["comp_len"],
+        "block_count": block_count,
+        "rs_k": rs_k,
+        "rs_parity": parity,
+        "golay_bit_fixes": golay_bit_fixes,
+        "golay_erasures": golay_erasures,
+        "rs_errors_corrected": rs_errors_corrected,
+        "rs_erasure_fallbacks": rs_erasure_fallbacks,
+    }
+
+
+def recover_live_fdt_from_pstore(raw_pstore: bytes) -> tuple[bytes, dict[str, Any]]:
+    """Recover lossless FDT blob and live CNTFRQ_EL0 from noisy pstore binary dump."""
+    payload_off, hdr = _find_y7fdt_header_region(raw_pstore)
+    if hdr["version"] == 2:
+        raw_fdt, rec_meta = _recover_v2_payload(raw_pstore, payload_off, hdr)
+    else:
+        raw_fdt, rec_meta = _recover_v1_payload(raw_pstore, payload_off, hdr)
+    actual_sha = hashlib.sha256(raw_fdt).digest()
+    if actual_sha != hdr["sha256"]:
+        raise FdtDumpError(
+            f"recovered FDT SHA-256 mismatch: {actual_sha.hex()} != {hdr['sha256'].hex()}"
+        )
+    summary = summarize_fdt(raw_fdt)
+    rec_meta["sha256_verified"] = True
+    summary["recovery"] = rec_meta
     return raw_fdt, summary
 
 

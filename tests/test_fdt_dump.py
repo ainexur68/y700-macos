@@ -430,6 +430,92 @@ int main(int argc, char **argv) {
             with self.assertRaisesRegex(FdtDumpError, "RS uncorrectable|RS post-decode|Chien"):
                 recover_live_fdt_from_pstore(bytes(fatal))
 
+    def test_pstore_binary_v2_lzma_golay_rs_with_asymmetric_noise(self) -> None:
+        cc = shutil.which("cc")
+        self.assertIsNotNone(cc)
+        hdr_dir = (
+            Path(__file__).resolve().parent.parent
+            / "port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Drivers/Tb321fuRamoopsDxe"
+        )
+        # Create ~32 KB multi-bank FDT so LZMA1 + RS + Golay exercises multiple groups
+        big_root = _node("", {"#address-cells": struct.pack(">I", 2), "#size-cells": struct.pack(">I", 2)}, [
+            _node("chosen", {
+                "linux,initrd-start": struct.pack(">Q", 0x90000000),
+                "blob": b"Y700-TB321FU-LIVEFDT-" * 1400,
+            }),
+            _node("memory@80000000", {"device_type": b"memory\0", "reg": struct.pack(">4I", 0, 0x80000000, 0, 0x40000000)}),
+            _node("cpus", {"#address-cells": struct.pack(">I", 1), "#size-cells": struct.pack(">I", 0)}, [
+                _node("cpu@0", {"device_type": b"cpu\0", "reg": struct.pack(">I", 0), "clock-frequency": struct.pack(">I", 19200000)}),
+            ]),
+        ])
+        raw_fdt = _fdt(big_root)
+        c_src = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include "LiveFdtRamoops.h"
+int main(int argc, char **argv) {
+  (void)argc;
+  FILE *fi = fopen(argv[1], "rb");
+  fseek(fi, 0, SEEK_END);
+  long flen = ftell(fi);
+  fseek(fi, 0, SEEK_SET);
+  uint8_t *fdt = malloc((size_t)flen);
+  if (fread(fdt, 1, (size_t)flen, fi) != (size_t)flen) return 2;
+  fclose(fi);
+  uint8_t *ring = calloc(1, 0x200000U);
+  size_t cap = (size_t)flen + 65536U;
+  uint8_t *comp = malloc(cap);
+  Y7FDT_LZMA_WORK *w = malloc(sizeof(Y7FDT_LZMA_WORK));
+  Y7FDT_RS_CTX *rs = malloc(sizeof(Y7FDT_RS_CTX));
+  int rk = Y7FdtWriteDumpToRingV2(ring, fdt, (size_t)flen, 19200000ULL, comp, cap, w, rs, 1U);
+  if (rk <= 0) return 3;
+  uint32_t size = ((uint32_t *)ring)[2];
+  FILE *fo = fopen(argv[2], "wb");
+  fwrite(ring + 12U, 1, size, fo);
+  fclose(fo);
+  free(rs); free(w); free(comp); free(ring); free(fdt);
+  return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fdt_path = root / "in.dtb"
+            ring_path = root / "pstore.raw"
+            harness_c = root / "emit_v2.c"
+            harness_bin = root / "emit_v2"
+            fdt_path.write_bytes(raw_fdt)
+            harness_c.write_text(c_src, encoding="utf-8")
+            subprocess.run(
+                [
+                    cc, "-std=c11", "-O2", "-fsanitize=address,undefined",
+                    "-fno-omit-frame-pointer", "-I", str(hdr_dir),
+                    str(harness_c), "-o", str(harness_bin),
+                ],
+                check=True,
+            )
+            subprocess.run([str(harness_bin), str(fdt_path), str(ring_path)], check=True)
+            clean_pstore = ring_path.read_bytes()
+
+            # Inject measured HA25G8YB asymmetric DRAM decay (1->0: 9.0%, 0->1: 1.1%) across ALL bytes!
+            rng = random.Random(20261224)
+            noisy = bytearray(clean_pstore)
+            for idx in range(len(noisy)):
+                val = noisy[idx]
+                for bit in range(8):
+                    m = 1 << bit
+                    if (val & m) and rng.random() < 0.090:
+                        val &= ~m
+                    elif not (val & m) and rng.random() < 0.011:
+                        val |= m
+                noisy[idx] = val
+
+            recovered, summary = recover_live_fdt_from_pstore(bytes(noisy))
+            self.assertEqual(recovered, raw_fdt)
+            self.assertEqual(summary["recovery"]["source_format"], "Y7FDTBIN v2")
+            self.assertEqual(summary["recovery"]["cntfrq_el0_hz"], 19200000)
+            self.assertGreater(summary["recovery"]["golay_bit_fixes"], 0)
+            self.assertTrue(summary["recovery"]["sha256_verified"])
+
 
 if __name__ == "__main__":
     unittest.main()

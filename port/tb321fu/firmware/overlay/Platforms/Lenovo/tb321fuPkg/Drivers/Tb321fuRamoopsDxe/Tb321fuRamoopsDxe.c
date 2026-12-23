@@ -744,12 +744,12 @@ ExportLiveFdtToRamoops (
   IN UINT64  MailboxMagic
   )
 {
-  UINT64        Cntfrq = 0;
-  UINTN         CompCap;
-  UINT8         *CompBuf;
-  UINT32        *HashHead;
-  Y7FDT_RS_CTX  *RsCtx;
-  INTN          Copies;
+  UINT64           Cntfrq = 0;
+  UINTN            CompCap;
+  UINT8            *CompBuf;
+  Y7FDT_LZMA_WORK  *LzmaWork;
+  Y7FDT_RS_CTX     *RsCtx;
+  INTN             ChosenK;
 
   if (MailboxMagic == 0x314B44524E584E55ULL) {
     /* Payload boot: keep the 2 MiB DBGC ring free for UEFI/XNU markers. */
@@ -762,27 +762,28 @@ ExportLiveFdtToRamoops (
   __asm__ volatile ("mrs %0, cntfrq_el0" : "=r" (Cntfrq));
 #endif
   DEBUG ((DEBUG_ERROR, "LIVEFDT: CNTFRQ_EL0=0x%016lx (%lu Hz)\n", Cntfrq, Cntfrq));
-  CompCap  = mLiveFdtSize + (mLiveFdtSize / 4U) + 128U;
+  CompCap  = mLiveFdtSize + (mLiveFdtSize / 4U) + 65536U;
   CompBuf  = AllocatePool (CompCap);
-  HashHead = AllocatePool (4096U * sizeof (UINT32));
+  LzmaWork = AllocatePool (sizeof (Y7FDT_LZMA_WORK));
   RsCtx    = AllocatePool (sizeof (Y7FDT_RS_CTX));
-  if ((CompBuf != NULL) && (HashHead != NULL) && (RsCtx != NULL)) {
-    Copies = Y7FdtWriteDumpToRing (
-               (volatile uint8_t *)(UINTN)0xA2000000ULL,
-               mLiveFdtSnapshot,
-               mLiveFdtSize,
-               Cntfrq,
-               CompBuf,
-               CompCap,
-               HashHead,
-               RsCtx
-               );
-    DEBUG ((DEBUG_ERROR, "LIVEFDT: Y7FDTBIN copies=%d raw=%u\n", (INT32)Copies, (UINT32)mLiveFdtSize));
+  if ((CompBuf != NULL) && (LzmaWork != NULL) && (RsCtx != NULL)) {
+    ChosenK = Y7FdtWriteDumpToRingV2 (
+                (volatile uint8_t *)(UINTN)0xA2000000ULL,
+                mLiveFdtSnapshot,
+                mLiveFdtSize,
+                Cntfrq,
+                CompBuf,
+                CompCap,
+                LzmaWork,
+                RsCtx,
+                1U
+                );
+    DEBUG ((DEBUG_ERROR, "LIVEFDT: Y7FDTBIN v2 rs_k=%d raw=%u\n", (INT32)ChosenK, (UINT32)mLiveFdtSize));
   } else {
-    DEBUG ((DEBUG_ERROR, "LIVEFDT: Y7FDTBIN allocation failed\n"));
+    DEBUG ((DEBUG_ERROR, "LIVEFDT: Y7FDTBIN v2 allocation failed\n"));
   }
   if (RsCtx != NULL) { FreePool (RsCtx); }
-  if (HashHead != NULL) { FreePool (HashHead); }
+  if (LzmaWork != NULL) { FreePool (LzmaWork); }
   if (CompBuf != NULL) { FreePool (CompBuf); }
 }
 

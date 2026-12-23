@@ -30,7 +30,21 @@ int main(void) {
   assert(size > Y7FDT_BIN_HEADER_COPIES * Y7FDT_BIN_HEADER_BYTES + Y7FDT_BIN_FOOTER_COPIES * 8U);
   assert(memcmp(fake_ring + 12, "Y7FDTBIN", 8) == 0);
 
+  memset(fake_ring, 0, sizeof(fake_ring));
+  size_t v2_cap = sizeof(sample) + 65536U;
+  uint8_t *v2_comp = malloc(v2_cap);
+  Y7FDT_LZMA_WORK *lzma_w = malloc(sizeof(Y7FDT_LZMA_WORK));
+  assert(v2_comp && lzma_w);
+  int chosen_k = Y7FdtWriteDumpToRingV2(fake_ring, sample, sizeof(sample), 19200000ULL,
+                                        v2_comp, v2_cap, lzma_w, rs, 1U);
+  assert(chosen_k == 191);
+  uint32_t v2_size = (uint32_t)fake_ring[8] | ((uint32_t)fake_ring[9] << 8) |
+                     ((uint32_t)fake_ring[10] << 16) | ((uint32_t)fake_ring[11] << 24);
+  assert(v2_size >= 0x048000U);
+  assert(memcmp(fake_ring + 12, "Y7FDTBIN", 8) == 0);
+  free(lzma_w); free(v2_comp);
+
   free(rs); free(hash); free(comp);
-  puts("PASS: LiveFdtRamoops C encoder (SHA-256 + LZSS + RS(255,191))");
+  puts("PASS: LiveFdtRamoops C encoder (SHA-256 + LZSS/LZMA1 + RS + Golay)");
   return 0;
 }
