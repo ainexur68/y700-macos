@@ -78,6 +78,8 @@ def verify_early_minimal_profile(ctx):
             raise SystemExit('early-minimal profile must not compile optional feature macro ' + token)
     if config.get('XNU_BOOT_PROGRESS'):
         raise SystemExit('early-minimal profile must disable storage-dependent boot progress; early ramoops markers remain enabled')
+    if config.get('XNU_CRYPTO_BOOTSTRAP') != 'prelinked':
+        raise SystemExit('early-minimal native-only build must defer original corecrypto startup to the prelinked provider')
     args = ctx.board.get('payload', {}).get('kernel_args', [])
     required = {'serial=3', 'debug=0x14e', '-v'}
     if set(args) != required:

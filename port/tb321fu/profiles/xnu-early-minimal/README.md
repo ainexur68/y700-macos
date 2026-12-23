@@ -39,3 +39,5 @@ The dedicated `xnu-early-minimal.yml` workflow is the authoritative native-only 
 A green Preflight, profile configuration, patch-stack test, or successful artifact upload alone is not a native kernel build PASS. The native workflow result must be tied to the exact tested commit and its build step. Native-only output is not a prelinked kernel and must not be registered as the boot candidate's `kernel` component (`artifact_type=prelinked` is mandatory there).
 
 The native-only profile deliberately disables `XNU_BOOT_PROGRESS`: that broader boot-progress subsystem depends on audited UFS/owner-root support, which this profile explicitly excludes. The early ramoops marker remains enabled independently through `XNU_TB710FU_EARLY_LOG=1`.
+
+The native-only build uses `XNU_CRYPTO_BOOTSTRAP=prelinked` while retaining the source CoreCrypto archive. This avoids an unresolved early `_corecrypto_kext_start` reference in the standalone native kernel; the original crypto provider is initialized later through the prelinked OSKext path. This does not change the artifact stage: the output remains native-only, not prelinked.
