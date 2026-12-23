@@ -30,7 +30,7 @@ Reference implementations:
 - `Tb321fuPsciArgs.h` contains the shared full-register initializer used by firmware and host tests.
 - UEFI `RamoopsAppend` now executes `dsb sy` after updating the DBGC ring header; XNU post-VM marker uses `dsb sy` after publishing its header, so both writers drain records before later reset.
 - `Test/psci_host.c` poisons all argument fields with 0xA5 and verifies the initializer clears every field except the explicitly supplied Arg0/Arg1.
-- `tests/test_xnu_early_log_marker.py` checks the UEFI direct reset, XNU panic/early-trap reset, and log-ring persistence barriers.
+- `tests/test_xnu_early_log_marker.py` checks the UEFI direct reset, XNU panic/early-trap reset, and log-ring persistence barriers. Direct SYSTEM_RESET checks require the ordered ABI ingredients: `dsb sy`, x0 function ID `0x84000009`, zeroed x1-x3, `smc #0`, and the non-returning loop.
 - `check-board.py` requires the platform DSC mapping and verifies the production library calls the tested helper.
 - Preflight and the UEFI build workflow compile the host ABI test with ASan/UBSan.
 
