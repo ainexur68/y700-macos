@@ -168,8 +168,13 @@ def test_psci_reset_callers() -> None:
     check('__asm__ volatile ("dsb sy" ::: "memory");' in reset_lib,
           'UEFI ResetSystemLib must drain memory writes before PSCI')
     exception = UEFI_PATCH.read_text(encoding='utf-8')
-    reset_asm = re.search(r'__asm__ volatile \("dsb sy\\n.*?smc #0\\n.*?"\s*:::\s*"x0",\s*"x1",\s*"x2",\s*"x3",\s*"memory"\)', exception, re.S)
-    check(reset_asm is not None, 'UEFI SEC exception reset must DSB and clear x1-x3')
+    reset_start = exception.index('Publish ramoops writes')
+    reset_end = exception.index('CpuDeadLoop', reset_start)
+    reset_asm = exception[reset_start:reset_end]
+    check(all(token in reset_asm for token in (
+        'dsb sy', 'mov x1, xzr', 'mov x2, xzr', 'mov x3, xzr',
+        'smc #0', '"x0", "x1", "x2", "x3", "memory"')),
+        'UEFI SEC exception reset must DSB and clear x1-x3')
     panic = (PATCH_DIR / '0014-tb710fu-panic-cdc-persist.patch').read_text(encoding='utf-8')
     check('mov x1, xzr' in panic and 'mov x2, xzr' in panic and 'mov x3, xzr' in panic,
           'XNU panic reset must clear x1-x3')
