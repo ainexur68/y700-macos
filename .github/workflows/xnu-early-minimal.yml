@@ -61,6 +61,7 @@ jobs:
           df -h .
       - name: Build native arm64e kernel without prelink or IPSW
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           JOBS: '4'
         run: python3 tools/ci_kernel.py native --device profiles/xnu-early-minimal
       - name: Collect profile-specific logs and artifacts
