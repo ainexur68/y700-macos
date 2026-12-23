@@ -31,7 +31,9 @@
 |---|---|
 | [HANDOFF.md](HANDOFF.md) | 当前状态快照、证据边界、交接信息 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 项目阶段目标与验收门槛 |
-| [docs/ARCHITECTURE_REVIEW_2026-12-23.md](docs/ARCHITECTURE_REVIEW_2026-12-23.md) | 三层研究横向评审、架构裁决与 P0 风险 |\n| [docs/engineering/IMPLEMENTATION_BACKLOG.md](docs/engineering/IMPLEMENTATION_BACKLOG.md) | 可领取 Task ID、依赖、验收与停止条件 |\n| [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) | 当前技术任务与执行顺序 |
+| [docs/ARCHITECTURE_REVIEW_2026-12-23.md](docs/ARCHITECTURE_REVIEW_2026-12-23.md) | 三层研究横向评审、架构裁决与 P0 风险 |
+| [docs/engineering/IMPLEMENTATION_BACKLOG.md](docs/engineering/IMPLEMENTATION_BACKLOG.md) | 可领取 Task ID、依赖、验收与停止条件 |
+| [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) | 当前技术任务与执行顺序 |
 | [docs/XNU_EARLY_TEST_PLAN.md](docs/XNU_EARLY_TEST_PLAN.md) | DarwinBoot/XNU 早期启动验证方案 |
 | [docs/REFERENCE_PROJECT_COMPARISON.md](docs/REFERENCE_PROJECT_COMPARISON.md) | 参考项目技术差异与可复用性审查 |
 | [docs/RECOVERY.md](docs/RECOVERY.md) | 设备备份、回退和救砖资料 |
