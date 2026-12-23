@@ -63,7 +63,7 @@ def main():
         'RAM_Mid1': (0x8B0000000, 0x09F00000),
         'RAM_High': (0x8C0000000, 0x140000000),
     }
-    actual_conventional = {r['name']: (r['base'], r['size']) for r in regions if r['kind'] == 'Conv'}
+    actual_conventional = {r['name']: (r['base'], r['size']) for r in regions if r['resource'] == 'SYS_MEM' and r['kind'] == 'Conv'}
     require(actual_conventional == expected_conventional,
             'EFI ConventionalMemory descriptor set changed; re-audit DarwinBoot window/outside selection')
     repo_root = board.parents[4]
@@ -80,7 +80,7 @@ def main():
         require(int(profile['payload']['adt']['owned_memory_size'], 0) == by_name['RAM_High']['size'],
                 'DarwinBoot window length must match the reviewed 5 GiB RAM_High span')
     dbi = by_name['DBI_Dump']
-    require((dbi['base'], dbi['size']) == outside_kept[0] and dbi['kind'] != 'Conv',
+    require((dbi['base'], dbi['size']) == outside_kept[0] and dbi['resource'] == 'MMAP_IO',
             'DBI_Dump outside-kept entry is not backed by the reviewed non-Conventional descriptor')
     dxe = by_name['DXE_Heap']
     require(dxe['base'] <= outside_kept[1][0] and
