@@ -9,9 +9,10 @@
 - 新增本地工具：[port/tb321fu/tools/component_bundle.py](port/tb321fu/tools/component_bundle.py)，支持独立登记/更新 UEFI、UEFI FD、UEFI DTB、XNU kernel、system-root、Data seed、ADT 和 boot-config；按 SHA-256 内容寻址缓存；验证文件大小与哈希；将选定组件 materialize 到 staging 目录。
 - 缓存默认目录为仓库根目录 `.local/tb321fu/`，已加入 Git 忽略规则。系统镜像、Data seed 和其他大型/私有资产不会提交到仓库。
 - 已将组件化原则写入 [docs/DEVELOPMENT_PRINCIPLES.md](docs/DEVELOPMENT_PRINCIPLES.md)，并在 README 文档导航中加入组件规范。
-- 组件工具当前只负责本地缓存、校验和 staging；**尚未接入最终 Android boot image / DarwinBoot payload 打包器**。staging 目录不能直接作为可启动镜像使用，必须经现有格式打包器和镜像验证。
+- `scripts/build_boot_payload_candidate.py` 已接入组件清单模式：`--components-manifest .local/tb321fu/manifest.json` 会自动解析 UEFI、packed vendor_boot_b、vendor report、prelinked kernel、ADT、Data seed 六项输入，校验 SHA-256/文件大小/board/profile/artifact_type，并将组件版本和哈希写入候选 manifest。旧逐路径模式保留兼容。
 - 当前构建工作流原本已分离：UEFI、XNU kernel、macOS userdata 各自独立构建。system-root 当前由 macOS userdata 工作流构建，Data seed 是另一个组件；修改内核或 UEFI 不应触发重新获取 system-root。
 - 本轮未下载 IPSW/rootfs/KDK 或其他大型资产；未执行 ADB/Fastboot、设备启动、重启或任何分区写入。
+- system-root 不进入 fastboot boot v4 候选包；它仍作为独立系统卷资产缓存，避免每次内核/UEFI 更新都重打包大镜像。
 
 ## 本轮验证
 
@@ -35,9 +36,15 @@ python3 port/tb321fu/tools/component_bundle.py materialize --manifest .local/tb3
 
 第一次登记某组件会复制进本地缓存；以后只需登记发生变化的组件。更新同名组件不会删除旧 SHA-256 对象。system-root 只在首次准备或系统版本变化时获取。
 
+## 本轮打包器集成状态
+
+- 新入口：`python3 scripts/build_boot_payload_candidate.py --components-manifest .local/tb321fu/manifest.json --mode embed --output-dir .local/tb321fu/candidates/current`（另需 mtools 与 TianoCompress）。
+- 清单必须有 `uefi`、`vendor-boot`、`vendor-report`、`kernel`、`adt`、`data-seed`；kernel 必须标记 `artifact_type=prelinked`。vendor report profile 必须与 bundle profile 一致。
+- 构建器只在本机读取本地缓存，不下载文件、不执行设备命令；输出仍标记为 host candidate，不等同于真机启动通过。
+
 ## 下一步唯一建议
 
-建立第二阶段集成任务：审查现有 boot payload / candidate packer 的真实输入契约，将它改造成从已验证的 component manifest/staging 读取 UEFI、kernel、ADT、boot-config 及 system-root/Data seed 相关输入，并在打包前执行兼容性门禁。先做输入盘点和最小集成设计，不下载大型系统资产、不改设备工作流、不执行设备操作；完成后再单独验证最终镜像可复现性与 SHA-256。
+在用户本地有齐全的六项缓存组件后，执行一次 `--components-manifest` 主机侧构建，并核对候选 manifest 的组件来源和输出 SHA-256；如本地尚未登记 vendor_boot/vendor-report，只需从现有已生成产物登记这两项，不需重建系统镜像。随后再把 `build_vendor_boot_b.py` 的上游输入（stock vendor_boot、prelinked kernel、Data seed）也接入清单模式，但它当前 synthetic DTB 路径仍 fail-closed，不能因此声称可重新生成完整 vendor payload。
 
 ## 历史交接
 

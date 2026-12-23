@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA = 1
-COMPONENTS = ("uefi", "uefi-fd", "uefi-dtb", "kernel", "system-root", "data-seed", "adt", "boot-config")
+COMPONENTS = ("uefi", "uefi-fd", "uefi-dtb", "kernel", "system-root", "data-seed", "adt", "boot-config", "vendor-boot", "vendor-report", "stock-vendor-boot")
 
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
@@ -122,6 +122,63 @@ def verify_manifest(args: argparse.Namespace) -> dict:
             raise SystemExit(f"component integrity failure: {name}")
         print(f"OK {name}: {actual_size} bytes sha256={actual_hash}")
     return manifest
+
+def resolve_components(
+    manifest_path: Path,
+    names: tuple[str, ...] | list[str],
+    *,
+    expected_board: str | None = None,
+    expected_profile: str | None = None,
+    required_artifact_types: dict[str, str] | None = None,
+) -> dict:
+    """Return verified cache paths and metadata for a required component set.
+
+    This is the programmatic entry point used by image packers. It fails closed
+    on missing files, digest/size drift, path traversal, board/profile mismatch,
+    or an unexpected artifact_type.
+    """
+    manifest_path = manifest_path.expanduser().resolve()
+    manifest = load_manifest(manifest_path)
+    if expected_board and manifest.get("board") != expected_board:
+        raise SystemExit(
+            f"board mismatch: manifest has {manifest.get('board')!r}, expected {expected_board!r}"
+        )
+    if expected_profile and manifest.get("profile") != expected_profile:
+        raise SystemExit(
+            f"profile mismatch: manifest has {manifest.get('profile')!r}, expected {expected_profile!r}"
+        )
+    root = cache_root(manifest_path, manifest)
+    resolved: dict[str, dict] = {}
+    for name in names:
+        if name not in manifest["components"]:
+            raise SystemExit(f"required component absent from manifest: {name}")
+        item = manifest["components"][name]
+        relative = Path(item["cache_path"])
+        if relative.is_absolute() or ".." in relative.parts:
+            raise SystemExit(f"unsafe cache path for {name}")
+        path = (root / relative).resolve()
+        try:
+            path.relative_to(root.resolve())
+        except ValueError as exc:
+            raise SystemExit(f"cache path escapes cache root for {name}") from exc
+        if not path.is_file():
+            raise SystemExit(f"cached component missing: {name}: {path}")
+        if path.stat().st_size != item.get("bytes") or sha256_file(path) != item.get("sha256"):
+            raise SystemExit(f"component integrity failure: {name}")
+        required_type = (required_artifact_types or {}).get(name)
+        if required_type and item.get("artifact_type") != required_type:
+            raise SystemExit(
+                f"artifact type mismatch for {name}: {item.get('artifact_type')!r}, "
+                f"expected {required_type!r}"
+            )
+        resolved[name] = {"path": path, "metadata": item}
+    return {
+        "manifest_path": manifest_path,
+        "manifest": manifest,
+        "manifest_sha256": sha256_file(manifest_path),
+        "components": resolved,
+    }
+
 
 def materialize(args: argparse.Namespace) -> None:
     manifest = verify_manifest(args)

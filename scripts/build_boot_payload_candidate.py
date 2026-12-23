@@ -29,6 +29,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import build_tools  # noqa: E402
 import payload_checks  # noqa: E402
+sys.path.insert(0, str(ROOT / 'port' / 'tb321fu' / 'tools'))
+import component_bundle  # noqa: E402
 PAGE = 4096
 ABL_BOOT_BUFFER_BYTES = 0x6000000  # 96 MiB observed ABL fastboot boot limit
 BOOT_ARGS_BUDGET = 1020
@@ -138,7 +140,8 @@ def run_mtools(tool: str, args: list[str]) -> bytes:
 def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path: Path,
                    seed_path: Path, report_path: Path,
                    expected_kernel_sha256: str | None = None,
-                   expected_adt_sha256: str | None = None) -> dict:
+                   expected_adt_sha256: str | None = None,
+                   expected_seed_sha256: str | None = None) -> dict:
     report = json.loads(report_path.read_text(encoding='utf-8'))
     expected_listing = set(report['payload']['files'])
     listing = run_mtools(mtools(mtools_bin, 'mdir'), ['-/', '-b', '-i', str(fat_path), '::']).decode().splitlines()
@@ -155,7 +158,7 @@ def verify_payload(fat_path: Path, mtools_bin: str, kernel_path: Path, adt_path:
     require(sha256(config) == report['payload']['readback_sha256']['unixnu.toml'], 'unixnu.toml hash mismatch')
     require(sha256(kernel_lzma) == report['payload']['readback_sha256']['Payloads/kernel.macho'], 'kernel LZMA hash mismatch')
     require(sha256(adt) == (expected_adt_sha256 or ADT_SHA256) == report['payload']['readback_sha256']['Payloads/kernel.macho.adt'], 'ADT hash mismatch')
-    require(sha256(seed) == SEED_SHA256 == report['payload']['readback_sha256']['Payloads/scratch-data.img'], 'data seed hash mismatch')
+    require(sha256(seed) == (expected_seed_sha256 or SEED_SHA256) == report['payload']['readback_sha256']['Payloads/scratch-data.img'], 'data seed hash mismatch')
     require(adt == adt_path.read_bytes(), 'ADT bytes differ from sidecar file')
     require(seed == seed_path.read_bytes(), 'data seed bytes differ from CI seed')
     require(sha256_file(kernel_path) == (expected_kernel_sha256 or KERNEL_SHA256),
@@ -328,6 +331,12 @@ def build_embed_candidate(uefi_boot: dict, fat: bytes, packed: bytes) -> tuple[b
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=('ramdisk', 'embed', 'both'), default='both')
+    parser.add_argument('--components-manifest', type=Path, default=None,
+                        help='verified local component_bundle manifest; when set, resolve all inputs from cache')
+    parser.add_argument('--component-board', default='tb321fu',
+                        help='required board identity for --components-manifest')
+    parser.add_argument('--component-profile', default=None,
+                        help='optional required OS profile for --components-manifest')
     parser.add_argument('--uefi-boot', type=Path, default=UEFI_BOOT)
     parser.add_argument('--vendor-boot', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe-packed/vendor_boot_b.img')
     parser.add_argument('--vendor-report', type=Path, default=ROOT / 'inputs/vendor_boot_b/stage1-gop-safe-packed/vendor_boot_b.json')
@@ -348,6 +357,36 @@ def main() -> int:
     parser.add_argument('--expected-adt-sha256', default=None,
                         help='fail closed unless kernel.macho.adt matches this SHA-256 (overrides the pinned constant)')
     args = parser.parse_args()
+    bundle = None
+    bundle_components = {}
+    if args.components_manifest:
+        bundle = component_bundle.resolve_components(
+            args.components_manifest,
+            ('uefi', 'vendor-boot', 'vendor-report', 'kernel', 'adt', 'data-seed'),
+            expected_board=args.component_board,
+            expected_profile=args.component_profile,
+            required_artifact_types={'kernel': 'prelinked'},
+        )
+        bundle_components = bundle['components']
+        args.uefi_boot = bundle_components['uefi']['path']
+        args.vendor_boot = bundle_components['vendor-boot']['path']
+        args.vendor_report = bundle_components['vendor-report']['path']
+        args.kernel = bundle_components['kernel']['path']
+        args.adt = bundle_components['adt']['path']
+        args.seed = bundle_components['data-seed']['path']
+        for option, component_name in (
+            ('expected_uefi_sha256', 'uefi'),
+            ('expected_kernel_sha256', 'kernel'),
+            ('expected_adt_sha256', 'adt'),
+        ):
+            supplied = getattr(args, option)
+            recorded = bundle_components[component_name]['metadata']['sha256']
+            require(supplied is None or supplied.lower() == recorded,
+                    f'{option} conflicts with component manifest')
+            setattr(args, option, recorded)
+        expected_seed_sha256 = bundle_components['data-seed']['metadata']['sha256']
+    else:
+        expected_seed_sha256 = SEED_SHA256
     for name in ('expected_uefi_sha256', 'expected_kernel_sha256', 'expected_adt_sha256'):
         value = getattr(args, name)
         require(value is None or (len(value) == 64 and all(c in '0123456789abcdef' for c in value.lower())),
@@ -372,6 +411,8 @@ def main() -> int:
 
     vendor = parse_vendor_boot_v4(args.vendor_boot.read_bytes())
     report = json.loads(args.vendor_report.read_text(encoding='utf-8'))
+    if bundle is not None and report.get('profile') != bundle['manifest'].get('profile'):
+        require(False, 'vendor_boot report profile differs from component manifest')
     require(sha256(vendor['ramdisk']) == report['payload']['sha256'], 'vendor ramdisk hash differs from report')
 
     work = args.output_dir
@@ -380,7 +421,7 @@ def main() -> int:
     fat_path.write_bytes(vendor['ramdisk'])
     payload = verify_payload(fat_path, args.mtools_bin, args.kernel, args.adt, args.seed,
                              args.vendor_report, args.expected_kernel_sha256,
-                             args.expected_adt_sha256)
+                             args.expected_adt_sha256, expected_seed_sha256)
     manifest = {
         'schema_version': 1,
         'stage': 'stage2c-r1-provisional-candidate',
@@ -401,6 +442,22 @@ def main() -> int:
             'seed': {'path': str(args.seed), 'bytes': args.seed.stat().st_size, 'sha256': sha256_file(args.seed)},
         },
         'payload': payload,
+        'component_bundle': ({
+            'manifest_path': str(bundle['manifest_path']),
+            'manifest_sha256': bundle['manifest_sha256'],
+            'board': bundle['manifest'].get('board'),
+            'profile': bundle['manifest'].get('profile'),
+            'components': {
+                name: {
+                    'version': bundle_components[name]['metadata'].get('version'),
+                    'source_commit': bundle_components[name]['metadata'].get('source_commit'),
+                    'artifact_type': bundle_components[name]['metadata'].get('artifact_type'),
+                    'bytes': bundle_components[name]['metadata']['bytes'],
+                    'sha256': bundle_components[name]['metadata']['sha256'],
+                }
+                for name in ('uefi', 'vendor-boot', 'vendor-report', 'kernel', 'adt', 'data-seed')
+            },
+        } if bundle is not None else None),
         'abl_buffer_limit_bytes': ABL_BOOT_BUFFER_BYTES,
     }
 
@@ -447,7 +504,8 @@ def main() -> int:
                      'headroom_to_96mib': manifest[key]['headroom_to_96mib']}
                for key in ('ramdisk_candidate', 'embed_candidate') if key in manifest}
     print(json.dumps({'candidates': summary, 'payload_checks': payload['checks'],
-                      'boot_args_bytes': payload['boot_args_bytes']}, indent=2))
+                      'boot_args_bytes': payload['boot_args_bytes'],
+                      'component_bundle_sha256': bundle['manifest_sha256'] if bundle else None}, indent=2))
     return 0
 
 

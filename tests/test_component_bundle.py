@@ -64,6 +64,51 @@ class ComponentBundleTests(unittest.TestCase):
             "source_commit": None, "artifact_type": None, "cache_dir": None})()
         with self.assertRaises(SystemExit): MODULE.add_component(args)
 
+    def test_resolve_components_verifies_required_set(self):
+        for name, artifact_type in (
+            ("uefi", "fastboot-boot-v4-uefi-only"),
+            ("vendor-boot", "packed-vendor-boot-b-v4"),
+            ("vendor-report", "vendor-boot-report"),
+            ("kernel", "prelinked"),
+            ("adt", "apple-device-tree"),
+            ("data-seed", "DBRDISK1"),
+        ):
+            source = self.root / f"{name}.bin"
+            source.write_bytes((name + "\\n").encode())
+            args = type("Args", (), {
+                "file": source, "manifest": self.manifest, "name": name,
+                "board": "tb321fu", "profile": "macos-27.3-26C5035r",
+                "version": "test-v1", "source_commit": "b" * 40,
+                "artifact_type": artifact_type, "cache_dir": None})()
+            MODULE.add_component(args)
+        resolved = MODULE.resolve_components(
+            self.manifest,
+            ("uefi", "vendor-boot", "vendor-report", "kernel", "adt", "data-seed"),
+            expected_board="tb321fu",
+            expected_profile="macos-27.3-26C5035r",
+            required_artifact_types={"kernel": "prelinked"},
+        )
+        self.assertEqual(set(resolved["components"]), {
+            "uefi", "vendor-boot", "vendor-report", "kernel", "adt", "data-seed"})
+        self.assertEqual(resolved["components"]["kernel"]["metadata"]["artifact_type"], "prelinked")
+        self.assertEqual(resolved["components"]["kernel"]["path"].read_bytes(), b"kernel\\n")
+
+    def test_resolve_components_rejects_wrong_profile(self):
+        self.add()
+        with self.assertRaises(SystemExit):
+            MODULE.resolve_components(self.manifest, ("uefi",), expected_profile="other-profile")
+
+    def test_resolve_components_rejects_wrong_artifact_type(self):
+        self.add()
+        with self.assertRaises(SystemExit):
+            MODULE.resolve_components(
+                self.manifest, ("uefi",), required_artifact_types={"uefi": "fastboot-boot-v4-uefi-only"})
+
+    def test_resolve_components_rejects_missing_component(self):
+        self.add()
+        with self.assertRaises(SystemExit):
+            MODULE.resolve_components(self.manifest, ("kernel",))
+
     def test_rejects_unsafe_cache_path(self):
         self.add()
         manifest = json.loads(self.manifest.read_text())

@@ -18,6 +18,9 @@ UEFI、XNU 内核、macOS 系统根镜像和可写 Data seed 分开保存、校�
 | data-seed | data.dbr | 可写 Data 卷的紧凑 DBRDISK1 seed，不是系统根镜像，也不是完整磁盘镜像。 |
 | adt | kernel.macho.adt | 与相应内核构建输入绑定的设备树/ADT。 |
 | boot-config | 对应版本的启动配置文件 | 记录启动参数、profile 和组合约束；不能脱离内核与 UEFI 版本单独判断兼容性。 |
+| vendor-boot | 已打包的 `vendor_boot_b.img` | 当前候选构建器从其 vendor ramdisk 中提取 payload FAT；它不是最终 fastboot boot image。 |
+| vendor-report | 对应的 `vendor_boot_b.json` | 记录 FAT 文件列表、payload 哈希和 readback 哈希，必须与 vendor-boot 同一构建。 |
+| stock-vendor-boot | 原始备份 `vendor_boot_b.img` | 仅供重新构建 vendor_boot payload 的上游打包步骤使用。 |
 
 ## 本地目录约定
 
@@ -70,13 +73,46 @@ add 会把文件复制到按 SHA-256 命名的缓存对象，并原子更新清�
 
 清单中的路径相对于清单目录，缓存目录默认是 cache/。当前工具不联网、不下载 IPSW、不调用 GitHub Release、不上传构建产物，也不会触碰设备。大体积 IPSW/root image/KDK 下载仍遵守 AGENTS.md 的单次明确授权要求。
 
+## 启动候选打包器直接读取组件清单
+
+最终 fastboot v4 候选由 `scripts/build_boot_payload_candidate.py` 生成。现在该脚本支持 `--components-manifest`，会从缓存清单自动解析并校验以下六项，不再要求传入六个文件路径：
+
+- `uefi`：UEFI-only Android boot v4 输入；
+- `vendor-boot` 与 `vendor-report`：必须是同一次 vendor_boot_b 构建的镜像与 JSON 报告；
+- `kernel`：必须登记为 `artifact_type=prelinked`；
+- `adt` 与 `data-seed`：分别与 vendor report 中的 readback SHA-256 完全一致。
+
+命令示例：
+
+~~~bash
+python3 scripts/build_boot_payload_candidate.py \
+  --components-manifest .local/tb321fu/manifest.json \
+  --mode embed \
+  --output-dir .local/tb321fu/candidates/current \
+  --mtools-bin /path/to/mtools \
+  --tiano /path/to/TianoCompress
+~~~
+
+可选增加 `--component-profile macos-27.3-26C5035r`，要求清单 profile 精确匹配。默认要求 `board=tb321fu`。清单模式下所有六项在读取前都进行文件大小、SHA-256 和安全路径校验；kernel 还必须是 prelinked 产物，vendor report 的 profile 必须与组件清单一致。候选自身的 manifest 会记录组件清单哈希、组件版本、来源 commit、文件大小和哈希，便于复现与回滚。
+
+首次登记 vendor payload 与报告：
+
+~~~bash
+python3 port/tb321fu/tools/component_bundle.py add --manifest .local/tb321fu/manifest.json --name vendor-boot --file <vendor_boot_b.img> --version <vendor-boot构建run或commit> --artifact-type packed-vendor-boot-b-v4
+python3 port/tb321fu/tools/component_bundle.py add --manifest .local/tb321fu/manifest.json --name vendor-report --file <vendor_boot_b.json> --version <同一构建run或commit> --artifact-type vendor-boot-report
+~~~
+
+其他四项分别使用 `uefi`、`kernel`（`--artifact-type prelinked`）、`adt`、`data-seed` 登记。之后只需更新变化的组件；不需要重新登记或下载 system-root。**system-root 不属于这个 boot v4 候选的直接输入**，仍单独保存在本地缓存，交由系统卷/启动后挂载流程使用。
+
+旧的逐路径参数与 pinned SHA 默认值继续保留，历史构建命令不受影响。清单模式是新的推荐路径；两种模式不能混用来覆盖清单内的哈希。
+
 ## 与现有构建工作流的关系
 
 - UEFI 工作流继续独立生成 UEFI 产物。
 - XNU 工作流继续独立生成内核产物；native-only 和 prelinked 阶段必须保留在版本/来源记录中。
 - macOS userdata 工作流继续独立生成 userdata-root.img 和 data.dbr。其 --os-image 参数允许复用已经提取的 OS disk image；后续应优先让本地缓存的已验证 OS 输入进入该流程，避免重复读取 IPSW。
 - CI artifacts 是短期传递物，不是用户的长期缓存。长期缓存由用户本地 .local/tb321fu/ 管理。
-- 本次建立的是可运行的组件缓存与 staging 基础；尚未把最终 Android boot image / DarwinBoot payload 生成改造成读取该 staging 目录。该集成必须作为单独任务，复用现有打包器和格式验证，不可用简单文件拼接代替。
+- 最终 fastboot boot v4 候选打包器已支持直接读取组件清单，并在打包前校验六个组件及其构建 profile/类型。system-root 仍是独立系统卷资产，不被复制进 boot image。
 
 ## 验收标准
 
@@ -85,3 +121,4 @@ add 会把文件复制到按 SHA-256 命名的缓存对象，并原子更新清�
 3. 文件缺失、大小不符、哈希不符、板型/profile 不符或路径逃逸时必须失败关闭。
 4. staging 只包含明确选择且校验通过的组件，并写出对应清单快照。
 5. 不触发任何网络下载、设备操作或分区写入。
+6. fastboot 候选打包器可只凭组件清单定位六项输入；缺项、哈希错误、profile 不匹配或 kernel 非 prelinked 时必须拒绝构建。
