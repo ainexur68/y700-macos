@@ -51,6 +51,51 @@ def verify_prelink_revision(snapshot):
         raise SystemExit('Resolved XnuPrelink differs from the official gitlink pinned by this project')
 
 
+def verify_early_minimal_profile(ctx):
+    """Reject accidental re-enablement of unverified hardware in the first-entry profile."""
+    if ctx.board['board']['name'] != 'tb321fu-xnu-early-minimal':
+        return
+    config = ctx.need_config()
+    disabled = (
+        'XNU_SOURCE_STORAGE', 'XNU_NATIVE_UFS', 'XNU_NATIVE_RAM_BLOCK',
+        'XNU_VERIFIED_ROOT_PROBE', 'XNU_OWNER_ROOT_AUDIT', 'XNU_OWNER_ROOT_TRUST',
+        'XNU_OWNER_CACHE_MOUNT', 'XNU_OWNER_CACHE_STARTUP', 'XNU_OWNER_BOOT_MANIFEST',
+        'XNU_OWNER_DATA_MOUNT', 'XNU_OWNER_UNION_SYSTEMOS', 'XNU_NATIVE_ADRENO',
+        'XNU_NATIVE_LEGACY_DISPLAY',
+    )
+    enabled = [name for name in disabled if config.get(name)]
+    if enabled:
+        raise SystemExit('early-minimal profile unexpectedly enables: ' + ', '.join(enabled))
+    if config.get('XNU_EXTRA_LD_ARCHIVES', '').strip():
+        raise SystemExit('early-minimal profile must not force-load optional driver archives')
+    cflags = config.get('XNU_EXTRA_CFLAGS', '')
+    if 'XNU_TB710FU_EARLY_LOG=1' not in cflags:
+        raise SystemExit('early-minimal profile must retain the early ramoops marker')
+    for token in ('XNU_TB710FU_CDC=', 'XNU_TB710FU_SOURCE_STORAGE=',
+                  'XNU_TB710FU_GPU_ABI=', 'XNU_TB710FU_A750=',
+                  'XNU_TB710FU_POWER=', 'XNU_TB710FU_OTG=', 'XNU_TB710FU_INPUT='):
+        if token in cflags:
+            raise SystemExit('early-minimal profile must not compile optional feature macro ' + token)
+    if not config.get('XNU_BOOT_PROGRESS'):
+        raise SystemExit('early-minimal profile must retain boot progress')
+    args = ctx.board.get('payload', {}).get('kernel_args', [])
+    required = {'serial=3', 'debug=0x14e', '-v'}
+    if not required.issubset(set(args)):
+        raise SystemExit('early-minimal profile is missing serial/debug/verbose boot arguments')
+    forbidden_prefixes = (
+        'native-', 'tb710fu-cdc=', 'tb710fu-gop', 'gpu-', 'dpu-',
+        'tb710fu-touch=', 'tb710fu-keys=', 'tb710fu-backlight=',
+        'tb710fu-cpufreq=', 'timebase-hz=', 'timebase-user=', 'smp=',
+        'armcpu-', 'tb710fu-root-partition=',
+    )
+    forbidden = [arg for arg in args if arg.startswith(forbidden_prefixes)]
+    if forbidden:
+        raise SystemExit('early-minimal profile contains optional boot args: ' + ', '.join(forbidden))
+    if any('gpu-abi' in item for item in ctx.board.get('kernel', {}).get('patch_series', [])):
+        raise SystemExit('early-minimal profile must not apply the GPU ABI patch series')
+    print('PASS: xnu-early-minimal profile disables unverified drivers and boot arguments', flush=True)
+
+
 def import_native_run(run_id, ctx, output):
     import github_admin as gh
     token = gh.credential(None)
@@ -214,6 +259,7 @@ def main():
         raise SystemExit('macOS/arm64e profile resolution failed')
     if ctx.board['os']['xnu_revision'] != LOCK['xnu_commit']:
         raise SystemExit('Unexpected XNU source revision')
+    verify_early_minimal_profile(ctx)
     work = ctx.work
     resolved_work_file.write_text(str(work) + '\n')
     if args.mode == 'configure':
