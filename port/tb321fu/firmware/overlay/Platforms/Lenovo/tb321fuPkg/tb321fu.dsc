@@ -76,6 +76,8 @@
   ConfigurationMapLib|tb321fuPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf
   UniXNULib|UniXNUPkg/Library/UniXNULib/UniXNULib.inf
   FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf
+  ArmMonitorLib|ArmPkg/Library/ArmMonitorLib/ArmMonitorLib.inf
+  ResetSystemLib|tb321fuPkg/Library/Tb321fuResetSystemLib/Tb321fuResetSystemLib.inf
   QrEncoderLib|MsGraphicsPkg/Library/QrEncoderLib/QrEncoderLib.inf
 
 [Components]
