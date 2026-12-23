@@ -43,9 +43,17 @@ The core series still contains optional code paths, but the profile removes thei
 
 ## Marker coverage
 
-- Entry marker: patch `0027-tb321fu-xnu-entry-log-marker.patch`.
-- Post-VM marker: patch `0028-tb321fu-xnu-postvm-log-marker.patch`.
-- Reset/trap path: patch `0029-tb321fu-early-sflags-and-trap-reset.patch`.
-- Panic reset caller: patch `0014-tb710fu-panic-cdc-persist.patch`.
+| Sequence | Marker | Patch / callsite |
+|---:|---|---|
+| 01 | `entry` | 0027, `start_first_cpu` |
+| 02 | `mmupre` | 0029, pre-MMU checkpoint using physical byte-store appender |
+| 03 | `postvm` | 0028, after `arm_vm_init` returns |
+| 04 | `kprint` | 0028, after `STARTUP_SUB_KPRINTF` |
+| 05 | `armini` | 0030, before `machine_startup(args)` |
+| 06 | `bsdini` | 0030, at `bsd_init` entry |
 
-The current host tests cover ring semantics, entry/post-VM marker source behavior, and reset ABI/barriers. They do **not** yet provide a complete stage sequence for `kprint`, `arm_init`, or `bsd_init`. Those remain Y7-XNU-02 work. No marker test implies S4/S5 device evidence.
+The fixed 42-byte `XNUMARK1 v2` records carry a two-digit sequence and XOR checksum. The C writer begins at sequence 03 because entry and mmupre are emitted by earlier assembly paths. Patch 0030 exports the post-VM helper for the BSD callsite.
+
+Host tests cover all six stage records (entry/mmupre static records; postvm/kprint/armini/bsdini C writer behavior), ring wrap/fail-closed behavior, and reset ABI/barriers. Preflight run 51226284424 reports 60 XNU marker checks PASS. The exact-pinned-XNU 0027–0030 patch-stack apply test has just been added and is pending its next run. The no-prelink native build workflow is separate and pending.
+
+No marker test implies S4/S5 device evidence, root mount, or launchd.
