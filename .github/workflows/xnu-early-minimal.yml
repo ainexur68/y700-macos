@@ -1,0 +1,77 @@
+name: TB321FU XNU early-minimal native build
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'port/tb321fu/profiles/xnu-early-minimal/**'
+      - 'port/tb321fu/patches/xnu/**'
+      - 'port/tb321fu/patches/pre-os/**'
+      - 'port/tb321fu/tools/ci_kernel.py'
+      - 'port/tb321fu/scripts/build-corecrypto-14.py'
+      - 'port/tb321fu/scripts/build-tb710fu-armcpu.py'
+      - 'port/tb321fu/upstream.lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tb321fu-xnu-early-minimal
+  cancel-in-progress: false
+env:
+  HOMEBREW_NO_AUTO_UPDATE: 1
+  HOMEBREW_NO_INSTALL_CLEANUP: 1
+  HOMEBREW_NO_ENV_HINTS: 1
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+defaults:
+  run:
+    shell: bash
+    working-directory: port/tb321fu
+jobs:
+  kernel:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - name: Check out device repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check out pinned UniXNU framework
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+          path: port/tb321fu/.work/UniXNU
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+      - name: Validate xnu-early-minimal profile
+        id: configure
+        run: python3 tools/ci_kernel.py configure --device profiles/xnu-early-minimal
+      - name: Install official host tools
+        run: |
+          set -euo pipefail
+          brew install llvm lld mtools dtc
+          if ! command -v unifdef >/dev/null; then
+            brew install unifdef
+            echo "$(brew --prefix unifdef)/bin" >> "$GITHUB_PATH"
+          fi
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk macosx --show-sdk-version
+          df -h .
+      - name: Build native arm64e kernel without prelink or IPSW
+        env:
+          JOBS: '4'
+        run: python3 tools/ci_kernel.py native --device profiles/xnu-early-minimal
+      - name: Collect profile-specific logs and artifacts
+        if: always() && steps.configure.outcome == 'success'
+        run: python3 tools/ci_kernel.py collect --device profiles/xnu-early-minimal
+      - name: Upload native build artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tb321fu-xnu-early-minimal-native-${{ github.run_id }}
+          path: port/tb321fu/.work/artifacts/tb321fu-xnu-early-minimal/
+          if-no-files-found: warn
+          include-hidden-files: false
+          retention-days: 7
