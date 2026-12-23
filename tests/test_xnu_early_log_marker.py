@@ -187,7 +187,7 @@ def test_stage_markers() -> None:
     check(stage.index('tb710fu_early_log_marker("bsdini")') <
           stage.index('XNU_STAGE_BSD_INIT_START'),
           'BSD init marker must precede BSD failure-injection stage')
-    check('seq = 3' in stage,
+    check('tb710fu_early_log_seq = 3' in stage,
           'post-VM C marker sequence must continue at sequence 03')
 
 
