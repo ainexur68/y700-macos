@@ -1,0 +1,36 @@
+# TB321FU PSCI reset ABI audit
+
+## Decision
+
+All board-owned PSCI reset calls must initialize the complete argument block before SMC/HVC. The TB321FU ResetSystemLib now clears all 18 fields of EDK2 `ARM_MONITOR_ARGS` (Arg0..Arg17), then sets only the function ID in Arg0 and the first PSCI argument in Arg1.
+
+This is deliberately stricter than only clearing x1-x3. EDK2 ArmMonitorLib's AArch64 implementation loads x0-x17 from the argument structure before issuing SMC/HVC. An uninitialized structure therefore leaks stale stack contents into registers beyond x3 as well.
+
+## Source audit
+
+| Call site | Source | Finding |
+|---|---|---|
+| UEFI runtime reset | Board-local `Tb321fuResetSystemLib`, selected by `tb321fu.dsc` | Cold reset, warm reset feature probe/reset2, shutdown, and platform-specific fallback all go through one helper that clears Arg0..Arg17. |
+| BootShim production path | Pinned `uefi-sheng/BootShim/BootShim.S` at `66421cb7bb5694843aec8de1ca3d1de4c20cca38` | No direct PSCI reset call in this file. |
+| BootShim diagnostic reset | Pinned `uefi-sheng/BootShim/BootShimProbe.S` | The diagnostic SYSTEM_RESET path explicitly clears x1-x3 before `smc #0`. It is not the production BootShim path. |
+| XNU panic reset | `patches/xnu/core/0014-tb710fu-panic-cdc-persist.patch` | Clears x1-x3 before SYSTEM_RESET. |
+| XNU early trap reset | `patches/xnu/core/0029-tb321fu-early-sflags-and-trap-reset.patch` | Shared trap/reset paths clear x1-x3 before SYSTEM_RESET. |
+
+The generic EDK2 ArmPsciResetSystemLib implementation inspected for comparison assigns Arg0 (and, for the warm-reset feature probe, Arg1) without first zeroing the remaining ARM_MONITOR_ARGS fields. The board-local override removes that dependency on stack contents.
+
+Reference implementations:
+- [EDK2 ArmPsciResetSystemLib.c](https://github.com/tianocore/edk2/blob/master/ArmPkg/Library/ArmPsciResetSystemLib/ArmPsciResetSystemLib.c)
+- [EDK2 ArmMonitorLib.S](https://github.com/tianocore/edk2/blob/master/ArmPkg/Library/ArmMonitorLib/AArch64/ArmMonitorLib.S)
+- [EDK2 ARM_MONITOR_ARGS definition](https://github.com/tianocore/edk2/blob/master/ArmPkg/Include/Library/ArmMonitorLib.h)
+
+## Implementation and tests
+
+- `Library/Tb321fuResetSystemLib/Tb321fuResetSystemLib.c` implements ResetCold, ResetWarm, ResetShutdown, ResetPlatformSpecific, and ResetSystem.
+- `Tb321fuPsciArgs.h` contains the shared full-register initializer used by firmware and host tests.
+- `Test/psci_host.c` poisons all argument fields with 0xA5 and verifies the initializer clears every field except the explicitly supplied Arg0/Arg1.
+- `check-board.py` requires the platform DSC mapping and verifies the production library calls the tested helper.
+- Preflight and the UEFI build workflow compile the host ABI test with ASan/UBSan.
+
+## Evidence boundary
+
+Host tests prove the argument initializer's memory contract. Source review proves the intended caller wiring. UEFI build success is still required to prove integration/compilation. None of these results prove a physical device reset, PSCI firmware behavior, or Android recovery behavior.
