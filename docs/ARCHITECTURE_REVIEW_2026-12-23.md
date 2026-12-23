@@ -110,4 +110,11 @@ UFS → block device → GPT/SHNGROOT v2 → VerifiedRoot policy + TrustCache �
 6. RootPolicy/vroot/trustcache 生成/验证器有正反例；不下载或落盘大型资产。
 7. 任务队列有唯一文件 owner、依赖、验收命令和停止条件。
 
+## 7. CI 证据复核
+
+- [UEFI workflow run 51091908227](https://github.com/ainexur68/y700-macos/actions/runs/51091908227)：firmware job 成功完成 patch check、source-only UEFI build、LZMA variant build 和 artifact upload；publish job 失败，整体 workflow conclusion 为 failure。准确表述应为“固件构建 job PASS、发布 job FAIL”，不能写成整体 CI PASS。
+- [Kernel workflow run 51124564023](https://github.com/ainexur68/y700-macos/actions/runs/51124564023)：kernel job conclusion=cancelled，steps 未返回；该 run 没有可用的编译/测试结果，不能记 PASS 或源码失败。
+- [Kernel workflow run 51116968945](https://github.com/ainexur68/y700-macos/actions/runs/51116968945)：整体成功，但 head SHA 为较早的 077871d，不覆盖 77b0dd5 的后续改动。
+- 不自动重跑 prelink：workflow cache miss 时可能获取大型 macOS kernelcache/IPSW；缓存状态未知，需遵守大型资产下载确认门槛。
+
 本评审不授予设备操作权限，也不把主机侧通过升级为设备验证。

@@ -18,7 +18,7 @@
 
 | Task ID | 优先级 | 任务范围 | 依赖 | 验收与停止条件 |
 |---|---|---|---|---|
-| Y7-XNU-01 | P0 | 固定 XNU/UniXNU patch inventory，确认 entry/VM/pmap/exception/SMP/IRQ/timer patch apply、编译和符号闭包。 | ADT-01、MEM-01 静态契约 | pinned upstream SHA 可复现；编译/prelink/tests 通过；未解决内存输入不升级。 |
+| Y7-XNU-01 | P0 | 固定 XNU/UniXNU patch inventory，确认 entry/VM/pmap/exception/SMP/IRQ/timer patch apply、编译和符号闭包；先审查 kernel run 51124564023（job cancelled，无 step 结果）与旧成功 run 的 head SHA。 | ADT-01、MEM-01 静态契约 | pinned upstream SHA 可复现；编译/prelink/tests 通过；未解决内存输入不升级。重跑 prelink 前必须确认 kernelcache 缓存命中，若可能下载大型 IPSW/kernelcache 则暂停并请求确认。 |
 | Y7-XNU-02 | P0 | 集成 early marker/ring/parser host-only tests；定义 entry、mmupre、postvm、kprint、arm_init、bsd_init 阶段标记及失败码。 | LOG-01 | 单元/边界/fuzz tests；marker 有版本/序号/校验；不依赖 CDC worker；无设备证据仍为 S0/S1。 |
 | Y7-XNU-03 | P1 | 建立 GICv3/CPU topology/timebase 初始化契约和 host/QEMU 检查（若现有工具链可用）。 | ADT-02 | 缺资源、重复 CPU、非法 IRQ/时基负例 FAIL；QEMU 不替代设备证据。 |
 
