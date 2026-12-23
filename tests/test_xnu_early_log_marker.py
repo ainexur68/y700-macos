@@ -98,6 +98,9 @@ def test_uefi_ring_constants() -> None:
     check(sig and int(sig.group(1), 16) == 0x43474244, 'UEFI DBGC sig drifted')
     check('RamoopsAppend' in uefi and 'Hdr[2]' in uefi,
           'UEFI producer protocol (start/size header) not found')
+    append_at = uefi.index('+  Hdr[2] = Size;')
+    check('+  __asm__ volatile ("dsb sy" ::: "memory");' in uefi[append_at:append_at + 300],
+          'UEFI ramoops producer must drain the record before reset/handoff')
 
 
 def test_entry_marker() -> None:
@@ -156,6 +159,28 @@ def test_series_and_defconfig() -> None:
           'board defconfig must opt into XNU_TB710FU_EARLY_LOG')
 
 
+
+def test_psci_reset_callers() -> None:
+    reset_lib = (ROOT / 'port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/Tb321fuResetSystemLib/Tb321fuResetSystemLib.c').read_text(encoding='utf-8')
+    check('TB321FU_PSCI_SET_ARGS (Args, FunctionId, FirstArgument);' in reset_lib,
+          'UEFI ResetSystemLib must initialize the full monitor argument block')
+    check('__asm__ volatile ("dsb sy" ::: "memory");' in reset_lib,
+          'UEFI ResetSystemLib must drain memory writes before PSCI')
+    exception = UEFI_PATCH.read_text(encoding='utf-8')
+    reset_asm = re.search(r'__asm__ volatile \("dsb sy\\n.*?smc #0\\n.*?"\s*:::\s*"x0",\s*"x1",\s*"x2",\s*"x3",\s*"memory"\)', exception, re.S)
+    check(reset_asm is not None, 'UEFI SEC exception reset must DSB and clear x1-x3')
+    panic = (PATCH_DIR / '0014-tb710fu-panic-cdc-persist.patch').read_text(encoding='utf-8')
+    check('mov x1, xzr' in panic and 'mov x2, xzr' in panic and 'mov x3, xzr' in panic,
+          'XNU panic reset must clear x1-x3')
+    early = P_ENTRY.read_text(encoding='utf-8') + P_POSTVM.read_text(encoding='utf-8')
+    check('mov\\t\\tx1, xzr' in early or 'mov\\tx1, xzr' in early,
+          'XNU early reset paths must clear x1')
+    check('mov\\t\\tx2, xzr' in early or 'mov\\tx2, xzr' in early,
+          'XNU early reset paths must clear x2')
+    check('mov\\t\\tx3, xzr' in early or 'mov\\tx3, xzr' in early,
+          'XNU early reset paths must clear x3')
+
+
 def test_postvm_marker() -> None:
     if not P_POSTVM.is_file():
         SKIP_NOTES.append('0028 not present yet; C marker checks skipped')
@@ -172,7 +197,7 @@ def test_postvm_marker() -> None:
     check('ml_io_map(TB710FU_RAMOOPS_BASE, TB710FU_RAMOOPS_BYTES)' in body,
           'C mapping must go through ml_io_map')
     check(not re.search(r'phystokv\s*\(', body), 'C path must not call phystokv')
-    check('__asm__ volatile("dmb ishst"' in body, 'C path must issue dmb ishst')
+    check('__asm__ volatile("dsb sy"' in body, 'C path must issue dsb sy before returning')
     check('static unsigned int tb710fu_early_log_seq = 2;' in body,
           'C sequence must continue after the entry marker (seq=02)')
     for stage, context in (
@@ -244,7 +269,7 @@ def c_string(data: bytes) -> str:
 
 def run_c_behaviour(c_body: str) -> None:
     simulated = c_body.replace(
-        '__asm__ volatile("dmb ishst" ::: "memory");', 'tb710fu_host_barrier();')
+        '__asm__ volatile("dsb sy" ::: "memory");', 'tb710fu_host_barrier();')
     expected = {
         'postvm2': c_string(record('postvm', 2)),
         'kprint3': c_string(record('kprint', 3)),
@@ -346,6 +371,7 @@ def main() -> int:
     test_entry_marker()
     test_series_and_defconfig()
     test_postvm_marker()
+    test_psci_reset_callers()
     test_apply_against_pinned()
     for note in SKIP_NOTES:
         print('SKIP: ' + note)
