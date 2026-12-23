@@ -8,8 +8,11 @@
 |---|---|---|---|
 | Y7-ADT-01 | HOST-SOURCE PASS | TB321FU identity verifier、GICv3 /arm-io/intc 生成、candidate build hard gate、7 个正反例、Preflight PASS。 | 尚未以完整候选镜像实际生成并验收 ADT；尚无真机 GIC 初始化证据。 |
 | Y7-MEM-01 | IN PROGRESS / DEVICE DATA BLOCKED | 768 GiB 占位值硬失败；新增 raw FDT envelope/解析器及多 bank、reserved-memory 主机测试；UEFI OneSend raw-FDT exporter 已推送。 | UEFI 编译工作流仍待运行；需真机无损 FDT 才能确认 bank/保留区边界；动态 reserved-memory 仍需单独解析。 |
+| Y7-PSCI-01 | HOST-SOURCE PASS / UEFI BUILD PENDING | Board-local ResetSystemLib 清零 ARM_MONITOR_ARGS Arg0..Arg17；所有 monitor call 前 DSB；SEC exception 直接 reset 清 x1-x3；BootShimProbe 与 XNU reset caller 已审计；poisoned-register host tests PASS。 | UEFI build 尚未给出编译结果；真机 PSCI reset 行为未验证。 |
+| Y7-LOG-01 | HOST-SOURCE PASS / DEVICE RETENTION BLOCKED | UEFI RamoopsAppend 与 XNU post-VM writer 增加 DSB；UEFI writer wrap/reset 主机测试、XNU marker host/static tests PASS；A2 owner/mapping/barrier 文档更新。 | 0xA2000000 reset retention、Android pstore 读取和跨阶段实机 marker 可见性仍需设备证据。 |
+| Y7-BOOT-01 | HOST-CONFIG PASS | 新增 xnu-early-minimal 独立 profile；关闭 UFS/SourceStorage、RAM block、GPU/Metal、DPU、CDC 和外围驱动；不注入 SMP/timebase 参数；ci_kernel.py 支持 --device 并在 Preflight 配置验证 PASS。 | profile 尚未进行 XNU build/prelink；vendor boot packaging 仍受 live-FDT/768 GiB hard gate 阻塞；不代表 XNU 已进入。 |
 
-状态定义：HOST-SOURCE PASS 仅表示源码与主机侧验收通过；DEVICE DATA BLOCKED 不允许用推断值解除。
+状态定义：HOST-SOURCE/HOST-CONFIG PASS 仅表示源码、主机测试或配置解析通过；UEFI BUILD PENDING 不得视为固件编译成功；DEVICE BLOCKED 不允许用推断值解除。
 
 ## Batch 0 — 首轮启动阻塞清理（EP-1 / EP-2）
 
