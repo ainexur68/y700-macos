@@ -1,4 +1,24 @@
-# 项目交接（HANDOFF）
+# 本轮执行快照（2026-12-23 13:50 +0800）
+
+当前 main HEAD：`e5e1eab0342a451934343ed47f7fdbd3c9e316df`。
+
+- XNU native run `51242406408` 已真实执行编译，但失败。失败点并非缺少内核源码或编译器：第一次 bootstrap 链接缺少 `_corecrypto_kext_start` 是预期的编译记录生成阶段；随后 CoreCrypto 两个 archive 均构建成功（529 个 C 源文件、0 failures）。最终第二次 XNU 构建被上游脚本的安全前置条件拒绝：`XNU_BOOT_PROGRESS=1` 要求同时启用已审计 UFS、owner-root audit 和 source-corecrypto；而 `xnu-early-minimal` 明确禁用 UFS/owner-root，因此 profile 配置自相矛盾。
+- 已修复：`profiles/xnu-early-minimal/configs/xnu-early-minimal.config` 将 `CONFIG_XNU_BOOT_PROGRESS` 设为 `n`；`tools/ci_kernel.py` 的 profile 校验同步要求该存储依赖的 boot-progress 子系统关闭，但仍强制保留 `XNU_TB710FU_EARLY_LOG=1`；README 解释二者区别。三个提交依次为 `86a52b3b`、`cdc8e6d2`、`e5e1eab0`。
+- 新 XNU native run `51259877259` 已由修复后的 HEAD 触发，当前 `pending`，尚无 job 日志或产物；不能判定 PASS。
+- UEFI INF 修复后的 run `51242048628` 第一次尝试未得到有效构建（firmware job cancelled）。已重跑该 firmware job（attempt 2），目前 run 为 `pending`，尚无 job 日志或产物；不能判定 PASS。
+- XNU 失败 artifact 已下载并检查：CoreCrypto 两个 archive 构建报告均显示 529 C sources、0 failures；原始失败是 profile 将 storage-dependent boot-progress 与 headless/no-UFS 组合。artifact 不包含有效 `kernel.macho`，不可注册为启动组件。
+- Preflight run `51242406281` 仍为此前的 SUCCESS，但不覆盖上述编译失败，也不代表设备启动。
+- 未下载 IPSW、KDK、rootfs 或其他大型系统资产；未连接/重启设备，未执行 ADB/Fastboot，未写入分区。
+
+## 当前唯一主线
+
+1. 等待并检查 XNU run `51259877259` 与 UEFI run `51242048628` attempt 2；只在真实 build step 成功、产物存在且 provenance/SHA-256 一致时登记构建 PASS。
+2. 若 XNU 再失败，按新的首个真实失败点继续最小修复；不要为了让 CI 变绿而启用 UFS/owner-root，也不要把 native-only 当作 prelinked kernel。
+3. 两项构建都通过后，再从用户本地六组件 SHA-256 缓存生成启动候选；不得重复下载 system-root 等大体积资产。
+4. 只有候选校验、A2/B1/B2 硬件证据门槛及自动恢复门槛全部通过，并经用户授权后，才考虑零分区写入的临时启动。禁止 flash/erase/分区写入。
+
+---
+
 
 状态快照：2026-12-23 组件化产物与缓存基线完成后。
 当前执行代码基线（不含本交接快照提交）：b061e62b132d34573053755af08f53de519ab016。
