@@ -1,0 +1,289 @@
+#!/usr/bin/env python3
+"""Validate and inspect lossless, checksummed TB321FU live-FDT captures.
+
+Dump format v1 is a fixed 64-byte little-endian envelope followed by the
+unaltered FDT blob:
+  magic[8], version:u16, header_size:u16, payload_size:u64,
+  payload_crc32:u32, payload_sha256[32], reserved[8].
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import struct
+import sys
+import zlib
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+MAGIC = b"Y7FDTDMP"
+VERSION = 1
+HEADER = struct.Struct("<8sHHQI32s8s")
+MAX_FDT_BYTES = 64 * 1024 * 1024
+FDT_MAGIC = 0xD00DFEED
+FDT_BEGIN_NODE = 1
+FDT_END_NODE = 2
+FDT_PROP = 3
+FDT_NOP = 4
+FDT_END = 9
+UNTRUSTED_PLACEHOLDER_DRAM_SIZE = 0xC000000000
+
+
+class FdtDumpError(ValueError):
+    """Malformed dump envelope or flattened device tree."""
+
+
+@dataclass
+class Node:
+    name: str
+    props: dict[str, bytes] = field(default_factory=dict)
+    children: list["Node"] = field(default_factory=list)
+
+
+def validate_dram_window(base: int, size: int) -> None:
+    """Reject invalid spans and the known 768-GiB placeholder; not a topology proof."""
+    if base < 0 or size <= 0 or base + size > (1 << 64):
+        raise FdtDumpError(f"invalid DRAM span base=0x{base:x} size=0x{size:x}")
+    if size == UNTRUSTED_PLACEHOLDER_DRAM_SIZE:
+        raise FdtDumpError(
+            "refusing untrusted dram-size=0xC000000000 (768 GiB placeholder); "
+            "capture clean live FDT memory banks before building"
+        )
+
+
+def _validate_fdt_header(blob: bytes) -> tuple[int, int, int, int]:
+    if len(blob) < 40:
+        raise FdtDumpError("FDT header is truncated")
+    (magic, total, off_struct, off_strings, off_reserve, version,
+     last_compatible, _boot_cpu, size_strings, size_struct) = struct.unpack_from(">10I", blob)
+    if magic != FDT_MAGIC:
+        raise FdtDumpError("invalid FDT magic")
+    if total != len(blob):
+        raise FdtDumpError(f"FDT totalsize {total} does not match payload length {len(blob)}")
+    if version < 17 or last_compatible > 17:
+        raise FdtDumpError(f"unsupported FDT version {version}/{last_compatible}")
+    for name, offset, length in (
+        ("structure", off_struct, size_struct),
+        ("strings", off_strings, size_strings),
+    ):
+        if offset < 40 or offset + length > total:
+            raise FdtDumpError(f"FDT {name} block is outside totalsize")
+    if off_reserve < 40 or off_reserve + 16 > total:
+        raise FdtDumpError("FDT reserve-map offset is invalid")
+    if off_struct + size_struct > off_strings and off_strings + size_strings > off_struct:
+        raise FdtDumpError("FDT structure and strings blocks overlap")
+    return off_struct, size_struct, off_strings, size_strings
+
+
+def pack_dump(fdt_blob: bytes) -> bytes:
+    """Wrap an FDT without modifying its payload bytes."""
+    _validate_fdt_header(fdt_blob)
+    if len(fdt_blob) > MAX_FDT_BYTES:
+        raise FdtDumpError(f"FDT payload exceeds {MAX_FDT_BYTES} bytes")
+    header = HEADER.pack(
+        MAGIC, VERSION, HEADER.size, len(fdt_blob),
+        zlib.crc32(fdt_blob) & 0xFFFFFFFF,
+        hashlib.sha256(fdt_blob).digest(), bytes(8),
+    )
+    return header + fdt_blob
+
+
+def unpack_dump(dump: bytes) -> bytes:
+    if len(dump) < HEADER.size:
+        raise FdtDumpError("dump envelope is truncated")
+    magic, version, header_size, payload_size, expected_crc, expected_sha, reserved = HEADER.unpack_from(dump)
+    if magic != MAGIC:
+        raise FdtDumpError("invalid dump magic")
+    if version != VERSION:
+        raise FdtDumpError(f"unsupported dump version {version}")
+    if header_size != HEADER.size:
+        raise FdtDumpError(f"invalid dump header size {header_size}")
+    if reserved != bytes(8):
+        raise FdtDumpError("reserved header bytes must be zero")
+    if payload_size > MAX_FDT_BYTES:
+        raise FdtDumpError(f"FDT payload exceeds {MAX_FDT_BYTES} bytes")
+    if len(dump) != header_size + payload_size:
+        raise FdtDumpError(
+            f"dump length mismatch: header says {payload_size} payload bytes, "
+            f"file contains {len(dump) - header_size}"
+        )
+    payload = dump[header_size:]
+    actual_crc = zlib.crc32(payload) & 0xFFFFFFFF
+    if actual_crc != expected_crc:
+        raise FdtDumpError(f"FDT CRC32 mismatch: {actual_crc:08x} != {expected_crc:08x}")
+    actual_sha = hashlib.sha256(payload).digest()
+    if actual_sha != expected_sha:
+        raise FdtDumpError("FDT SHA-256 mismatch")
+    _validate_fdt_header(payload)
+    return payload
+
+
+def _read_string(strings: bytes, offset: int) -> str:
+    if offset >= len(strings):
+        raise FdtDumpError(f"FDT property-name offset {offset} is out of range")
+    end = strings.find(b"\0", offset)
+    if end < 0:
+        raise FdtDumpError("unterminated FDT property name")
+    try:
+        return strings[offset:end].decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise FdtDumpError("FDT property name is not UTF-8") from exc
+
+
+def parse_fdt(blob: bytes) -> Node:
+    off_struct, size_struct, off_strings, size_strings = _validate_fdt_header(blob)
+    strings = blob[off_strings:off_strings + size_strings]
+    cursor = off_struct
+    limit = off_struct + size_struct
+    stack: list[Node] = []
+    root: Node | None = None
+    ended = False
+
+    while cursor + 4 <= limit:
+        token = struct.unpack_from(">I", blob, cursor)[0]
+        cursor += 4
+        if token == FDT_BEGIN_NODE:
+            end = blob.find(b"\0", cursor, limit)
+            if end < 0:
+                raise FdtDumpError("unterminated FDT node name")
+            try:
+                name = blob[cursor:end].decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise FdtDumpError("FDT node name is not UTF-8") from exc
+            cursor = (end + 4) & ~3
+            node = Node(name)
+            if stack:
+                stack[-1].children.append(node)
+            elif root is None:
+                root = node
+            else:
+                raise FdtDumpError("FDT has multiple root nodes")
+            stack.append(node)
+        elif token == FDT_END_NODE:
+            if not stack:
+                raise FdtDumpError("unbalanced FDT end-node token")
+            stack.pop()
+        elif token == FDT_PROP:
+            if not stack or cursor + 8 > limit:
+                raise FdtDumpError("invalid FDT property token")
+            length, name_offset = struct.unpack_from(">II", blob, cursor)
+            cursor += 8
+            if cursor + length > limit:
+                raise FdtDumpError("truncated FDT property value")
+            key = _read_string(strings, name_offset)
+            if key in stack[-1].props:
+                raise FdtDumpError(f"duplicate FDT property {key!r}")
+            stack[-1].props[key] = blob[cursor:cursor + length]
+            cursor = (cursor + length + 3) & ~3
+        elif token == FDT_NOP:
+            continue
+        elif token == FDT_END:
+            if stack or root is None:
+                raise FdtDumpError("incomplete FDT tree")
+            ended = True
+            break
+        else:
+            raise FdtDumpError(f"unknown FDT structure token {token}")
+    if not ended:
+        raise FdtDumpError("FDT end token is missing")
+    return root
+
+
+def _cell_count(node: Node, key: str, default: int) -> int:
+    raw = node.props.get(key)
+    if raw is None:
+        return default
+    if len(raw) != 4:
+        raise FdtDumpError(f"{node.name or '/'}: {key} must be one 32-bit cell")
+    count = struct.unpack(">I", raw)[0]
+    if count not in (1, 2):
+        raise FdtDumpError(f"{node.name or '/'}: unsupported {key}={count}")
+    return count
+
+
+def _decode_reg(node: Node, parent: Node) -> list[dict[str, str]]:
+    raw = node.props.get("reg")
+    if raw is None:
+        return []
+    address_cells = _cell_count(parent, "#address-cells", 2)
+    size_cells = _cell_count(parent, "#size-cells", 1)
+    width = (address_cells + size_cells) * 4
+    if not raw or len(raw) % width:
+        raise FdtDumpError(f"{node.name}: reg length is not a whole address/size tuple")
+    result = []
+    for offset in range(0, len(raw), width):
+        cells = struct.unpack_from(f">{address_cells + size_cells}I", raw, offset)
+        address = 0
+        size = 0
+        for cell in cells[:address_cells]:
+            address = (address << 32) | cell
+        for cell in cells[address_cells:]:
+            size = (size << 32) | cell
+        if size == 0 or address + size > (1 << 64):
+            raise FdtDumpError(f"{node.name}: invalid reg span 0x{address:x}+0x{size:x}")
+        result.append({
+            "base": f"0x{address:x}",
+            "size": f"0x{size:x}",
+            "end_exclusive": f"0x{address + size:x}",
+        })
+    return result
+
+
+def summarize_fdt(blob: bytes) -> dict[str, Any]:
+    root = parse_fdt(blob)
+    memory_banks = []
+    reserved_memory = []
+    reserved_parent = next((child for child in root.children if child.name == "reserved-memory"), None)
+
+    for child in root.children:
+        device_type = child.props.get("device_type", b"").rstrip(b"\0")
+        if device_type == b"memory" or child.name.startswith("memory@"):
+            for span in _decode_reg(child, root):
+                memory_banks.append({"node": child.name, **span})
+
+    if reserved_parent is not None:
+        for child in reserved_parent.children:
+            status = child.props.get("status", b"").rstrip(b"\0")
+            if status in (b"disabled", b"fail"):
+                continue
+            for span in _decode_reg(child, reserved_parent):
+                reserved_memory.append({"node": child.name, **span})
+
+    return {
+        "fdt_bytes": len(blob),
+        "fdt_sha256": hashlib.sha256(blob).hexdigest(),
+        "memory_banks": memory_banks,
+        "reserved_memory": reserved_memory,
+    }
+
+
+def parse_dump(dump: bytes) -> dict[str, Any]:
+    payload = unpack_dump(dump)
+    summary = summarize_fdt(payload)
+    summary["dump_version"] = VERSION
+    summary["payload_crc32"] = f"{zlib.crc32(payload) & 0xFFFFFFFF:08x}"
+    return summary
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--input", required=True, type=Path, help="Y7FDTDMP v1 capture file")
+    parser.add_argument("--json-out", type=Path, help="Optional JSON report output path")
+    args = parser.parse_args(argv)
+    try:
+        report = parse_dump(args.input.read_bytes())
+    except (OSError, FdtDumpError) as exc:
+        print(f"FAIL: {exc}", file=sys.stderr)
+        return 2
+    output = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
+    if args.json_out:
+        args.json_out.parent.mkdir(parents=True, exist_ok=True)
+        args.json_out.write_text(output, encoding="utf-8")
+    print(output, end="")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
