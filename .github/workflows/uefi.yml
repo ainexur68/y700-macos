@@ -157,8 +157,8 @@ jobs:
               files+=("artifacts/$extra")
             fi
           done
-          if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" "${files[@]}" --clobber
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" "${files[@]}" --prerelease --title "TB321FU Source-Only UEFI CI Latest" --notes "Automated source-only UEFI + fastboot boot test image from commit $GITHUB_SHA (run ${{ github.run_id }})."
+            gh release create "$tag" "${files[@]}" --prerelease --title "TB321FU Source-Only UEFI CI Latest" --notes "Automated source-only UEFI + fastboot boot test image from commit $GITHUB_SHA (run ${{ github.run_id }})." --repo "$GITHUB_REPOSITORY"
           fi
