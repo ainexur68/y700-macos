@@ -1,3 +1,32 @@
+# 最新执行更新（2026-12-24 14:00 +0800）— 无人值守恢复链整改
+
+> 本节优先于历史快照。已将独立恢复通道升级为仓库强制门槛，并修复主机侧 S4 监测脚本；**当前仍禁止再次无人值守上机**，因为尚无经验证的独立恢复通道证明文件，且目标设备 USB 离线状态未改变。
+
+## 本轮变更
+
+- `AGENTS.md`：新增“独立恢复与观测通道”强制规则。目标固件内 PSCI/EfiResetCold 只能作为第一层自恢复，不能替代主机控制、独立于正常启动链的恢复方式；ADB/Fastboot/CDC/Android recovery/pstore/ramoops 不得单独满足恢复门槛。
+- `docs/RECOVERY.md`：修正旧文档中“PSCI 自动回 Android 即可满足无人值守恢复”的过时要求；ramoops/Android 回收仅作为补充证据通道。
+- `artifacts/tb321fu-s4/monitor_cdc.ps1`：每轮 PnP/CDC 采样增加异常隔离、心跳、采样计数、明确 stop/exit 状态；采样异常、快照不足或提前结束时返回失败。Qualcomm `05C6:9008` 只记录为未确认候选，并记录实例指纹，绝不直接认定为 TB321FU 或 EDL 成功；修正 COM 端口正则。
+- `scripts/verify_independent_recovery.py`：新增 fail-closed 恢复证明校验器。仅接受外部电源控制、硬件复位、Qualcomm BootROM EDL 或 UART/JTAG；要求设备身份、主机控制、独立于正常启动链、只读自检及证据文件 SHA-256 全部可核验。
+- `artifacts/tb321fu-s4/stage2_preflight.sh` 与 `stage4_boot.sh`：在任何设备动作/`fastboot boot` 前强制验证 `independent-recovery-preflight.json`；缺失或无效即 BLOCKED。S4 启动前先启动 PnP/CDC 监测器，父脚本检查其存活和 start 记录；监测器覆盖窗口比 ADB/Fastboot 轮询多 120 秒，结束时必须核对其自身完整覆盖状态。ADB/Fastboot 观测时间不能替代 PnP/CDC 覆盖。
+- `.github/workflows/preflight.yml`：加入独立恢复门禁单元测试。
+
+## “1、2、3、4”整改状态
+
+1. **启动链有界自恢复：部分完成，不可宣称完全解决。** `03e5fae` 已恢复 `tb321fu-early-reset=2` 并由 B3 final gate 强制检查；它只保证相关 XNU 检查点触发复位，不能证明在到达检查点前的任意静默挂起均能复位。仍需主机侧独立恢复路径，不能把此 boot arg 当成 watchdog/独立恢复。
+2. **CDC/PnP 监测提前退出：主机脚本已修复，待 Windows/WSL 实测。** 新监测器增加逐轮错误捕获与 fail-closed 状态；S4 父脚本会监督启动、进程退出码和实际覆盖时长。尚未运行本机 PowerShell 实测，不能标记为运行时 PASS。
+3. **`05C6:9008` 设备身份误判风险：已修正分类，不代表已识别设备。** 监测器只记录为 `UNCONFIRMED_NOT_DEVICE_IDENTITY`，以实例指纹追踪；必须再由主机结合完整 PnP 父子关系、设备实例、时间线与 BootROM 握手确认。当前证据不足以断言平板进入 EDL。
+4. **独立恢复通道缺失：安全门禁已实现，实际恢复通道仍 BLOCKED。** 新增校验器与 stage2/stage4 强制门禁；当前没有可信的独立通道自检证据，因此 `independent-recovery-preflight.json` 不应伪造为 PASS，stage2/stage4 会拒绝执行。需先确认可用的主机控制 EDL/硬件复位/电源控制/UART-JTAG 路径，并形成设备身份关联和哈希证据。
+
+## 当前验证与设备边界
+
+- 本轮仅通过 GitHub Contents API 修改源码、测试、工作流和文档；没有连接设备、执行 ADB/Fastboot、重启、刷写、擦除、切槽或写入分区。
+- 新增测试 `tests/test_independent_recovery_gate.py` 覆盖有效 EDL BootROM 通道、ADB 误用、身份未验证、证据缺失和哈希不匹配；待 Preflight CI 执行。
+- 新候选 SHA-256 仍为 `76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759`（40,943,616 B）；stage4 脚本已改为固定校验该哈希。该候选未再次上机。
+- 当前阶段：B3 host candidate 已构建；S2/S3/S4 仍 NOT VERIFIED；设备 USB 离线，原 Android 路径未确认。
+- **唯一下一步**：先建立并实测独立于 Android/XNU 正常启动的主机控制恢复通道，生成真实的 `independent-recovery-preflight.json` 及对应证据；在此之前禁止再次执行无人值守 `fastboot boot`。
+
+---
 # 最新执行更新（2026-12-24 13:15 +0800）
 
 > 本节优先于下方历史快照。首次 XNU 零写入真机启动验证已执行：**S0 PASS、S1 PASS、S2–S4 NOT VERIFIED**；设备启动后 USB 离线，未确认恢复。按授权边界未执行任何分区写入或刷写修复。
