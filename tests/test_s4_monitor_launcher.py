@@ -1,3 +1,4 @@
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -55,6 +56,13 @@ class S4MonitorLauncherTests(unittest.TestCase):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
         self.assertLess(script.index('powershell.exe -NoProfile'), script.index('"$FB" boot "$WIN_IMAGE"'))
         self.assertIn("grep -q 'monitor_start'", script)
+
+    def test_stage2_and_stage4_shell_syntax(self):
+        for relative in (
+            "artifacts/tb321fu-s4/stage2_preflight.sh",
+            "artifacts/tb321fu-s4/stage4_boot.sh",
+        ):
+            subprocess.run(["bash", "-n", str(ROOT / relative)], check=True)
 
     def test_stage2_requires_interactive_operator_before_device_queries(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
