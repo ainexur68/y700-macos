@@ -21,7 +21,7 @@
 ## 当前验证与设备边界
 
 - 本轮仅通过 GitHub Contents API 修改源码、测试、工作流和文档；没有连接设备、执行 ADB/Fastboot、重启、刷写、擦除、切槽或写入分区。
-- 新增测试 `tests/test_independent_recovery_gate.py` 覆盖有效 EDL BootROM 通道、ADB 误用、身份未验证、证据缺失和哈希不匹配；Preflight run `51522472134` 对 commit `1e090df` 已 SUCCESS。Preflight run `51522553112` 对 commit `2dd0e2f` 已 SUCCESS，包含 stage2/stage4 Bash 语法检查。后续 PnP 父设备指纹提交 `615a84e` 的 run `51522612886` 当时 QUEUED，尚未计入 PASS。
+- 新增测试 `tests/test_independent_recovery_gate.py` 覆盖有效 EDL BootROM 通道、ADB 误用、身份未验证、证据缺失和哈希不匹配；Preflight run `51522472134` 对 commit `1e090df` 已 SUCCESS。Preflight run `51522553112` 对 commit `2dd0e2f` 已 SUCCESS，包含 stage2/stage4 Bash 语法检查。后续 PnP 父设备指纹提交 `615a84e` 的 run `51522612886` 已 completed / SUCCESS。Windows PowerShell parser job 已加入 commit `1bf5164` 的 Preflight run `51522684804`，目前运行中。
 - 新候选 SHA-256 仍为 `76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759`（40,943,616 B）；stage4 脚本已改为固定校验该哈希。该候选未再次上机。
 - 当前阶段：B3 host candidate 已构建；S2/S3/S4 仍 NOT VERIFIED；设备 USB 离线，原 Android 路径未确认。
 - **唯一下一步**：先建立并实测独立于 Android/XNU 正常启动的主机控制恢复通道，生成真实的 `independent-recovery-preflight.json` 及对应证据；在此之前禁止再次执行无人值守 `fastboot boot`。
