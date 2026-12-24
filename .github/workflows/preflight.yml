@@ -31,6 +31,7 @@ jobs:
         run: |
           python3 -m py_compile scripts/verify_independent_recovery.py
           python3 -m unittest discover -s tests -p 'test_independent_recovery_gate.py' -v
+          python3 -m unittest discover -s tests -p 'test_s4_monitor_launcher.py' -v
       - name: Test content-addressed component cache and staging
         run: python3 -m unittest discover -s tests -p 'test_component_bundle.py' -v
       - name: Syntax-check component-manifest boot candidate builder
