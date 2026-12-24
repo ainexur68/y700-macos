@@ -15,6 +15,14 @@ redact() { sed -E "s/[A-Za-z0-9]{8,16}([[:space:]]*(device|fastboot|recovery|sid
 clean() { tr -d '\r' | sed -e 's/[[:space:]]*$//'; }
 
 cd "$ROOT"
+PROOF="$ROOT/independent-recovery-preflight.json"
+VALIDATOR="$ROOT/../../scripts/verify_independent_recovery.py"
+if ! python3 "$VALIDATOR" --proof "$PROOF" > independent-recovery-gate.json; then
+  log "phase2 | BLOCKED: no verified host-controlled recovery path independent of normal boot"
+  cat independent-recovery-gate.json
+  exit 10
+fi
+log "phase2 | independent recovery proof PASS (see independent-recovery-gate.json)"
 log "phase2 | begin read-only device identity check (idempotent resume)"
 
 # --- ADB phase -----------------------------------------------------------
