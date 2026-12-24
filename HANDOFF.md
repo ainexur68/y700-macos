@@ -50,7 +50,7 @@ boot args 包含 `tb321fu-early-reset=2`。源码语义是：XNU 到达 `kprint`
 - PR #13：缓存加入独立 `kernel-report`，B3 final 要求报告 SHA 与精确 kernel bytes 绑定。
 - PR #14：组件缓存动态解析成功且未过期的 UEFI、prelink、Data seed artifact；UEFI 成功构建后自动触发组件缓存，缓存成功后自动触发 B3 final。
 - PR #15：将 `tb321fu-early-reset=2` 明确标记为 kprint 后的诊断 reset，而非通用恢复；manifest 明确表示不预期进入 macOS userspace。
-- 当前后续文档/测试增补在 PR #16/#17 整理中：PSCI SMC 返回时的非返回循环、threshold-2 必须位于 kprint marker 之后。
+- 当前后续文档/测试增补在 PR #17 中：PSCI SMC 返回时的非返回循环、threshold-2 必须位于 kprint marker 之后。
 - UEFI workflow 的路径触发已收窄，避免仅修改 component bundle 工具就重复构建固件。
 - 组件 manifest 记录各 artifact run ID、source commit、字节数、SHA-256；不再依赖长期硬编码的 UEFI run ID。
 - 锁定的 UniXNU device-tree generator 使用 `os.urandom(256)` 生成 ADT `random-seed`，因此 ADT/FAT/最终候选哈希会随构建变化；每个 artifact 必须按自身 manifest 与 SHA-256 校验。
