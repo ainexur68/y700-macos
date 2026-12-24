@@ -6,13 +6,28 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 ADB="${ADB:-/mnt/g/dev-tools/platform-tools/adb.exe}"
 FB="${FB:-/mnt/g/dev-tools/platform-tools/fastboot.exe}"
-LOGF="$ROOT/operations.log"
+RUN_REL=$(cat "$ROOT/current-run-dir.txt" 2>/dev/null || true)
+case "$RUN_REL" in runs/*) ;; *) echo "BLOCKED: current-run-dir.txt missing or invalid" >&2; exit 10 ;; esac
+case "$RUN_REL" in *..*) echo "BLOCKED: invalid run directory" >&2; exit 10 ;; esac
+RUN_DIR="$ROOT/$RUN_REL"
+if [ ! -d "$RUN_DIR" ] || [ ! -s "$RUN_DIR/"$AUDIT"" ]; then
+  echo "BLOCKED: matching stage2 run or pre-boot audit missing" >&2
+  exit 10
+fi
+OUT_DIR="$RUN_DIR/stage4"
+if [ -e "$OUT_DIR" ]; then
+  echo "BLOCKED: stage4 already attempted for this run; no automatic retry" >&2
+  exit 10
+fi
+mkdir -p "$OUT_DIR"
+LOGF="$OUT_DIR/operations.log"
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
 EXPECTED_SHA=72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee
 EXPECTED_SIZE=40943616
-TIMELINE="$ROOT/device-state-timeline.log"
-BOOTLOG="$ROOT/fastboot-boot.log"
-PSTORE_DIR="$ROOT/pstore"
+TIMELINE="$OUT_DIR/device-state-timeline.log"
+BOOTLOG="$OUT_DIR/fastboot-boot.log"
+PSTORE_DIR="$OUT_DIR/pstore-after"
+AUDIT="$RUN_DIR/"$AUDIT""
 RUN_SECONDS=${RUN_SECONDS:-900}
 
 now() { date -u +%FT%TZ; }
@@ -31,7 +46,7 @@ cleanup_monitor() {
 }
 trap cleanup_monitor EXIT
 
-cd "$ROOT"
+cd "$OUT_DIR"
 mkdir -p "$PSTORE_DIR"
 : > "$TIMELINE"
 : > "$BOOTLOG"
@@ -65,9 +80,9 @@ then
   log "phase4 | ABORT: current candidate independent image-verification.json missing, stale, or failed"
   exit 1
 fi
-if ! grep -q '^audit_result=PASS' pre-boot-audit.txt \
-   || ! grep -Fxq "image_sha256=$SHA" pre-boot-audit.txt \
-   || ! grep -Fxq "image_size_bytes=$SIZE" pre-boot-audit.txt; then
+if ! grep -q '^audit_result=PASS' "$AUDIT" \
+   || ! grep -Fxq "image_sha256=$SHA" "$AUDIT" \
+   || ! grep -Fxq "image_size_bytes=$SIZE" "$AUDIT"; then
   log "phase4 | ABORT: pre-boot audit missing PASS or bound to a different image"
   exit 1
 fi
@@ -99,18 +114,18 @@ if [ "$PRODUCT" != "kirby" ] || [ "$MODELNAME" != "TB321FU" ] || [ "$UNLOCKED" !
   exit 2
 fi
 for expected in "product=$PRODUCT" "modelname=$MODELNAME" "unlocked=$UNLOCKED" "current_slot=$SLOT_NORM"; do
-  if ! grep -Fxq "$expected" pre-boot-audit.txt; then
+  if ! grep -Fxq "$expected" "$AUDIT"; then
     log "phase4 | ABORT: pre-boot audit does not match current Fastboot state ($expected)"
     exit 2
   fi
 done
 # Start the host-side PnP/CDC monitor before the one permitted boot command.
-WIN_ROOT=$(wslpath -w "$ROOT" | tr -d '\r')
+WIN_OUT_DIR=$(wslpath -w "$OUT_DIR" | tr -d '\r')
 WIN_MONITOR=$(wslpath -w "$ROOT/monitor_cdc.ps1" | tr -d '\r')
 MONITOR_SECONDS=$((RUN_SECONDS + 120))
 # Remove stale evidence so monitor_start can only come from this run.
-rm -f "$ROOT/usb-monitor.log" "$ROOT/cdc-meta.json" "$ROOT/cdc.log" "$ROOT/monitor-process.log"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$MONITOR_SECONDS" -OutDir "$WIN_ROOT" > "$ROOT/monitor-process.log" 2>&1 &
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$MONITOR_SECONDS" -OutDir "$WIN_OUT_DIR" > "$OUT_DIR/monitor-process.log" 2>&1 &
 MONITOR_PID=$!
 MONITOR_READY=0
 for _ in $(seq 1 30); do
@@ -184,7 +199,7 @@ capture_pstore_once() {
     sz=$(wc -c < "$out" | tr -d ' ')
     if [ "$sz" -eq 0 ]; then
       rm -f "$out"
-    elif [ -f "$ROOT/pstore-before/$e" ] && cmp -s "$ROOT/pstore-before/$e" "$out"; then
+    elif [ -f "$RUN_DIR/pstore-before/$e" ] && cmp -s "$RUN_DIR/pstore-before/$e" "$out"; then
       # Identical pre-boot pstore content is stale evidence, not a post-candidate marker.
       rm -f "$out"
     fi
@@ -292,7 +307,7 @@ fi
 # polling is not a substitute for PnP/CDC coverage.
 wait "$MONITOR_PID"
 MONITOR_RC=$?
-MONITOR_OK=$(python3 - "$ROOT/cdc-meta.json" "$MONITOR_SECONDS" <<'PY'
+MONITOR_OK=$(python3 - "$OUT_DIR/cdc-meta.json" "$MONITOR_SECONDS" <<'PY'
 import json, sys
 from pathlib import Path
 p=Path(sys.argv[1])
