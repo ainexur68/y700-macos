@@ -26,6 +26,24 @@ REQUIRED = [
     'tb321fuPkg/Drivers/Tb321fuRamoopsDxe/Tb321fuRamoopsDxe.inf',
 ]
 
+def finalize_uncompressed_boot_metadata(meta, payload: bytes, final_img: bytes, shim_len: int) -> dict:
+    """Describe the final uncompressed Android boot image, not its gzip precursor."""
+    if len(payload) <= 64 or payload[56:60] != b'ARMd':
+        raise ValueError('final BootShim/FD kernel payload is missing its ARM64 image header')
+    meta.update({
+        'kernel_sha256': hashlib.sha256(payload).hexdigest(),
+        'kernel_compression': 'none',
+        'append_dtb': False,
+        'shim_bytes': shim_len,
+        'text_offset': '0x0',
+        'arm64_flags': '0xa',
+        'signature_size': 0,
+        'image_bytes': len(final_img),
+        'image_sha256': hashlib.sha256(final_img).hexdigest(),
+    })
+    return meta
+
+
 UFS_REQUIRED = [
     'QcomPkg/Drivers/SmemDxe/SmemDxe.inf',
     'QcomPkg/Drivers/HWIODxe/HWIODxe.inf',
@@ -248,16 +266,7 @@ def main():
     boot_img.write_bytes(final_img)
     boot_json = output / 'boot.json'
     meta = json.loads(boot_json.read_text(encoding='utf-8')) if boot_json.is_file() else {}
-    meta.update({
-        'kernel_compression': 'none',
-        'append_dtb': False,
-        'shim_bytes': shim_len,
-        'text_offset': '0x0',
-        'arm64_flags': '0xa',
-        'signature_size': 0,
-        'image_bytes': len(final_img),
-        'image_sha256': hashlib.sha256(final_img).hexdigest(),
-    })
+    meta = finalize_uncompressed_boot_metadata(meta, payload, final_img, shim_len)
     (output / 'tb321fu-uefi-boot.json').write_text(json.dumps(meta, indent=2) + '\n', encoding='utf-8')
     if boot_json.is_file():
         boot_json.unlink()
