@@ -115,3 +115,26 @@ jobs:
           bash -n artifacts/tb321fu-s4/stage4_boot.sh
           bash -n scripts/fetch_upstreams.sh
           bash -n scripts/dump_backup_twrp.sh
+
+  windows-powershell-parse:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Parse unattended USB monitor
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD 'artifacts/tb321fu-s4/monitor_cdc.ps1'),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | Format-List *
+            exit 1
+          }
+          Write-Host 'PowerShell parser: PASS'
