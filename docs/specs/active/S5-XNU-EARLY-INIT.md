@@ -1,0 +1,65 @@
+# S5 — XNU early-init progression candidate
+
+状态：IN PROGRESS  
+优先级：P0  
+目标：在当前仓库 HEAD 上生成并验收一个可用于现场监督验证的 S5 progression 候选。此 Spec 的主机侧完成不代表 S5 设备验证通过。
+
+## 1. 目标与范围
+
+构建包含最新 TB321FU XNU early-init lossless stage patch 的 prelinked kernel，并生成与当前源码 commit 严格绑定的 S5 候选。候选必须移除旧 S4 自动 early-reset 语义，明确不预期进入 macOS 用户空间。
+
+本 Spec 包含源码、构建、打包、manifest、主机验证和候选审计。不包含本轮真机启动、分区写入或任何持久化设备变更。
+
+## 2. 需求
+
+- XNU patch stack 必须按仓库定义的顺序应用，包含 0032-tb321fu-xnu-lossless-s5-stages.patch。
+- prelinked kernel 的 source commit 必须等于生成候选时的仓库 HEAD；不得复用旧 S4 prelink。
+- 最终候选必须使用 s5-early-init-progression-candidate 语义，不包含任何 tb321fu-early-reset=*。
+- manifest 必须明确 macos_userspace_boot_expected=false、supervised_manual_recovery_required=true，并记录预期 progression marker：banner Y7XNULG1、armini 05、bsdini 06。
+- manifest 必须明确候选构建不等于设备操作或设备验证；device_operations=false、flash_performed=false、hardware_boot_verified=false。
+- 所有输入、工具版本、来源 commit、产物大小和 SHA-256 可追溯。
+
+## 3. 当前依据
+
+- 当前交接状态：S4 已有可复核设备证据；S5 尚无设备 marker。
+- HANDOFF.md 记录 XNU patch 0032、S5 manifest 约束、旧 S4 候选语义及下一步构建链。
+- docs/VALIDATION_MATRIX.md 定义 S4/S5 设备证据门槛。
+- 相关实现入口：port/tb321fu/patches/xnu/core/series、XNU early-minimal profile、prelink workflow、B3 candidate builder 与 candidate gate tests。
+
+以上是待在执行时重新核验的基线，不替代当前 HEAD、workflow 和产物的实际检查。
+
+## 4. 设计与失败行为
+
+1. 从最新 main 核对工作树、patch series、builder gate、workflow 输入及缓存来源。
+2. 检查当前 HEAD 对应 prelink 缓存；缓存必须能证明输入 commit 完全匹配。
+3. 缓存缺失或过期时，使用公开合法来源和可用 CI 构建当前 HEAD 所需输入；校验来源、版本和哈希。不得因资产体积本身停止。
+4. 构建 prelinked kernel，确认 patch stack 完整应用，并记录构建 run、source commit、工具链和产物哈希。
+5. 生成 S5 候选，运行所有相关 candidate gates、manifest verifier、patch-apply 与回归测试。
+6. 任一来源、commit、patch、marker、manifest 或哈希不一致时 fail closed；保留日志并修复根因，不得降级门禁。
+
+## 5. 实施任务
+
+- [ ] T1 核对最新 HEAD、工作树、patch series、workflow 和现有缓存。
+- [ ] T2 确保当前 HEAD 的 prelink kernel 构建成功，且 source commit 精确匹配。
+- [ ] T3 生成 S5 progression candidate，核对 manifest 和组件哈希。
+- [ ] T4 运行相关全量主机验收与 CI，保存 run、日志和 artifact 证据。
+- [ ] T5 审查候选及验收结果，更新 HANDOFF，并准备独立的现场监督验证步骤。
+
+## 6. 验收标准
+
+- [ ] XNU patch stack 在精确 pinned source 上完整 apply。
+- [ ] prelink 构建成功，kernel source commit 等于候选仓库 HEAD。
+- [ ] candidate builder 输出 S5 progression 语义，且不存在 tb321fu-early-reset=*。
+- [ ] manifest 的 marker、监督要求、userspace 预期和设备操作字段全部符合需求。
+- [ ] 所有相关测试/CI 实际通过；测试清单、退出码、workflow run 和产物 SHA-256 已记录。
+- [ ] 不存在旧 S4 artifact/prelink 被误用的路径。
+
+主机验收通过后，本 Spec 可标记 HOST PASS；只有取得 TB321FU 原始设备日志并复核 armini/bsdini marker，才能将设备验证标记 S5 PASS。
+
+## 7. 停止条件
+
+- 上游来源、许可证、工具版本或产物哈希无法确认。
+- 当前 HEAD 的 prelink source binding 不匹配。
+- 候选意外包含 early-reset 参数，或 manifest 语义不符。
+- 需要现场设备状态改变时，停止该设备步骤；先完成全部主机侧准备。真机验证须现场真人监督并满足当次操作授权。
+- 任何分区写入、擦除、切槽、GPT 修改或持久化恢复均不属于本 Spec。
