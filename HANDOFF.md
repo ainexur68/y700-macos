@@ -14,7 +14,7 @@
 
 ### XNU prelink
 
-- Artifact ZIP：`tb321fu-prelink-51475435831.zip`，38,? B（本机文件 SHA-256 `efcd25f28b72cf3849687302c25feb5ba4fa93613f0c8e33f0ae7fc9cea9e7e1`）。
+- Artifact ZIP：`tb321fu-prelink-51475435831.zip`，39,130,059 B（本机文件 SHA-256 `efcd25f28b72cf3849687302c25feb5ba4fa93613f0c8e33f0ae7fc9cea9e7e1`）。
 - 解压后 `kernel/kernel.macho`：143,278,080 B；SHA-256 `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f`。
 - Mach-O：magic `0xfeedfacf`，CPU `0x0100000c`，subtype `0xc0000002`（ARM64e），filetype `12`（`MH_FILESET`），95 个 load commands。
 - `build-result.json`：`stage=prelinked`、`prelink_skipped=false`、`hardware_boot_verified=false`、`usb_cdc_transport_linked=true`、`source_storage_linked=true`，**`live_log_linked=false`**。
