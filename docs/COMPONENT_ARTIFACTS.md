@@ -14,7 +14,7 @@ UEFI、XNU 内核、macOS 系统根镜像和可写 Data seed 分开保存、校�
 | uefi-fd | SILICIUM_UEFI.fd | 独立 UEFI 固件文件，作为诊断/重打包输入。 |
 | uefi-dtb | tb321fu-uefi-boot.dtb | UEFI 启动所需 DTB。 |
 | kernel | kernel/kernel.macho | 必须注明 native-only 或 prelinked；不能把两种阶段的内核当作可互换产物。 |
-| kernel-report | kernel/kernel.json | 必须与 kernel.macho 的字节数和 SHA-256 精确绑定；记录 mapping_complete、missing、stubbed、runtime_qualified 和 loadable。当前预链接器明确标记 runtime_qualified=false/loadable=false，不得解释为真机可加载。 |
+| kernel-report | kernel/kernel.json | 必须与 kernel.macho 的字节数和 SHA-256 精确绑定；记录 mapping_complete、missing、stubbed、kernelcache/native 输入哈希、missing_address_space、runtime_qualified 和 loadable。当前报告的 missing_address_space 为 `output collection`、reference_sha256 为空，并明确标记 runtime_qualified=false/loadable=false；不得解释为真机可加载。 |
 | system-root | userdata-root.img | 由 macOS IPSW 中 OS/SystemOS/App 等系统内容构成的根镜像。当前构建定义约 17.6 GB 输出；工作流按 HTTP range 读取约 13 GB IPSW 成员，不需要完整下载 25.3 GB IPSW。 |
 | data-seed | data.dbr | 可写 Data 卷的紧凑 DBRDISK1 seed，不是系统根镜像，也不是完整磁盘镜像。 |
 | adt | kernel.macho.adt | 与相应内核构建输入绑定的设备树/ADT。 |
@@ -113,7 +113,7 @@ python3 port/tb321fu/tools/component_bundle.py add --manifest .local/tb321fu/man
 - UEFI 工作流继续独立生成 UEFI 产物。
 - XNU 工作流继续独立生成内核产物；native-only 和 prelinked 阶段必须保留在版本/来源记录中。
 - macOS userdata 工作流继续独立生成 userdata-root.img 和 data.dbr。其 --os-image 参数允许复用已经提取的 OS disk image；后续应优先让本地缓存的已验证 OS 输入进入该流程，避免重复读取 IPSW。
-- CI artifacts 是短期传递物，不是用户的长期缓存。长期缓存由用户本地 .local/tb321fu/ 管理。
+- CI artifacts 是短期传递物，不是用户的长期缓存。B3 component-cache 工作流按成功 run 与未过期 artifact 动态解析 UEFI、prelinked XNU 和 Data seed 的精确 run ID，并把 run ID、来源 commit、字节数和 SHA-256 写入清单；UEFI 构建成功后自动触发缓存刷新。长期缓存由用户本地 .local/tb321fu/ 管理。
 - 最终 fastboot boot v4 候选打包器已支持直接读取组件清单，并在打包前校验七个组件及其构建 profile/类型。system-root 仍是独立系统卷资产，不被复制进 boot image。
 
 ## 验收标准
