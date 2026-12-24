@@ -158,6 +158,8 @@ try {
     if ($sw.Elapsed.TotalSeconds -lt ($Seconds - 2)) {
         throw "monitor ended before required coverage: elapsed=$($sw.Elapsed.TotalSeconds)"
     }
+    if ($pnpSnapshots -lt 2) { throw "insufficient PnP snapshots: $pnpSnapshots" }
+    if ($loopErrors -ne 0) { throw "monitor had $loopErrors sampling errors; coverage is not complete" }
     $meta.status = 'COMPLETED'
     $meta.coverage_complete = $true
 } catch {
