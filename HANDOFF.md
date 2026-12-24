@@ -14,7 +14,9 @@
 
 - 首个可观测故障：镜像跳转后静默挂起且无有界自动复位。B3 final 候选 `boot_args`（979 B）缺少早期诊断候选均携带的 `tb321fu-early-reset=2`，同时保留 `disable-watchdogd=1`；`auto_recovery_contract=HOST-SOURCE PASS` 仅检查 5 个源码文件存在，未检查有效启动参数是否真正使能 PSCI SYSTEM_RESET 检查点。
 - 修复（独立 commit）：`port/tb321fu/board.toml` 恢复 `tb321fu-early-reset=2`（1001 B < 1020 B）；`.github/workflows/b3-final-candidate.yml` 加入 `board.toml` 触发路径；`scripts/build_boot_payload_candidate.py` 的 `verify_final_b3_gates()` 强制校验 `tb321fu-early-reset=1|2` 与长度预算，升级 `auto_recovery_contract=PASS`；`tests/test_b3_candidate_gates.py` 与 `tests/test_project_live_fdt_adt.py` 增加正/负向回归测试。
-- 主机验证：`python3 -m unittest discover -s tests` → 73/73 OK；`python3 -m unittest tests.test_b3_candidate_gates -v` → 5/5 OK。CI 重建结果见本提交对应的 Actions run。
+- 主机验证：`python3 -m unittest discover -s tests` → 73/73 OK；`python3 -m unittest tests.test_b3_candidate_gates -v` → 5/5 OK。
+- CI 验证（commit `03e5fae`）：Preflight run `51515625878` completed/success；B3 final run `51515625906` completed/success；UEFI Build run `51515626104` completed/success。
+- 新 B3 final 候选：artifact `17740075370`（`tb321fu-b3-final-51515625906`），`tb321fu-boot-v4-embedded-payload.img` 40,943,616 B，SHA-256 `76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759`；boot_args 1001 B 含 `tb321fu-early-reset=2`，`auto_recovery_contract=PASS`，8/8 独立复核通过（见 `artifacts/tb321fu-s4/next-candidate-verification.json`）。**该候选尚未上机。**
 
 ## 证据位置
 

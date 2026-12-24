@@ -1,0 +1,36 @@
+{
+  "run_id": 51515625906,
+  "artifact_id": 17740075370,
+  "artifact_name": "tb321fu-b3-final-51515625906",
+  "artifact_bytes": 114491850,
+  "image_bytes": 40943616,
+  "image_sha256": "76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759",
+  "boot_args_bytes": 1001,
+  "boot_args_early_reset": [
+    "tb321fu-early-reset=2"
+  ],
+  "gates": {
+    "a2_live_fdt_adt": "PASS",
+    "b1_b2_xnu_markers": "PASS",
+    "prelinked_kernel": "PASS",
+    "auto_recovery_contract": "PASS",
+    "auto_recovery_boot_arg": "tb321fu-early-reset=2",
+    "live_fdt_sha256": "92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7",
+    "adt_sha256": "ecb4b870b6ac2e17fd7f63b763968cc8e7cc0c44daad12e9acf02045a64445c2",
+    "dram_base": "0x8c0000000",
+    "dram_size": "0x240000000",
+    "window_size": "0x240000000"
+  },
+  "checks": {
+    "size_under_96mib": true,
+    "boot_v4": true,
+    "ramdisk_size_0": true,
+    "sha256_matches_manifest": true,
+    "gates_pass": true,
+    "bounded_auto_reset_arg": true,
+    "boot_args_under_1020": true,
+    "provisional_false": true
+  },
+  "all_pass": true,
+  "device_status": "NOT BOOTED (device USB-offline from prior attempt)"
+}

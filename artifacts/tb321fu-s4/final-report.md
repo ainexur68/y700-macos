@@ -43,7 +43,8 @@
 | 临时启动 | `fastboot boot <candidate>` | 接受镜像，rc=0 |
 | 启动后观测 | 900 s 被动轮询 ADB/Fastboot + Windows PnP/CDC 监听 | 04:51:21Z 起 USB 离线，无任何日志与自动恢复 |
 | 主机回归测试 | `python3 -m unittest discover -s tests` | 73/73 OK |
-| CI 重建与验证 | 见 HANDOFF.md 中最新的 Actions run 结果 | 以实际 CI 状态为准 |
+| CI 重建与验证 | commit `03e5fae` 触发的 Preflight `51515625878`、B3 final `51515625906`、UEFI Build `51515626104` | 三项均 `completed / success` |
+| 新候选独立复核 | `verify_next_candidate.py`（artifact `17740075370`） | 8/8 PASS：40,943,616 B，SHA-256 `76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759`，boot_args 1001 B 含 `tb321fu-early-reset=2`；**未上机** |
 
 ## 6. 证据与隐私
 
