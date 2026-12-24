@@ -20,6 +20,12 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertIn('kill "$MONITOR_PID"', script)
         self.assertIn('wait "$MONITOR_PID"', script)
 
+    def test_stale_monitor_markers_are_removed_before_launch(self):
+        script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
+        cleanup = script.index('rm -f "$ROOT/usb-monitor.log"')
+        launch = script.index("powershell.exe -NoProfile")
+        self.assertLess(cleanup, launch)
+
     def test_monitor_starts_before_the_single_boot_command(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
         self.assertLess(script.index('powershell.exe -NoProfile'), script.index('"$FB" boot "$WIN_IMAGE"'))
