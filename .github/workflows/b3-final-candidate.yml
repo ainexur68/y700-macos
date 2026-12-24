@@ -63,7 +63,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           TRIGGER_CACHE_RUN_ID: ${{ github.event.workflow_run.id }}
           TRIGGER_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          INPUT_CACHE_RUN_ID: ${{ steps.resolve_cache.outputs.run_id }}
+          INPUT_CACHE_RUN_ID: ${{ inputs.component_cache_run_id }}
         shell: bash
         run: |
           set -euo pipefail
@@ -112,7 +112,7 @@ jobs:
 
       - name: Validate component-cache selector
         env:
-          CACHE_RUN_ID: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.component_cache_run_id }}
+          CACHE_RUN_ID: ${{ steps.resolve_cache.outputs.run_id }}
         run: |
           set -euo pipefail
           [[ "$CACHE_RUN_ID" =~ ^[0-9]+$ ]]
@@ -120,10 +120,10 @@ jobs:
       - name: Download verified base component cache
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ${{ format('tb321fu-b3-component-cache-{0}', github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.component_cache_run_id) }}
+          name: ${{ steps.resolve_cache.outputs.artifact_name }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.id || inputs.component_cache_run_id }}
+          run-id: ${{ steps.resolve_cache.outputs.run_id }}
           path: .work/components
 
       - name: Assemble input bundle from pinned repository copies
