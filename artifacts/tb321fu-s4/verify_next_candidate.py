@@ -29,7 +29,7 @@ def main():
         "all_pass": report["all_pass"],
         "device_status": "NOT BOOTED (host-only verification)",
     }
-    OUT.write_text(json.dumps(summary, indent=2) + "\\n", encoding="utf-8")
+    OUT.write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(summary, indent=2))
     if not report["all_pass"]:
         raise SystemExit(1)
