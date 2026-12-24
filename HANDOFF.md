@@ -1,3 +1,29 @@
+# 最新执行更新（2026-12-24 15:25 +0800）— 可移植恢复夹具安全状态机
+
+> 本节优先于下方历史快照。本轮只新增可移植 C 状态机、host fake HAL 测试、CI 和设计说明；未接实体控制器、未连接 TB321FU、未执行设备命令或分区写入。
+
+## 本轮变更
+
+- 新增 `tools/recovery_fixture/recovery_fixture_safety_core.h` 与 `safety_core.c`：定义可移植恢复夹具安全状态机。初始化尝试释放全部按键并隔离 USB；按键白名单仅 Power / Volume+；单次软件脉冲上限 1500 ms；按键动作必须在 USB 隔离时执行；USB 重连前必须全部释放。
+- 加入 5 秒主机命令心跳超时和 HAL 故障锁存；异常时尝试释放全部按键并隔离 USB，故障锁存后拒绝新命令。
+- 新增 `tools/recovery_fixture/test_safety_core.c` 9 项 host fake HAL 测试，并接入 Ubuntu Preflight 的 ASan/UBSan 编译运行。
+- 更新 `docs/RECOVERY_CONTROLLER_CONTRACT.md`，明确 MCU 软件 tick 不能替代独立硬件单稳态/看门狗；必须验证 MCU 卡死、断电、主机失联时按键释放，以及 VBUS 限流/反向电流保护。
+- PR #6 已合并：`e0f36b8f2dcafc8b8966c953526d274de8f7074b`。最终 PR head `535fa08e1d0c340435d8c7ca32164d748f5a0a63` 的 Preflight run `51533954625` SUCCESS，Ubuntu Preflight 和 Windows PowerShell parser 均通过。
+- 首轮 run `51533839655` 因 CI YAML 编译命令续行包含双反斜杠而失败；已改为单行编译命令，后续完整 run 通过。未删除或跳过测试。
+
+## 当前事实状态
+
+- 软件侧已具备 Python trace 结构校验与 C 安全状态机参考实现，但仅用 host fake HAL 验证；没有实体控制器适配器、MCU 固件移植、硬件单稳态、USB VBUS 电路或真机预检。
+- C host PASS 不代表按键、电源、USB 隔离在真实硬件上可用。软件 watchdog 也不能保证 MCU 卡死时释放实体按键。
+- S2/S3/S4 仍 NOT VERIFIED；真实独立恢复通道未预检前，stage2/stage4 保持 BLOCKED。
+- 没有运行 ADB/Fastboot，没有执行 fastboot boot，没有分区写入、擦除或切槽。
+
+## 唯一下一步
+
+基于已定的安全状态机，研究并选定可采购的 MCU/USB 隔离/实体按键执行器/独立硬件单稳态组合；先完成电气与失效安全审查，再写具体 MCU HAL，不能先把 fake HAL 当成真实控制器。
+
+---
+
 # 最新执行更新（2026-12-24 15:15 +0800）— 主机恢复控制器契约与 CI 回归
 
 > 本节优先于下方历史快照。本轮仅新增主机侧协议结构校验、测试和文档；没有控制器硬件，没有连接或操作 TB321FU，没有执行任何设备命令或分区写入。
