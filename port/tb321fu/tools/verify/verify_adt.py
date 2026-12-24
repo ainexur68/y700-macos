@@ -218,7 +218,12 @@ def inspect_cpu_topology(cpus_node: tuple[dict[str, bytes], list[Any]] | None) -
     return summary, failures
 
 
-def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_compatible: str | None = "K114cAP") -> dict[str, Any]:
+def inspect_adt(
+    blob: bytes,
+    require_model: str | None = "Mac17,11",
+    require_compatible: str | None = "K114cAP",
+    expected_memory_contract: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     root_props, children = parse_adt(blob)
     model = decode_cstr(root_props.get("model", b""))
     compatible = decode_cstr_list(root_props.get("compatible", b""))
@@ -262,6 +267,82 @@ def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_com
         chosen_props: dict[str, bytes] = {}
     else:
         chosen_props = chosen_node[0]
+
+    memory_contract: dict[str, Any] | None = None
+    if expected_memory_contract is not None:
+        memory_contract = {"passed": True}
+
+        def memory_fail(message: str) -> None:
+            failures.append(message)
+            memory_contract["passed"] = False
+
+        def chosen_u64(prop: str) -> int | None:
+            raw = chosen_props.get(prop)
+            if raw is None:
+                memory_fail(f"/chosen missing required {prop}")
+                return None
+            if len(raw) != 8:
+                memory_fail(f"/chosen/{prop} must be 8 bytes; got {len(raw)}")
+                return None
+            return struct.unpack("<Q", raw)[0]
+
+        for prop, expected_key in (
+            ("dram-base", "dram_base"),
+            ("dram-size", "dram_size"),
+            ("darwinboot-memory-size", "darwinboot_memory_size"),
+        ):
+            actual = chosen_u64(prop)
+            expected = expected_memory_contract.get(expected_key)
+            if actual is not None and expected is not None and actual != int(expected):
+                memory_fail(
+                    f"/chosen/{prop}=0x{actual:x} differs from expected 0x{int(expected):x}"
+                )
+            if actual is not None:
+                memory_contract[expected_key] = hex(actual)
+
+        if len(chosen_props.get("random-seed", b"")) != 256:
+            memory_fail("/chosen/random-seed must contain exactly 256 bytes")
+        else:
+            memory_contract["random_seed_bytes"] = 256
+
+        for prop, expected_key in (
+            ("darwinboot-memory-excluded", "excluded_ranges_slots"),
+            ("darwinboot-memory-outside", "outside_ranges_slots"),
+        ):
+            slots = int(expected_memory_contract.get(expected_key, 0))
+            raw = chosen_props.get(prop)
+            expected_bytes = slots * 16
+            if slots < 1 or raw is None or len(raw) != expected_bytes or any(raw):
+                memory_fail(
+                    f"/chosen/{prop} must be a zeroed {expected_bytes}-byte table ({slots} slots)"
+                )
+            else:
+                memory_contract[f"{expected_key}_bytes"] = len(raw)
+
+        reserved = expected_memory_contract.get("outside_reserved", [])
+        expected_reserved = b"".join(
+            struct.pack("<QQ", int(base), int(size)) for base, size in reserved
+        )
+        actual_reserved = chosen_props.get("darwinboot-memory-outside-kept", b"")
+        if actual_reserved != expected_reserved:
+            memory_fail(
+                "/chosen/darwinboot-memory-outside-kept differs from board.toml reserved ranges"
+            )
+        else:
+            memory_contract["outside_reserved_count"] = len(reserved)
+            memory_contract["outside_reserved_bytes"] = len(actual_reserved)
+
+        memory_map_node = None
+        if chosen_node is not None:
+            memory_map_node = next(
+                (child for child in chosen_node[1] if node_name(child) == "memory-map"), None
+            )
+        if expected_memory_contract.get("packed_data_ramdisk", False):
+            packed = memory_map_node[0].get("PackedRAMDisk") if memory_map_node else None
+            if packed is None or len(packed) != 16 or any(packed):
+                memory_fail("/chosen/memory-map/PackedRAMDisk must be a zeroed 16-byte entry")
+            else:
+                memory_contract["packed_data_ramdisk"] = True
 
     # Require an explicit owned-memory window and reject both the historical
     # 2 GiB fallback and the untrusted 768 GiB DRAM placeholder.
@@ -347,6 +428,7 @@ def inspect_adt(blob: bytes, require_model: str | None = "Mac17,11", require_com
         "window_size": hex(window_size) if window_size is not None else None,
         "dram_base": hex(dram_base) if dram_base is not None else None,
         "dram_size": hex(dram_size) if dram_size is not None else None,
+        "memory_contract": memory_contract,
         "arm_io_ranges_has_0x17000000": ranges_has_gic,
         "intc": intc_summary,
         "cpu_topology": cpu_summary,
