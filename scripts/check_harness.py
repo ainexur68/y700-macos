@@ -31,8 +31,8 @@ def main() -> int:
     # Keep the public project introduction separate from normative agent policy.
     readme = read("README.md")
     require("## 项目目标" in readme and "## 技术来源" in readme
-            and "## 开发状态" in readme,
-            "README.md must describe project goals, technical sources, and status")
+            and "## 文档导航" in readme and "HANDOFF.md" in readme,
+            "README.md must describe project goals, technical sources, and navigate to live status")
     require("Task ID" not in readme and "git status --short" not in readme
             and "worktree" not in readme.lower(),
             "README.md must not contain agent task-execution procedures")
