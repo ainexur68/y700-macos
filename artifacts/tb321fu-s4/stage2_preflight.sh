@@ -6,7 +6,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 ADB="${ADB:-/mnt/g/dev-tools/platform-tools/adb.exe}"
 FB="${FB:-/mnt/g/dev-tools/platform-tools/fastboot.exe}"
-LOGF="$ROOT/operations.log"
 REDDOT='<REDACTED_SERIAL>'
 
 now() { date -u +%FT%TZ; }
@@ -14,7 +13,11 @@ log() { printf '%s | %s\n' "$(now)" "$*" >> "$LOGF"; }
 redact() { sed -E "s/[A-Za-z0-9]{8,16}([[:space:]]*(device|fastboot|recovery|sideload|unknown))/$REDDOT\1/g; s/(serialno|pserialno)[: ]+[^[:space:]]+/\1: $REDDOT/Ig"; }
 clean() { tr -d '\r' | sed -e 's/[[:space:]]*$//'; }
 
-cd "$ROOT"
+RUN_TAG=$(date -u +%Y%m%dT%H%M%SZ)
+RUN_DIR="$ROOT/runs/$RUN_TAG"
+mkdir -p "$RUN_DIR"
+LOGF="$RUN_DIR/operations.log"
+cd "$RUN_DIR"
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
 EXPECTED_SHA=72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee
 EXPECTED_SIZE=40943616
@@ -94,7 +97,7 @@ if [ "$dev_count" -eq 1 ]; then
     exit 3
   fi
   # Preserve pre-candidate pstore for stale-versus-new marker comparison.
-  PSTORE_BEFORE="$ROOT/pstore-before"
+  PSTORE_BEFORE="$RUN_DIR/pstore-before"
   mkdir -p "$PSTORE_BEFORE"
   : > "$PSTORE_BEFORE/manifest.txt"
   PSTORE_ENTRIES=$("$ADB" -s "$SERIAL" shell 'ls -1 /sys/fs/pstore' 2>/dev/null | clean || true)
