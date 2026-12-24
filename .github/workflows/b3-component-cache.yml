@@ -131,11 +131,11 @@ jobs:
             --profile macos-27.3-26C5035r \
             --source-commit b50526c911fb89927323e46ab299d36e15ba4c10 \
             --artifact-type prelinked
-          python3 "$TOOL" add --manifest "$MANIFEST" \\
-            --file .work/components/prelink/kernel/kernel.json \\
-            --name kernel-report --version run-51475435831 --board tb321fu \\
-            --profile macos-27.3-26C5035r \\
-            --source-commit b50526c911fb89927323e46ab299d36e15ba4c10 \\
+          python3 "$TOOL" add --manifest "$MANIFEST" \
+            --file .work/components/prelink/kernel/kernel.json \
+            --name kernel-report --version run-51475435831 --board tb321fu \
+            --profile macos-27.3-26C5035r \
+            --source-commit b50526c911fb89927323e46ab299d36e15ba4c10 \
             --artifact-type prelink-report
           python3 "$TOOL" add --manifest "$MANIFEST" \
             --file .work/components/seed/data.dbr \
