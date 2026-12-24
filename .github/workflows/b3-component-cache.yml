@@ -9,9 +9,18 @@ on:
       - 'scripts/build_vendor_boot_b.py'
       - 'scripts/prepare_b3_local_inputs.py'
       - 'scripts/verify_b3_input_bundle.py'
+      - 'scripts/fdt_dump.py'
+      - 'scripts/project_live_fdt_adt.py'
+      - 'port/tb321fu/tools/verify/verify_adt.py'
+      - 'port/tb321fu/tools/verify/check_adt_identity.py'
+      - '.github/workflows/b3-component-cache.yml'
+      - '.github/workflows/b3-final-candidate.yml'
       - 'inputs/b3/**'
   workflow_run:
-    workflows: ["TB321FU UEFI Build"]
+    workflows:
+      - "TB321FU UEFI Build"
+      - "TB321FU macOS 27 kernel"
+      - "TB321FU macOS 27 Data seed and userdata root image"
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -55,7 +64,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           TRIGGER_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
-          TRIGGER_UEFI_RUN_ID: ${{ github.event.workflow_run.id }}
+          TRIGGER_WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
+          TRIGGER_RUN_ID: ${{ github.event.workflow_run.id }}
           INPUT_UEFI_RUN_ID: ${{ inputs.uefi_run_id }}
           INPUT_PRELINK_RUN_ID: ${{ inputs.prelink_run_id }}
           INPUT_DATA_SEED_RUN_ID: ${{ inputs.data_seed_run_id }}
@@ -63,7 +73,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" == "workflow_run" && "$TRIGGER_CONCLUSION" != "success" ]]; then
-            echo "Triggered UEFI build did not succeed: $TRIGGER_CONCLUSION" >&2
+            echo "Triggered component build did not succeed: $TRIGGER_CONCLUSION" >&2
             exit 1
           fi
 
@@ -98,13 +108,40 @@ jobs:
             return 1
           }
 
+          artifact_exists_for_run() {
+            local run_id="$1" artifact_name="$2"
+            gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/artifacts" \
+              | jq -e --arg name "$artifact_name" \
+                  '.artifacts[]? | select(.name == $name and .expired == false)' >/dev/null
+          }
+
           uefi_preferred=""
+          prelink_preferred=""
+          seed_preferred=""
           if [[ "$EVENT_NAME" == "workflow_run" ]]; then
-            uefi_preferred="$TRIGGER_UEFI_RUN_ID"
+            case "$TRIGGER_WORKFLOW_NAME" in
+              "TB321FU UEFI Build")
+                uefi_preferred="$TRIGGER_RUN_ID"
+                ;;
+              "TB321FU macOS 27 kernel")
+                if artifact_exists_for_run "$TRIGGER_RUN_ID" "tb321fu-prelink-$TRIGGER_RUN_ID"; then
+                  prelink_preferred="$TRIGGER_RUN_ID"
+                fi
+                ;;
+              "TB321FU macOS 27 Data seed and userdata root image")
+                if artifact_exists_for_run "$TRIGGER_RUN_ID" "tb321fu-data-seed-$TRIGGER_RUN_ID"; then
+                  seed_preferred="$TRIGGER_RUN_ID"
+                fi
+                ;;
+              *)
+                echo "Unexpected component workflow_run source: $TRIGGER_WORKFLOW_NAME" >&2
+                exit 1
+                ;;
+            esac
           fi
           uefi="$(resolve_artifact uefi.yml tb321fu-uefi "$INPUT_UEFI_RUN_ID" "$uefi_preferred")"
-          prelink="$(resolve_artifact macos-kernel.yml tb321fu-prelink "$INPUT_PRELINK_RUN_ID" "")"
-          seed="$(resolve_artifact macos-userdata.yml tb321fu-data-seed "$INPUT_DATA_SEED_RUN_ID" "")"
+          prelink="$(resolve_artifact macos-kernel.yml tb321fu-prelink "$INPUT_PRELINK_RUN_ID" "$prelink_preferred")"
+          seed="$(resolve_artifact macos-userdata.yml tb321fu-data-seed "$INPUT_DATA_SEED_RUN_ID" "$seed_preferred")"
 
           IFS='|' read -r UEFI_RUN_ID UEFI_ARTIFACT_NAME UEFI_ARTIFACT_ID UEFI_SOURCE_COMMIT <<<"$uefi"
           IFS='|' read -r PRELINK_RUN_ID PRELINK_ARTIFACT_NAME PRELINK_ARTIFACT_ID PRELINK_SOURCE_COMMIT <<<"$prelink"
