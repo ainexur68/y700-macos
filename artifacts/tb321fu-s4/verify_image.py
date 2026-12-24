@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Independent host-side verification of the B3 final candidate image."""
+"""Independent host-side verification of the current B3 early-entry diagnostic image."""
 import hashlib
 import json
 import os
@@ -11,30 +11,38 @@ EXTRACT = os.path.join(ROOT, "artifact-extract")
 IMG = os.path.join(EXTRACT, "candidate", "tb321fu-boot-v4-embedded-payload.img")
 MANIFEST = os.path.join(EXTRACT, "candidate", "manifest.json")
 COMPONENTS = os.path.join(EXTRACT, "components", "component-manifest.json")
+
+EXPECTED_RUN_ID = 51562344767
+EXPECTED_ARTIFACT_ID = 17758965821
+EXPECTED_ARTIFACT_NAME = "tb321fu-b3-final-51562344767"
 EXPECTED_SIZE = 40943616
-EXPECTED_SHA = "2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463"
+EXPECTED_SHA = "72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee"
 
 
-def sha256_file(path):
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
 
 
 def main():
-    data = open(IMG, "rb").read()
+    with open(IMG, "rb") as stream:
+        data = stream.read()
     size = len(data)
-    digest = hashlib.sha256(data).hexdigest()
+    digest = sha256_bytes(data)
     magic, kernel_size, ramdisk_size, os_version, header_size = struct.unpack_from("<8sIIII", data, 0)
     header_version = struct.unpack_from("<I", data, 40)[0]
-    cmdline = data[64:64 + 512].split(b"\0", 1)[0].decode("utf-8", errors="replace")
-    manifest = json.load(open(MANIFEST, encoding="utf-8"))
-    components = json.load(open(COMPONENTS, encoding="utf-8"))
+    cmdline = data[64:64 + 512].split(b"\\0", 1)[0].decode("utf-8", errors="replace")
+    with open(MANIFEST, encoding="utf-8") as stream:
+        manifest = json.load(stream)
+    with open(COMPONENTS, encoding="utf-8") as stream:
+        components = json.load(stream)
+
     embed = manifest["embed_candidate"]
-    payload_sha = hashlib.sha256(data[4096 + embed["payload_offset_in_kernel"]:
-                                      4096 + embed["payload_offset_in_kernel"] + embed["payload_bytes"]]).hexdigest()
+    payload_start = 4096 + embed["payload_offset_in_kernel"]
+    payload_end = payload_start + embed["payload_bytes"]
+    payload_sha = sha256_bytes(data[payload_start:payload_end])
+    args = manifest["payload"]["boot_args"]
+    gates = manifest["gates"]
+    checkpoint = manifest["early_reset_checkpoint"]
 
     checks = {
         "file_exists": os.path.isfile(IMG),
@@ -47,25 +55,45 @@ def main():
         "kernel_size_matches_manifest": kernel_size == embed["kernel_size"],
         "manifest_sha256_matches_image": embed["sha256"] == digest,
         "manifest_bytes_matches_image": embed["bytes"] == size,
-        "manifest_stage_final": manifest["stage"] == "b3-final-host-verified-candidate",
+        "manifest_stage_diagnostic": manifest["stage"] == "b3-early-entry-diagnostic-candidate",
+        "candidate_purpose_early_entry": manifest["candidate_purpose"] == "early-entry-diagnostic",
+        "candidate_class_not_userspace_boot": manifest["candidate_class"] == "host-verified-early-entry-diagnostic-not-userspace-boot",
+        "macos_userspace_not_expected": manifest["macos_userspace_boot_expected"] is False,
+        "device_boot_not_automatically_allowed": manifest["device_boot_allowed"] is False,
+        "no_device_operation_recorded": manifest["device_operations"] is False,
+        "no_flash_recorded": manifest["flash_performed"] is False,
+        "hardware_not_claimed_verified": manifest["hardware_boot_verified"] is False,
         "manifest_provisional_false": manifest["provisional"] is False,
         "manifest_provisional_blockers_empty": manifest["provisional_blockers"] == [],
         "payload_sha256_matches_manifest": payload_sha == embed["payload_sha256"],
         "headroom_under_96mib": embed["headroom_to_96mib"] == 100663296 - size and embed["headroom_to_96mib"] > 0,
-        "boot_args_under_1020": manifest["payload"]["boot_args_bytes"] < 1020,
-        "gates_all_pass": all(str(manifest["gates"][k]) in ("PASS", "HOST-SOURCE PASS")
-                              for k in ("a2_live_fdt_adt", "b1_b2_xnu_markers", "prelinked_kernel", "auto_recovery_contract")),
-        "component_board_tb321fu": components.get("manifest", components).get("board") == "tb321fu" if "manifest" in components else components.get("board") == "tb321fu",
+        "boot_args_under_1020": len(args.encode()) < 1020 and manifest["payload"]["boot_args_bytes"] == len(args.encode()),
+        "boot_arg_early_reset_exactly_once": args.split().count("tb321fu-early-reset=2") == 1,
+        "checkpoint_manifest_matches": checkpoint == {
+            "boot_arg": "tb321fu-early-reset=2",
+            "stage": "immediately-after-kprint-marker",
+            "action": "PSCI_SYSTEM_RESET",
+            "macos_userspace_boot_expected": False,
+        },
+        "gate_live_fdt_adt_pass": gates.get("a2_live_fdt_adt") == "PASS",
+        "gate_xnu_markers_pass": gates.get("b1_b2_xnu_markers") == "PASS",
+        "gate_prelinked_kernel_pass": gates.get("prelinked_kernel") == "PASS",
+        "gate_early_reset_checkpoint_pass": gates.get("early_reset_checkpoint_contract") == "PASS",
+        "gate_boot_arg_matches": gates.get("early_reset_checkpoint_boot_arg") == "tb321fu-early-reset=2",
+        "component_board_tb321fu": components.get("board") == "tb321fu",
     }
     result = {
         "timestamp_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "artifact_id": 17736846204,
-        "artifact_name": "tb321fu-b3-final-51507930134",
+        "run_id": EXPECTED_RUN_ID,
+        "artifact_id": EXPECTED_ARTIFACT_ID,
+        "artifact_name": EXPECTED_ARTIFACT_NAME,
         "image_path": "artifacts/tb321fu-s4/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img",
         "expected_size": EXPECTED_SIZE,
         "actual_size": size,
         "expected_sha256": EXPECTED_SHA,
         "actual_sha256": digest,
+        "candidate_purpose": manifest["candidate_purpose"],
+        "macos_userspace_boot_expected": manifest["macos_userspace_boot_expected"],
         "boot_v4_header": {
             "magic": magic.decode("ascii"),
             "kernel_size": kernel_size,
@@ -75,18 +103,19 @@ def main():
             "header_version": header_version,
             "cmdline": cmdline,
         },
-        "manifest_gates": manifest["gates"],
-        "manifest_payload": {k: manifest["payload"].get(k) for k in
-                             ("boot_args_bytes", "checks", "adt_sha256", "kernel_sha256", "seed_sha256") if k in manifest["payload"]},
-        "input_hashes": manifest["inputs"],
+        "early_reset_checkpoint": checkpoint,
+        "manifest_gates": gates,
+        "component_manifest": components,
         "checks": checks,
         "all_pass": all(checks.values()),
+        "device_status": "NOT CHECKED by this host-only verifier",
     }
     out = os.path.join(ROOT, "image-verification.json")
-    with open(out, "w", encoding="utf-8") as f:
-        json.dump(result, f, indent=2)
-        f.write("\n")
-    print(json.dumps({"all_pass": result["all_pass"], "checks": checks, "cmdline": cmdline}, indent=2))
+    with open(out, "w", encoding="utf-8") as stream:
+        json.dump(result, stream, indent=2)
+        stream.write("\\n")
+    print(json.dumps({"all_pass": result["all_pass"], "checks": checks,
+                      "image_sha256": digest, "cmdline": cmdline}, indent=2))
     if not result["all_pass"]:
         raise SystemExit(1)
 
