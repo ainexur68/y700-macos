@@ -3,7 +3,12 @@ from __future__ import annotations
 import hashlib, json, tempfile, unittest
 from pathlib import Path
 from scripts import build_vendor_boot_b, fdt_dump
-from scripts.verify_b3_input_bundle import validate_bundle
+from scripts.verify_b3_input_bundle import (
+    LOCAL_EDL_PINNED_SHA256,
+    LOCAL_EDL_SOURCE,
+    validate_bundle,
+    verify_local_edl_provenance,
+)
 
 STOCK_BYTES = 100_663_296
 BUILD = "TB321FU_CN_OPEN_USER_Q00002.0_W_ZUI_17.5.10.184_ST_260208"
@@ -95,6 +100,31 @@ class B3InputBundleTests(unittest.TestCase):
         manifest["stock_vendor_boot_source"] = "https://example.invalid/vendor_boot.zip"
         self.manifest_path.write_text(json.dumps(manifest))
         with self.assertRaisesRegex(ValueError, "not allow-listed"):
+            validate_bundle(self.root)
+
+    def test_pinned_local_edl_provenance_matches_repo_checksums(self) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        self.assertIn(
+            f"{LOCAL_EDL_PINNED_SHA256}  partitions/vendor_boot_b.img",
+            (repo_root / "docs/b3-stock-vendor-boot.sha256").read_text(encoding="utf-8").splitlines())
+        provenance = verify_local_edl_provenance(repo_root, LOCAL_EDL_PINNED_SHA256)
+        self.assertEqual(provenance["source_type"], "local-edl-backup")
+        self.assertEqual(provenance["pinned_sha256"], LOCAL_EDL_PINNED_SHA256)
+        with self.assertRaisesRegex(ValueError, "on-chip-verified EDL backup"):
+            verify_local_edl_provenance(repo_root, "0" * 64)
+
+    def test_local_edl_source_requires_pinned_stock_hash(self) -> None:
+        manifest = json.loads(self.manifest_path.read_text())
+        manifest["stock_vendor_boot_source"] = LOCAL_EDL_SOURCE
+        self.manifest_path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "on-chip-verified EDL backup"):
+            validate_bundle(self.root)
+
+    def test_unknown_local_source_is_rejected(self) -> None:
+        manifest = json.loads(self.manifest_path.read_text())
+        manifest["stock_vendor_boot_source"] = "local-edl-backup:unreviewed/SHA256SUMS.txt#vendor_boot_b.img"
+        self.manifest_path.write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "HTTPS URL or pinned local EDL backup"):
             validate_bundle(self.root)
 
 if __name__ == "__main__":

@@ -1,3 +1,38 @@
+# 最新执行更新（2026-12-24 12:05 +0800）
+
+> 本节优先于下方历史快照。B3 final 所需的三项原厂输入已从本机找回并完成主机侧 fail-closed 校验。
+
+## 状态与基线
+
+- 状态：**PASS（主机侧输入找回与校验）**。B3 final 候选构建、Actions artifact 上传与 S4 真机启动仍未验证。
+- 起始基线：`main` HEAD `68c90b791bcaf048a4507a20f6043a550f6ce648`；本轮为单一 commit，未连接/重启/操作设备，未写入分区。
+- 工作树注意：`port/tb321fu/profiles/xnu-early-minimal/scripts` 是 WSL UNC 环境下失效的 symlink（mode 120000），`git status` 显示 `M`；该状态为既有环境差异，本轮未触碰、未清理，仅按显式路径暂存本次改动。
+
+## 找回的三项输入（均按 `.gitignore` 留在本地，不提交二进制）
+
+| 角色 | 本地路径 | 字节 | SHA-256 |
+| --- | --- | ---: | --- |
+| 原厂 `vendor_boot_b` | `backups/TB321FU-ZUXOS-1.5.10.184/partitions/vendor_boot_b.img` | 100,663,296 | `90139c39e03e6c5d277789e2aa7f1748ebd14e1a82bdd40b5f80513971f4d3b3` |
+| 原厂 live-FDT capture | `inputs/livefdt/tb321fu-live-r1.y7fdt` | 1,023,761 | `6d507a2e0e0e25bcd1013ab85186e755b476b7f96674f73e925ece808c00cc2a` |
+| 匹配 CNTFRQ JSON | `inputs/livefdt/tb321fu-cntfrq-r1.json` | 197 | `d2cefdb0ed3196b5c2a1dca422296be2a6bbf0eaefc91e91e7dda62ddfb28a6a` |
+
+- `backups/TB321FU-ZUXOS-1.5.10.184/SHA256SUMS.txt` 全部 110 项 `sha256sum -c` 通过（9008 EDL 片上硬件校验），其中 `partitions/vendor_boot_b.img` 与上述 SHA-256 一致；头为 `VNDRBOOT` v4 / 4096 页 / 96 MiB。
+- `tb321fu-live-r1.y7fdt` 解包后 FDT 为 `1,023,697 B`，SHA-256 `92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7`，含 14 个启用 memory bank 与有效 8 核 MPIDR 拓扑；`tb321fu-cntfrq-r1.json` 的 `fdt_sha256` 与之完全一致，`cntfrq_el0_hz=19200000`。
+- 详细来源链与复现命令见 `docs/B3_RECOVERED_INPUTS.md`。
+
+## 变更与验证
+
+- `scripts/verify_b3_input_bundle.py`：新增唯一允许的固定本地 EDL 来源标识，同时校验仓库跟踪锚点 `docs/b3-stock-vendor-boot.sha256`、本机 `SHA256SUMS.txt`（若存在）与 stock 文件 SHA-256；远端 HTTPS 白名单及其他门禁保持不变；补上仓库根目录 `sys.path` 引导，修复直接以脚本方式调用时 `ModuleNotFoundError: scripts` 的问题（该问题也会影响 B3 final workflow 步骤）。
+- `scripts/prepare_b3_local_inputs.py`：从上述本地文件生成 `.work/b3-inputs/`（`input-manifest.json` + 三项原始输入）及 `.work/b3-input-validation.json`。
+- `tests/test_b3_input_bundle.py`：新增 3 项本地 EDL 来源正/负测试；7/7 通过。
+- `python3 scripts/prepare_b3_local_inputs.py` 与 `python3 scripts/verify_b3_input_bundle.py --input-dir .work/b3-inputs` 均输出 `checks: PASS`。全量 `unittest discover` 72 项中 70 PASS、2 FAIL：`test_fdt_dump` 的 C/Python 往返测试因本机缺少 `cc` 而失败，与本次改动无关；CI Linux runner 具备 `cc`。
+
+## 唯一主线下一步
+
+将本地 `.work/b3-inputs/` 四项文件作为名为 `tb321fu-b3-inputs` 的 Actions artifact 上传（需由具备这些文件的 workflow run 执行，不得公开发布原厂固件二进制），随后以该 run ID 触发 `TB321FU B3 final candidate (host-only)`。该流程完整 PASS 后，才考虑既有授权范围内的 S4 零分区写入 `fastboot boot`。
+
+---
+
 # 最新执行更新（2026-12-24 11:13 +0800）
 
 > 本节优先于下方历史快照。当前主线已增加可复用的 B3 final 主机侧构建流程。

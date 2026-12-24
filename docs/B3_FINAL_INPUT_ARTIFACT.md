@@ -42,10 +42,15 @@ CNTFRQ reading, or stock partition image.
 ```
 
 The byte counts above are schema examples; use actual immutable file sizes.
-The source URL must use HTTPS and one of the reviewed hosts: `4pda.to`,
-`ota-cdn.lenovo.com`, or `mirrors.lolinet.com`. The live-FDT file must be a
-Y7FDTDMP v1 capture. The CNTFRQ JSON must contain `cntfrq_el0_hz: 19200000`
-and `fdt_sha256` equal to the unwrapped FDT digest.
+The source URL must either use HTTPS with one of the reviewed hosts (`4pda.to`,
+`ota-cdn.lenovo.com`, or `mirrors.lolinet.com`) or be the exact pinned local EDL
+backup identifier
+`local-edl-backup:backups/TB321FU-ZUXOS-1.5.10.184/SHA256SUMS.txt#partitions/vendor_boot_b.img`.
+The local EDL path additionally requires the stock image SHA-256 to match the
+pinned record in `docs/b3-stock-vendor-boot.sha256` and, when present, the
+on-chip-verified `SHA256SUMS.txt` entry; see `docs/B3_RECOVERED_INPUTS.md`.
+The live-FDT file must be a Y7FDTDMP v1 capture. The CNTFRQ JSON must contain
+`cntfrq_el0_hz: 19200000` and `fdt_sha256` equal to the unwrapped FDT digest.
 
 The workflow independently checks file names, lengths, SHA-256, stock
 vendor_boot v4 header and partition size, live-FDT memory banks/CPU topology,
