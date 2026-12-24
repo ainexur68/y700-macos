@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import sys
 import unittest
+from pathlib import Path
 
-from port.tb321fu.tools.ci_firmware import finalize_uncompressed_boot_metadata
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "port/tb321fu/tools"))
+from ci_firmware import finalize_uncompressed_boot_metadata
 
 
 class FinalBootMetadataTests(unittest.TestCase):
