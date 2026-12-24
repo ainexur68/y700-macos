@@ -177,31 +177,40 @@ class B3CandidateGateTests(unittest.TestCase):
             "stub_symbol": None,
             "runtime_qualified": False,
             "loadable": False,
+            "missing_address_space": "output collection",
+            "reference_sha256": None,
+            "inputs": {"kernelcache_sha256": "b" * 64, "native_sha256": "c" * 64},
         }
-        result = candidate_builder.verify_prelink_report(kernel, valid, "a" * 64)
+        result = candidate_builder.verify_prelink_report(kernel, valid, "a" * 64, "b" * 64)
         self.assertEqual(result["kernel_sha256"], candidate_builder.sha256(kernel))
         self.assertTrue(result["mapping_complete"])
         self.assertFalse(result["runtime_qualified"])
         self.assertFalse(result["loadable"])
+        self.assertEqual(result["kernelcache_sha256"], "b" * 64)
+        self.assertEqual(result["missing_address_space"], "output collection")
+
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_prelink_report(kernel, valid, "a" * 64, "d" * 64)
+        self.assertIn("kernelcache SHA-256", str(ctx.exception))
 
         bad = dict(valid, candidate_sha256="0" * 64)
         with self.assertRaises(SystemExit) as ctx:
-            candidate_builder.verify_prelink_report(kernel, bad)
+            candidate_builder.verify_prelink_report(kernel, bad, expected_kernelcache_sha256="b" * 64)
         self.assertIn("SHA-256 differs", str(ctx.exception))
 
         bad = dict(valid, mapping_complete=False)
         with self.assertRaises(SystemExit) as ctx:
-            candidate_builder.verify_prelink_report(kernel, bad)
+            candidate_builder.verify_prelink_report(kernel, bad, expected_kernelcache_sha256="b" * 64)
         self.assertIn("complete address mappings", str(ctx.exception))
 
         bad = dict(valid, stubbed={"_unsafe_symbol": "fallback"})
         with self.assertRaises(SystemExit) as ctx:
-            candidate_builder.verify_prelink_report(kernel, bad)
+            candidate_builder.verify_prelink_report(kernel, bad, expected_kernelcache_sha256="b" * 64)
         self.assertIn("stubbed symbols", str(ctx.exception))
 
         bad = dict(valid, loadable=True)
         with self.assertRaises(SystemExit) as ctx:
-            candidate_builder.verify_prelink_report(kernel, bad)
+            candidate_builder.verify_prelink_report(kernel, bad, expected_kernelcache_sha256="b" * 64)
         self.assertIn("loadability state changed", str(ctx.exception))
 
     def test_final_b3_gates_enforce_prelink_markers_and_a2(self) -> None:

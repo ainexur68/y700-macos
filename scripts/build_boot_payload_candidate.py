@@ -372,6 +372,7 @@ def load_upstream_provenance() -> dict:
         'unixnu_commit': (lock.get('unixnu') or {}).get('commit'),
         'uefi_commit': (lock.get('uefi') or {}).get('commit'),
         'xnu_commit': lock.get('xnu_commit'),
+        'kernelcache_sha256': lock.get('kernelcache_sha256'),
         'xnu_prelink_commit': (lock.get('xnu_prelink') or {}).get('commit'),
         'darwin_boot_commit': (lock.get('darwin_boot') or {}).get('commit'),
         'auto_recovery_sources_sha256': {
@@ -383,7 +384,8 @@ def load_upstream_provenance() -> dict:
 
 
 def verify_prelink_report(kernel_bytes: bytes, prelink_report: dict,
-                          report_sha256: str | None = None) -> dict:
+                          report_sha256: str | None = None,
+                          expected_kernelcache_sha256: str | None = None) -> dict:
     """Bind the prelinker's structural report to the exact kernel bytes."""
     require(isinstance(prelink_report, dict), 'prelink report must be a JSON object')
     digest = sha256(kernel_bytes)
@@ -399,6 +401,19 @@ def verify_prelink_report(kernel_bytes: bytes, prelink_report: dict,
             'prelink report contains stubbed symbols')
     require(prelink_report.get('stub_symbol') is None,
             'prelink report names a fallback stub symbol')
+    inputs = prelink_report.get('inputs') or {}
+    require(isinstance(inputs, dict), 'prelink report inputs must be an object')
+    require(isinstance(expected_kernelcache_sha256, str) and len(expected_kernelcache_sha256) == 64,
+            'upstream lock is missing a valid kernelcache SHA-256')
+    require(inputs.get('kernelcache_sha256') == expected_kernelcache_sha256,
+            'prelink report kernelcache SHA-256 differs from upstream lock')
+    native_sha256 = inputs.get('native_sha256')
+    require(isinstance(native_sha256, str) and len(native_sha256) == 64,
+            'prelink report is missing the native kernel SHA-256')
+    require(prelink_report.get('missing_address_space') == 'output collection',
+            'prelink address-space qualification state changed; review before final candidate')
+    require(prelink_report.get('reference_sha256') is None,
+            'prelink reference-address-space evidence changed; review before final candidate')
     require(prelink_report.get('runtime_qualified') is False,
             'prelink runtime qualification state changed; review before final candidate')
     require(prelink_report.get('loadable') is False,
@@ -409,6 +424,10 @@ def verify_prelink_report(kernel_bytes: bytes, prelink_report: dict,
         'mapping_complete': True,
         'missing_imports': 0,
         'stubbed_symbols': 0,
+        'kernelcache_sha256': inputs.get('kernelcache_sha256'),
+        'native_sha256': inputs.get('native_sha256'),
+        'missing_address_space': prelink_report.get('missing_address_space'),
+        'reference_sha256': prelink_report.get('reference_sha256'),
         'runtime_qualified': False,
         'loadable': False,
     }
@@ -535,8 +554,10 @@ def main() -> int:
         expected_seed_sha256 = bundle_components['data-seed']['metadata']['sha256']
         prelink_report_path = bundle_components['kernel-report']['path']
         prelink_report = json.loads(prelink_report_path.read_text(encoding='utf-8'))
+        upstream_provenance = load_upstream_provenance()
         prelink_validation = verify_prelink_report(args.kernel.read_bytes(), prelink_report,
-                                                   sha256_file(prelink_report_path))
+                                                   sha256_file(prelink_report_path),
+                                                   upstream_provenance.get('kernelcache_sha256'))
     else:
         expected_seed_sha256 = SEED_SHA256
         prelink_validation = None
