@@ -1,3 +1,40 @@
+# 最新执行更新（2026-12-24 11:13 +0800）
+
+> 本节优先于下方历史快照。当前主线已增加可复用的 B3 final 主机侧构建流程。
+
+## 当前 Git 与 CI 基线
+
+- 当前 `main` HEAD：`968bafb642a4fce6475d2aa99fe4be2afb895289`，合入 PR #2：`ci(b3): automate strict final candidate assembly`。
+- PR head `05e084cca912ee5e91c0a86cdd08862638c20403` 的 Preflight run `51498228254`：**completed / success**。新增的 B3 原始输入包验证测试以及全部既有 Preflight 项均 PASS。
+- 合并后 Preflight run `51498315237`：当前 `queued`，尚待完成。
+- 最新 XNU prelink 仍为 run `51475435831`：**completed / success**；kernel SHA-256 `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f`。
+- 可复用三组件缓存仍为 run `51491458692` / artifact `17730170481`，其中 kernel、UEFI、Data seed 均已独立校验。
+
+## B3 final 自动化已合入
+
+新增：
+- `.github/workflows/b3-final-candidate.yml`：host-only B3 final 组装流程，固定复用成功的三组件缓存，下载真实输入 artifact，构建 stock-preserving vendor_boot、ADT、provenance report，登记全部组件，并执行 `build_boot_payload_candidate.py --stage final --mode embed`。
+- `scripts/verify_b3_input_bundle.py`：输入包 fail-closed 校验，检查 stock vendor_boot v4/4096 页头及 96 MiB 长度、各输入文件大小/SHA-256、Y7FDTDMP live-FDT 内存 bank/CPU 拓扑，以及 CNTFRQ JSON 与 FDT digest 配对。
+- `tests/test_b3_input_bundle.py`：覆盖有效输入、哈希不匹配、CNTFRQ/FDT 不匹配及非允许来源域名；PR Preflight 已通过。
+- `docs/B3_FINAL_INPUT_ARTIFACT.md`：输入 artifact 文件布局和 manifest 规范。
+
+该 workflow 只在 Actions 主机执行，不连接设备，不运行 ADB/Fastboot，不写分区、不擦除、不切槽。EDK2 BaseTools 固定到 `0f3867fa6ef0553e26c42f7d71ff6bdb98429742`；UniXNU 仍使用仓库锁定版本。
+
+## 尚未完成的真实输入
+
+当前 Actions artifacts 中仍没有可用的原始输入包。B3 final workflow 尚未运行，缺少：
+1. 原厂 TB321FU ZUXOS 1.5.10.184 stock `vendor_boot_b.img`（96 MiB、vendor_boot v4）；
+2. 原始 Y7FDTDMP v1 live-FDT capture；
+3. 与该 capture 解包后 FDT SHA-256 匹配的实测 `CNTFRQ_EL0=19200000` JSON。
+
+4PDA 帖 #2114 列出了约 22.78 MB 的 `image_ZUXOS_1.5.10.184.zip`，包含原始 boot/init_boot/vendor_boot，但当前搜索没有取得附件直链；Lenovo 官方 Full OTA 是数 GB 级后备来源，本轮未下载。不得伪造或从历史哈希反向合成 live-FDT。
+
+## 唯一下一步
+
+由本地设备工作区恢复原始 stock vendor_boot、`inputs/livefdt/tb321fu-live-r1.y7fdt` 和 `inputs/livefdt/tb321fu-cntfrq-r1.json`，按 `docs/B3_FINAL_INPUT_ARTIFACT.md` 生成并上传名为 `tb321fu-b3-inputs` 的 Actions artifact；随后用该 artifact 所属 run ID 触发 `TB321FU B3 final candidate (host-only)`。只有该流程完整 PASS 后，才考虑既有授权范围内的 S4 零分区写入 `fastboot boot`。本轮未连接、重启或操作设备。
+
+---
+
 # 最新执行核对（2026-12-24 10:41 +0800）
 
 > 本节为本次 GitHub 远端核验结果；下方历史快照保留原样。
