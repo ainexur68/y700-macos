@@ -1,0 +1,39 @@
+{
+  "phase": "0",
+  "timestamp_utc": "2026-12-24T04:44:45Z",
+  "repo": "ainexur68/y700-macos",
+  "baseline_head": "d2162981deebf031694fade6f91626c798736518",
+  "branch": "main",
+  "working_tree": "dirty with pre-existing untracked logs/ and .workbuddy/ plus pre-existing symlink mode diff on port/tb321fu/profiles/xnu-early-minimal/scripts; none touched or discarded",
+  "host_os": "Windows 11 Pro 10.0.26200 with WSL2 Ubuntu-24.04 (6.6.87.2-microsoft-standard-WSL2)",
+  "adb_fastboot": {
+    "path": "G:\\dev-tools\\platform-tools",
+    "version": "36.0.0-13206524",
+    "adb_visible": true,
+    "fastboot_visible": false
+  },
+  "github": {
+    "gh_cli": false,
+    "rest_api": "reachable (HTTP 200)",
+    "credential_manager": "present",
+    "artifact_17736846204": "not expired, 114491659 bytes, auth required for zip download"
+  },
+  "disk_free": {
+    "wsl_root": "685G",
+    "C": "124G",
+    "G": "237G"
+  },
+  "log_dir": "artifacts/tb321fu-s4",
+  "usb_cdc_serial": {
+    "active_cdc_port": null,
+    "observed_ports": ["COM3 (Bluetooth)", "COM4 (Bluetooth)", "COM10 (stale Qualcomm HS-USB QDLoader 9008, Unknown)"],
+    "note": "USB CDC console is expected to enumerate only if/when candidate firmware brings it up; will poll PnP during boot"
+  },
+  "auto_recovery": {
+    "host_contract_status": "HOST-SOURCE PASS (per HANDOFF.md and candidate manifest)",
+    "device_end_to_end_status": "NOT VERIFIED before this run",
+    "requirement": "candidate must contain bounded automatic reset to USB-recognizable state (Android _a or Fastboot)"
+  },
+  "device_operations_authorized": ["adb devices", "adb reboot bootloader", "adb shell read-only", "fastboot devices", "fastboot getvar all", "fastboot getvar current-slot", "fastboot getvar product", "fastboot getvar unlocked", "fastboot boot tb321fu-boot-v4-embedded-payload.img"],
+  "device_operations_forbidden": ["fastboot flash", "fastboot erase", "fastboot format", "fastboot set_active", "fastboot --set-active", "GPT/partition table modification", "bootloader unlock/lock", "userdata erase", "any persistent write"]
+}

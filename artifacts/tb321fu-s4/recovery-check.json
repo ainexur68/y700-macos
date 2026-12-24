@@ -1,0 +1,19 @@
+{
+  "timestamp_utc": "2026-12-24T05:06:20Z",
+  "device_identity": "TB321FU (product=kirby, modelname=TB321FU)",
+  "serial": "<REDACTED_SERIAL>",
+  "slot_before": "_a",
+  "slot_after": "unknown (device USB-offline)",
+  "bootloader_unlocked_before": "yes",
+  "bootloader_unlocked_after": "unknown (device USB-offline)",
+  "android_boot_path_confirmed_after": false,
+  "device_online_after": false,
+  "usb_states_after_boot": ["fastboot (04:51:08Z-04:51:20Z)", "offline (04:51:21Z-05:06:20Z, no PnP changes)"],
+  "normal_reboot_attempted": false,
+  "reason_normal_reboot_not_attempted": "No ADB or Fastboot interface available; no authorized device command can reach the device.",
+  "partition_writes": 0,
+  "flash_erase_format_set_active_gpt_unlock_lock": "NONE",
+  "manual_or_edl_recovery_attempted": false,
+  "status": "FAILED_RECOVERY_NOT_CONFIRMED",
+  "next_allowed_action": "Only after the device reappears on USB as ADB or Fastboot: re-verify slot/unlocked/image, then consider a new fastboot boot of a freshly CI-built candidate with bounded auto-reset. Do not flash or modify partitions."
+}

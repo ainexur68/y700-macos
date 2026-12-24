@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# Stage 4/5: single authorized zero-write `fastboot boot`, then passive observation
+# and read-only evidence collection. Never runs flash/erase/set-active/GPT writes.
+# Never automatically reboots the device.
+set -uo pipefail
+ROOT=/home/k/01-code/y700-macos/artifacts/tb321fu-s4
+ADB=/mnt/g/dev-tools/platform-tools/adb.exe
+FB=/mnt/g/dev-tools/platform-tools/fastboot.exe
+LOGF="$ROOT/operations.log"
+IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
+EXPECTED_SHA=2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463
+EXPECTED_SIZE=40943616
+TIMELINE="$ROOT/device-state-timeline.log"
+BOOTLOG="$ROOT/fastboot-boot.log"
+PSTORE_DIR="$ROOT/pstore"
+RUN_SECONDS=${RUN_SECONDS:-900}
+
+now() { date -u +%FT%TZ; }
+log() { printf '%s | %s\n' "$(now)" "$*" >> "$LOGF"; }
+tl() { printf '%s | %s\n' "$(now)" "$*" | tee -a "$TIMELINE"; }
+clean() { tr -d '\r' | sed -e 's/[[:space:]]*$//'; }
+redact() { sed -E 's/([A-Za-z0-9]{8,16})([[:space:]]+(device|fastboot|recovery|sideload|unknown))/<REDACTED_SERIAL>\2/g; s/((p)?serialno[: ]+)[^[:space:]]+/\1<REDACTED_SERIAL>/Ig'; }
+
+cd "$ROOT"
+mkdir -p "$PSTORE_DIR"
+: > "$TIMELINE"
+: > "$BOOTLOG"
+
+# --- Final pre-flight gate ------------------------------------------------
+SIZE=$(wc -c < "$IMAGE" | tr -d ' ')
+SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
+if [ "$SIZE" != "$EXPECTED_SIZE" ] || [ "$SHA" != "$EXPECTED_SHA" ]; then
+  log "phase4 | ABORT: image integrity mismatch size=$SIZE sha=$SHA"
+  exit 1
+fi
+if ! grep -q 'audit_result=PASS' pre-boot-audit.txt; then
+  log "phase4 | ABORT: pre-boot audit not PASS"
+  exit 1
+fi
+fb_now=$("$FB" devices 2>/dev/null | clean)
+fb_count=$(printf '%s\n' "$fb_now" | awk 'NF>=2 {c++} END {print c+0}')
+if [ "$fb_count" -ne 1 ]; then
+  log "phase4 | ABORT: expected exactly one fastboot device, got $fb_count"
+  exit 2
+fi
+SERIAL=$(printf '%s\n' "$fb_now" | awk 'NF>=2 {print $1; exit}')
+WIN_IMAGE=$(wslpath -w "$IMAGE" | tr -d '\r')
+log "phase4 | pre-boot gate PASS; device in fastboot, image=$SHA size=$SIZE"
+tl "pre_boot slot=_a sha256=$SHA size=$SIZE state=fastboot"
+
+# --- THE SINGLE AUTHORIZED BOOT COMMAND -----------------------------------
+CMD="fastboot boot $WIN_IMAGE"
+log "phase4 | EXEC $CMD"
+tl "exec_command=$CMD"
+printf '%s | exec: %s\n' "$(now)" "$CMD" >> "$BOOTLOG"
+"$FB" boot "$WIN_IMAGE" >> "$BOOTLOG" 2>&1
+RC=$?
+printf '%s | fastboot_rc=%d\n' "$(now)" "$RC" >> "$BOOTLOG"
+log "phase4 | fastboot boot rc=$RC"
+tl "fastboot_boot_rc=$RC"
+if [ "$RC" -ne 0 ]; then
+  log "phase4 | fastboot boot rejected image; no device reboot performed"
+  exit 3
+fi
+
+# --- Passive observation --------------------------------------------------
+LAST_STATE=booting
+START_UNIX=$(date +%s)
+PSTORE_CAPTURED=0
+ADB_SEEN=0
+FB_RESEEN=0
+BOOT_COMPLETED=0
+SLOT_AFTER=unknown
+
+capture_pstore_once() {
+  local tag=${1:-initial}
+  local entries
+  entries=$("$ADB" -s "$SERIAL" shell 'ls /sys/fs/pstore' 2>/dev/null | clean | grep -v '^$' || true)
+  for e in $entries; do
+    local safe=${e//[^A-Za-z0-9._-]/_}
+    local out="$PSTORE_DIR/${tag}__${safe}.raw"
+    if [ -e "$out" ]; then continue; fi
+    "$ADB" -s "$SERIAL" exec-out "cat /sys/fs/pstore/$e" > "$out" 2>/dev/null || true
+    local sz
+    sz=$(wc -c < "$out" | tr -d ' ')
+    if [ "$sz" -eq 0 ]; then rm -f "$out"; fi
+  done
+  local total
+  total=$(find "$PSTORE_DIR" -name "${tag}__*.raw" -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
+  if [ "$total" -gt 65 ]; then
+    PSTORE_CAPTURED=1
+    tl "pstore_captured tag=$tag total_bytes=$total"
+    return 0
+  fi
+  return 1
+}
+
+while true; do
+  NOW_UNIX=$(date +%s)
+  if [ $((NOW_UNIX - START_UNIX)) -ge "$RUN_SECONDS" ]; then
+    tl "observation_timeout seconds=$RUN_SECONDS"
+    break
+  fi
+
+  adb_state=$("$ADB" devices 2>/dev/null | awk -v s="$SERIAL" '$1==s {print $2; exit}' | clean)
+  fb_state=$("$FB" devices 2>/dev/null | awk -v s="$SERIAL" '$1==s {print $2; exit}' | clean)
+
+  if [ "$fb_state" = "fastboot" ]; then
+    if [ "$LAST_STATE" != "fastboot" ]; then
+      tl "state_change to=fastboot (candidate exited or recovered to bootloader)"
+      "$FB" -s "$SERIAL" getvar all 2>&1 | redact > fastboot-after.txt
+      "$FB" -s "$SERIAL" getvar current-slot 2>&1 | redact >> fastboot-after.txt
+      "$FB" -s "$SERIAL" getvar unlocked 2>&1 | redact >> fastboot-after.txt
+      SLOT_AFTER=$(grep -i '^current-slot *:' fastboot-after.txt | head -1 | sed -E 's/.*: *//' | clean)
+      FB_RESEEN=1
+      LAST_STATE=fastboot
+    fi
+    if [ "$FB_RESEEN" -eq 1 ] && [ "$PSTORE_CAPTURED" -eq 1 ]; then
+      break
+    fi
+  elif [ "$adb_state" = "device" ]; then
+    if [ "$LAST_STATE" != "adb" ]; then
+      tl "state_change to=adb (Android path active)"
+      LAST_STATE=adb
+    fi
+    ADB_SEEN=1
+    if [ "$PSTORE_CAPTURED" -eq 0 ]; then
+      for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if capture_pstore_once "adb${attempt}"; then break; fi
+        sleep 0.3
+      done
+    fi
+    bc=$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | clean)
+    if [ "$bc" = "1" ]; then
+      if [ "$BOOT_COMPLETED" -eq 0 ]; then
+        tl "android_boot_completed=1"
+        BOOT_COMPLETED=1
+      fi
+      SLOT_AFTER=$("$ADB" -s "$SERIAL" shell getprop ro.boot.slot_suffix 2>/dev/null | clean)
+      if [ "$PSTORE_CAPTURED" -eq 1 ]; then
+        break
+      fi
+    fi
+  elif [ -z "$adb_state" ] && [ -z "$fb_state" ]; then
+    if [ "$LAST_STATE" != "offline" ]; then
+      tl "state_change to=offline (USB CDC/boot transition; monitor continues)"
+      LAST_STATE=offline
+    fi
+  fi
+
+  sleep 1
+done
+
+# --- Read-only Android diagnostics if Android is online -------------------
+if [ "$ADB_SEEN" -eq 1 ] && [ -n "$("$ADB" devices 2>/dev/null | awk -v s="$SERIAL" '$1==s && $2=="device" {print $1}')" ]; then
+  "$ADB" -s "$SERIAL" shell dmesg > dmesg-after.txt 2>/dev/null || true
+  "$ADB" -s "$SERIAL" shell getprop > getprop-after.txt 2>/dev/null || true
+  "$ADB" -s "$SERIAL" shell cat /proc/cmdline > cmdline-after.txt 2>/dev/null || true
+  "$ADB" -s "$SERIAL" shell cat /proc/cpuinfo > cpuinfo-after.txt 2>/dev/null || true
+  "$ADB" -s "$SERIAL" shell cat /sys/devices/system/cpu/online > cpu-online-after.txt 2>/dev/null || true
+  "$ADB" -s "$SERIAL" shell cat /proc/meminfo > meminfo-after.txt 2>/dev/null || true
+  capture_pstore_once "final" || true
+fi
+if [ ! -s fastboot-after.txt ] && [ "$FB_RESEEN" -eq 1 ]; then
+  "$FB" -s "$SERIAL" getvar all 2>&1 | redact > fastboot-after.txt
+fi
+{
+  echo "# $(now) stage4 summary"
+  echo "image_sha256=$SHA"
+  echo "image_size_bytes=$SIZE"
+  echo "fastboot_boot_rc=$RC"
+  echo "adb_seen=$ADB_SEEN"
+  echo "fastboot_reseen=$FB_RESEEN"
+  echo "android_boot_completed=$BOOT_COMPLETED"
+  echo "pstore_captured=$PSTORE_CAPTURED"
+  echo "slot_after=$SLOT_AFTER"
+  echo "device_operations=fastboot boot only; no flash/erase/set-active/partition writes"
+} > stage4-summary.txt
+log "phase4 | done rc=$RC adb_seen=$ADB_SEEN fb_reseen=$FB_RESEEN boot_completed=$BOOT_COMPLETED pstore=$PSTORE_CAPTURED slot_after=$SLOT_AFTER"
+cat stage4-summary.txt

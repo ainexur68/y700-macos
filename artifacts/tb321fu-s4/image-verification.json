@@ -1,0 +1,84 @@
+{
+  "timestamp_utc": "2026-12-24T04:48:29Z",
+  "artifact_id": 17736846204,
+  "artifact_name": "tb321fu-b3-final-51507930134",
+  "image_path": "artifacts/tb321fu-s4/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img",
+  "expected_size": 40943616,
+  "actual_size": 40943616,
+  "expected_sha256": "2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463",
+  "actual_sha256": "2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463",
+  "boot_v4_header": {
+    "magic": "ANDROID!",
+    "kernel_size": 40936112,
+    "ramdisk_size": 0,
+    "os_version": 0,
+    "header_size": 1584,
+    "header_version": 4,
+    "cmdline": ""
+  },
+  "manifest_gates": {
+    "a2_live_fdt_adt": "PASS",
+    "b1_b2_xnu_markers": "PASS",
+    "prelinked_kernel": "PASS",
+    "auto_recovery_contract": "HOST-SOURCE PASS",
+    "live_fdt_sha256": "92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7",
+    "adt_sha256": "5e8e79e0ec64852b031f1022c6f2b80a6715defae6f5f8edebdf555699fd75e3",
+    "dram_base": "0x8c0000000",
+    "dram_size": "0x240000000",
+    "window_size": "0x240000000"
+  },
+  "manifest_payload": {
+    "boot_args_bytes": 979,
+    "checks": "PASS",
+    "adt_sha256": "5e8e79e0ec64852b031f1022c6f2b80a6715defae6f5f8edebdf555699fd75e3"
+  },
+  "input_hashes": {
+    "uefi_boot": {
+      "path": "/home/runner/work/y700-macos/y700-macos/.work/components/cache/sha256/d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b/tb321fu-uefi-lzma-boot.img",
+      "bytes": 3153920,
+      "sha256": "d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b",
+      "kernel_size": 3146416
+    },
+    "vendor_boot": {
+      "path": "/home/runner/work/y700-macos/y700-macos/.work/components/cache/sha256/8b5cf68c36c23b135b689e82764407be5947175a8d966717cb7bcba1bb359416/vendor_boot_b.img",
+      "bytes": 100663296,
+      "sha256": "8b5cf68c36c23b135b689e82764407be5947175a8d966717cb7bcba1bb359416"
+    },
+    "kernel": {
+      "path": "/home/runner/work/y700-macos/y700-macos/.work/components/cache/sha256/d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f/kernel.macho",
+      "bytes": 143278080,
+      "sha256": "d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f"
+    },
+    "adt": {
+      "path": "/home/runner/work/y700-macos/y700-macos/.work/components/cache/sha256/5e8e79e0ec64852b031f1022c6f2b80a6715defae6f5f8edebdf555699fd75e3/kernel.macho.adt",
+      "bytes": 17580,
+      "sha256": "5e8e79e0ec64852b031f1022c6f2b80a6715defae6f5f8edebdf555699fd75e3"
+    },
+    "seed": {
+      "path": "/home/runner/work/y700-macos/y700-macos/.work/components/cache/sha256/f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467/data.dbr",
+      "bytes": 21635232,
+      "sha256": "f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467"
+    }
+  },
+  "checks": {
+    "file_exists": true,
+    "size_exact": true,
+    "sha256_exact": true,
+    "boot_magic": true,
+    "header_version_4": true,
+    "header_size_1584": true,
+    "ramdisk_size_0": true,
+    "kernel_size_matches_manifest": true,
+    "manifest_sha256_matches_image": true,
+    "manifest_bytes_matches_image": true,
+    "manifest_stage_final": true,
+    "manifest_provisional_false": true,
+    "manifest_provisional_blockers_empty": true,
+    "payload_sha256_matches_manifest": true,
+    "headroom_under_96mib": true,
+    "boot_args_under_1020": true,
+    "gates_all_pass": true,
+    "component_board_tb321fu": true
+  },
+  "all_pass": true
+}

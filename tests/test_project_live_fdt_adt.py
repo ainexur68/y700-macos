@@ -157,6 +157,7 @@ class ProjectLiveFdtAdtTests(unittest.TestCase):
                 + b"".join(candidate_builder.REQUIRED_B1_B2_KERNEL_MARKERS)
             )
             vendor_report = {
+                "boot_args": "serial=3 disable-watchdogd=1 tb321fu-early-reset=2",
                 "adt": {
                     "live_fdt": {
                         "verified_hardware_projection": True,

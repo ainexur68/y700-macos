@@ -110,6 +110,18 @@ class B3CandidateGateTests(unittest.TestCase):
         self.assertEqual(merged["board"]["name"], "tb321fu-xnu-early-minimal")
         self.assertEqual(vendor_builder.boot_args(merged), "serial=3 debug=0x14e -v")
 
+    def test_final_board_boot_args_arm_bounded_auto_reset(self) -> None:
+        board = Path(__file__).resolve().parents[1] / "port/tb321fu/board.toml"
+        merged = vendor_builder.merged_config(board)
+        args = vendor_builder.boot_args(
+            merged, ["gpu-metal=0 dpu-scanout=0 wifi=0 bt=0"]
+        )
+        tokens = args.split()
+        self.assertIn("tb321fu-early-reset=2", tokens)
+        self.assertIn("disable-watchdogd=1", tokens)
+        self.assertLess(len(args.encode()), 1020)
+        self.assertEqual(tokens.count("tb321fu-early-reset=2"), 1)
+
     def test_live_fdt_import_gates(self) -> None:
         with tempfile.TemporaryDirectory(prefix="tb321fu-livefdt-") as td:
             root = Path(td)
@@ -156,6 +168,7 @@ class B3CandidateGateTests(unittest.TestCase):
 
     def test_final_b3_gates_enforce_prelink_markers_and_a2(self) -> None:
         valid_report = {
+            "boot_args": "serial=3 disable-watchdogd=1 tb321fu-early-reset=2",
             "adt": {
                 "live_fdt": {
                     "fdt_sha256": "a" * 64,
@@ -172,6 +185,8 @@ class B3CandidateGateTests(unittest.TestCase):
         self.assertEqual(gates["a2_live_fdt_adt"], "PASS")
         self.assertEqual(gates["b1_b2_xnu_markers"], "PASS")
         self.assertEqual(gates["prelinked_kernel"], "PASS")
+        self.assertEqual(gates["auto_recovery_contract"], "PASS")
+        self.assertEqual(gates["auto_recovery_boot_arg"], "tb321fu-early-reset=2")
         provenance = candidate_builder.load_upstream_provenance()
         self.assertEqual(len(provenance["lockfile_sha256"]), 64)
         self.assertEqual(len(provenance["auto_recovery_sources_sha256"]), 5)
@@ -211,6 +226,17 @@ class B3CandidateGateTests(unittest.TestCase):
                 {"adt": {}},
             )
         self.assertIn("paired matching live-FDT provenance", str(ctx.exception))
+
+        # A silent-hang candidate without the bounded PSCI reset arg must be refused.
+        for bad_args in ("serial=3 disable-watchdogd=1", "serial=3 tb321fu-early-reset=3"):
+            bad_report = dict(valid_report, boot_args=bad_args)
+            with self.assertRaises(SystemExit) as ctx:
+                candidate_builder.verify_final_b3_gates(
+                    _kernel_blob(filetype=12, include_markers=True),
+                    _valid_adt(),
+                    bad_report,
+                )
+            self.assertIn("tb321fu-early-reset=1|2", str(ctx.exception))
 
     def test_generated_adt_from_fdt_passes_verify_adt_and_rejects_dup_mpidr(self) -> None:
         minimal_board = (

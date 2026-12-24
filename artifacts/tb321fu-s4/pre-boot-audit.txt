@@ -1,0 +1,11 @@
+# 2026-12-24T04:50:26Z pre-boot safety audit
+current_slot=_a
+product=kirby
+modelname=TB321FU
+unlocked=yes
+fastboot_devices=<REDACTED_SERIAL>	 fastboot 
+image_sha256=2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463
+image_size_bytes=40943616
+boot_command=fastboot boot \\wsl.localhost\Ubuntu-24.04\home\k\01-code\y700-macos\artifacts\tb321fu-s4\artifact-extract\candidate\tb321fu-boot-v4-embedded-payload.img
+forbidden_commands=flash,erase,format,set_active,--set-active,GPT/partition writes,unlock/lock,userdata erase
+audit_result=PASS (single authorized zero-write temp boot only)

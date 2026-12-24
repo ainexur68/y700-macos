@@ -416,11 +416,24 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -
     require(not missing_recovery,
             'final candidate missing auto-recovery source contracts: ' + ', '.join(missing_recovery))
 
+    # Source-level PSCI reset handlers only help if a trap/panic/checkpoint is
+    # actually reached.  With disable-watchdogd=1 a silent UEFI/XNU hang has no
+    # bounded recovery, so the effective boot args must arm the existing
+    # tb321fu-early-reset checkpoint (1=postvm, 2=kprint).
+    boot_args = report.get('boot_args') or ''
+    tokens = boot_args.split()
+    reset_values = [tok.split('=', 1)[1] for tok in tokens if tok.startswith('tb321fu-early-reset=')]
+    require(len(reset_values) == 1 and reset_values[0] in ('1', '2'),
+            'final candidate boot args must arm bounded PSCI reset via tb321fu-early-reset=1|2')
+    require(len(boot_args.encode()) < BOOT_ARGS_BUDGET,
+            'final candidate boot args exceed DarwinBoot budget')
+
     return {
         'a2_live_fdt_adt': 'PASS',
         'b1_b2_xnu_markers': 'PASS',
         'prelinked_kernel': 'PASS',
-        'auto_recovery_contract': 'HOST-SOURCE PASS',
+        'auto_recovery_contract': 'PASS',
+        'auto_recovery_boot_arg': 'tb321fu-early-reset=' + reset_values[0],
         'live_fdt_sha256': live_fdt['fdt_sha256'],
         'adt_sha256': adt_verify['sha256'],
         'dram_base': adt_verify.get('dram_base'),

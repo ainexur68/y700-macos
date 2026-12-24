@@ -9,6 +9,7 @@ on:
       - "scripts/verify_b3_input_bundle.py"
       - "scripts/build_vendor_boot_b.py"
       - "scripts/build_boot_payload_candidate.py"
+      - "port/tb321fu/board.toml"
       - "port/tb321fu/tools/component_bundle.py"
   workflow_dispatch:
     inputs:

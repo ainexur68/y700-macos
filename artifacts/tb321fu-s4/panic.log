@@ -1,0 +1,2 @@
+NOT CAPTURED: no device-side log was observable after fastboot boot on 2026-12-24T04:51:08Z. No ADB, Fastboot, USB CDC, ramoops or pstore enumeration occurred during the 900-second observation window. Nothing in this file is fabricated.
+NOT CAPTURED: no watchdog register or panic evidence was observable.

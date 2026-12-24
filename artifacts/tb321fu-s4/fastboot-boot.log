@@ -1,0 +1,5 @@
+2026-12-24T04:51:08Z | exec: fastboot boot \\wsl.localhost\Ubuntu-24.04\home\k\01-code\y700-macos\artifacts\tb321fu-s4\artifact-extract\candidate\tb321fu-boot-v4-embedded-payload.img
+Sending 'boot.img' (39984 KB)                      OKAY [  0.943s]
+Booting                                            OKAY [ 10.205s]
+Finished. Total time: 11.246s
+2026-12-24T04:51:20Z | fastboot_rc=0

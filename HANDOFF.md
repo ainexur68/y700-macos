@@ -1,3 +1,34 @@
+# 最新执行更新（2026-12-24 13:15 +0800）
+
+> 本节优先于下方历史快照。首次 XNU 零写入真机启动验证已执行：**S0 PASS、S1 PASS、S2–S4 NOT VERIFIED**；设备启动后 USB 离线，未确认恢复。按授权边界未执行任何分区写入或刷写修复。
+
+## 实际达到的阶段与设备结果
+
+- 起始基线：`main` HEAD `d2162981deebf031694fade6f91626c798736518`（工作树原有未跟踪 `logs/`、`.workbuddy/` 与既有 symlink 模式差异未触碰）。
+- 镜像：Actions artifact `17736846204` 中 `tb321fu-boot-v4-embedded-payload.img`，40,943,616 B，SHA-256 `2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463`；独立校验 18/18 PASS（v4 header、ramdisk size=0、B3 final manifest 一致）。
+- 设备身份：`modelname=TB321FU`、`product=kirby`、ZUXOS 1.5.10.184、`unlocked=yes`、`current-slot=a (_a)`、`battery-soc-ok=yes`（4438 mV）；`fastboot boot` 返回 0，`Sending 'boot.img' (39984 KB) OKAY` / `Booting`（S1 PASS）。
+- 异常：`2026-12-24T04:51:21Z` 起设备 USB 完全断连，900 秒观测期内无 ADB、Fastboot、USB CDC、ramoops、pstore、panic 证据；无自动恢复到 Android `_a`；`slot_after=unknown`。**S2/S3/S4 均为 NOT VERIFIED，S5/S6 未达到。**
+- 恢复：未执行 `flash`/`erase`/`format`/`set_active`/GPT/解锁锁定/用户数据写入；设备无法通过只读命令触达，因此未尝试正常重启或刷写修复。设备当前 USB 离线，原 Android 启动路径**未确认**。
+
+## 根因与主机侧修复
+
+- 首个可观测故障：镜像跳转后静默挂起且无有界自动复位。B3 final 候选 `boot_args`（979 B）缺少早期诊断候选均携带的 `tb321fu-early-reset=2`，同时保留 `disable-watchdogd=1`；`auto_recovery_contract=HOST-SOURCE PASS` 仅检查 5 个源码文件存在，未检查有效启动参数是否真正使能 PSCI SYSTEM_RESET 检查点。
+- 修复（独立 commit）：`port/tb321fu/board.toml` 恢复 `tb321fu-early-reset=2`（1001 B < 1020 B）；`.github/workflows/b3-final-candidate.yml` 加入 `board.toml` 触发路径；`scripts/build_boot_payload_candidate.py` 的 `verify_final_b3_gates()` 强制校验 `tb321fu-early-reset=1|2` 与长度预算，升级 `auto_recovery_contract=PASS`；`tests/test_b3_candidate_gates.py` 与 `tests/test_project_live_fdt_adt.py` 增加正/负向回归测试。
+- 主机验证：`python3 -m unittest discover -s tests` → 73/73 OK；`python3 -m unittest tests.test_b3_candidate_gates -v` → 5/5 OK。CI 重建结果见本提交对应的 Actions run。
+
+## 证据位置
+
+- 完整报告与诊断：`artifacts/tb321fu-s4/final-report.md`、`artifacts/tb321fu-s4/diagnosis.md`、`artifacts/tb321fu-s4/recovery-check.json`。
+- 时间线与审计：`artifacts/tb321fu-s4/operations.log`、`device-state-timeline.log`、`usb-monitor.log`、`pre-boot-audit.txt`、`fastboot-boot.log`、`fastboot-before.txt`、`stage4-summary.txt`、`image-verification.json`、`device-info-redacted.txt`。
+- 未采集日志明确标记 NOT CAPTURED：`uefi.log`、`xnu-early-boot.log`、`ramoops.txt`、`pstore.txt`、`panic.log`。所有设备序列号已脱敏为 `<REDACTED_SERIAL>`。
+
+## 是否需要再次真机验证 / 唯一下一步
+
+- **需要再次真机验证**，但当前 **BLOCKED**：设备 USB 离线，必须先按受控恢复流程回到 Android ADB 或 Fastboot，且不得刷写分区。
+- 唯一下一步：设备恢复后核验 slot/unlocked，使用 CI 新构建（含 `tb321fu-early-reset=2`）的 B3 final 候选并重新校验新 SHA-256，再执行一次零写入 `fastboot boot` 采集 ramoops 与 XNU 早期日志；若仍无自动恢复则停止上机，转入纯主机侧挂起点分析。
+
+---
+
 # 最新执行更新（2026-12-24 12:20 +0800）
 
 > B3 final 主机侧候选已成功构建并上传。当前主线进入 S4 零写入真机启动验证准备；本轮没有连接或操作设备。

@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# Stage 2/3: read-only device identity + fastboot state baseline + safety audit.
+# Permitted device commands only: adb devices, adb shell read-only, adb reboot bootloader,
+# fastboot devices, fastboot getvar all/product/current-slot/unlocked.
+set -euo pipefail
+ROOT=/home/k/01-code/y700-macos/artifacts/tb321fu-s4
+ADB=/mnt/g/dev-tools/platform-tools/adb.exe
+FB=/mnt/g/dev-tools/platform-tools/fastboot.exe
+LOGF="$ROOT/operations.log"
+REDDOT='<REDACTED_SERIAL>'
+
+now() { date -u +%FT%TZ; }
+log() { printf '%s | %s\n' "$(now)" "$*" >> "$LOGF"; }
+redact() { sed -E "s/[A-Za-z0-9]{8,16}([[:space:]]*(device|fastboot|recovery|sideload|unknown))/$REDDOT\1/g; s/(serialno|pserialno)[: ]+[^[:space:]]+/\1: $REDDOT/Ig"; }
+clean() { tr -d '\r' | sed -e 's/[[:space:]]*$//'; }
+
+cd "$ROOT"
+log "phase2 | begin read-only device identity check (idempotent resume)"
+
+# --- ADB phase -----------------------------------------------------------
+"$ADB" devices -l > adb-devices-before.raw 2>/dev/null || true
+redact < adb-devices-before.raw > adb-devices-before.txt
+dev_count=$(awk 'NR>1 && NF>=2 {c++} END {print c+0}' adb-devices-before.raw)
+if [ "$dev_count" -gt 1 ]; then
+  log "phase2 | ABORT: multiple adb devices ($dev_count)"
+  exit 2
+fi
+SERIAL=""
+if [ "$dev_count" -eq 1 ]; then
+  SERIAL=$(awk 'NR>1 && NF>=2 {print $1; exit}' adb-devices-before.raw)
+  STATE=$(awk -v s="$SERIAL" '$1==s {print $2; exit}' adb-devices-before.raw | clean)
+  if [ "$STATE" != "device" ]; then
+    log "phase2 | ABORT: adb state=$STATE"
+    exit 2
+  fi
+  MODEL=$("$ADB" -s "$SERIAL" shell getprop ro.product.model | clean)
+  DEVICE=$("$ADB" -s "$SERIAL" shell getprop ro.product.device | clean)
+  SLOT_ANDROID=$("$ADB" -s "$SERIAL" shell getprop ro.boot.slot_suffix | clean)
+  BOOT_COMPLETED=$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed | clean)
+  BUILD_ID=$("$ADB" -s "$SERIAL" shell getprop ro.build.display.id | clean)
+  BATTERY=$("$ADB" -s "$SERIAL" shell dumpsys battery | grep -E 'level:|status:|temperature:' | clean)
+  {
+    echo "# $(now) Android-side read-only diagnostics (serial redacted)"
+    echo "model=$MODEL"
+    echo "device=$DEVICE"
+    echo "slot_suffix=$SLOT_ANDROID"
+    echo "sys.boot_completed=$BOOT_COMPLETED"
+    echo "ro.build.display.id=$BUILD_ID"
+    echo "$BATTERY"
+  } > android-readonly-before.txt
+  log "phase2 | android model=$MODEL device=$DEVICE slot=$SLOT_ANDROID boot_completed=$BOOT_COMPLETED battery=$(echo "$BATTERY" | grep level | tr -d ' ')"
+  if [ "$MODEL" != "TB321FU" ] || [ "$DEVICE" != "TB321FU" ]; then
+    log "phase2 | ABORT: device identity mismatch model=$MODEL device=$DEVICE"
+    exit 3
+  fi
+  log "phase2 | action: adb -s <REDACTED_SERIAL> reboot bootloader"
+  "$ADB" -s "$SERIAL" reboot bootloader
+  log "phase2 | adb reboot bootloader returned 0"
+else
+  log "phase2 | no adb device; checking existing fastboot state"
+fi
+
+# --- Fastboot enumeration ------------------------------------------------
+FB_FOUND=0
+for i in $(seq 1 240); do
+  "$FB" devices > fastboot-devices.raw 2>/dev/null || true
+  clean < fastboot-devices.raw > fastboot-devices.clean
+  redact < fastboot-devices.clean > fastboot-devices.txt
+  fb_count=$(awk 'NF>=2 {c++} END {print c+0}' fastboot-devices.clean)
+  if [ "$fb_count" -eq 1 ]; then
+    fb_serial=$(awk 'NF>=2 {print $1; exit}' fastboot-devices.clean)
+    fb_state=$(awk 'NF>=2 {print $2; exit}' fastboot-devices.clean)
+    if [ -n "$SERIAL" ] && [ "$fb_serial" != "$SERIAL" ]; then
+      log "phase2 | ABORT: fastboot serial differs from adb serial"
+      exit 4
+    fi
+    if [ "$fb_state" != "fastboot" ]; then
+      log "phase2 | ABORT: fastboot state=$fb_state"
+      exit 4
+    fi
+    SERIAL=$fb_serial
+    FB_FOUND=1
+    break
+  elif [ "$fb_count" -gt 1 ]; then
+    log "phase2 | ABORT: multiple fastboot devices"
+    exit 4
+  fi
+  sleep 0.5
+done
+if [ "$FB_FOUND" -ne 1 ]; then
+  log "phase2 | ABORT: fastboot device did not appear within 120s"
+  exit 4
+fi
+log "phase2 | fastboot stable on same device serial"
+
+# --- Read-only getvars ---------------------------------------------------
+"$FB" -s "$SERIAL" getvar all > fastboot-getvar-all.raw 2>&1
+"$FB" -s "$SERIAL" getvar product > fastboot-getvar-product.raw 2>&1
+"$FB" -s "$SERIAL" getvar current-slot > fastboot-getvar-current-slot.raw 2>&1
+"$FB" -s "$SERIAL" getvar unlocked > fastboot-getvar-unlocked.raw 2>&1
+for f in fastboot-getvar-all fastboot-getvar-product fastboot-getvar-current-slot fastboot-getvar-unlocked; do
+  clean < "$f.raw" > "$f.clean"
+  redact < "$f.clean" > "$f.txt"
+done
+
+{
+  echo "# $(now) fastboot baseline (serial/identifiers redacted)"
+  echo "## fastboot devices"
+  cat fastboot-devices.txt
+  echo "## fastboot getvar product"
+  cat fastboot-getvar-product.txt
+  echo "## fastboot getvar current-slot"
+  cat fastboot-getvar-current-slot.txt
+  echo "## fastboot getvar unlocked"
+  cat fastboot-getvar-unlocked.txt
+  echo "## fastboot getvar all"
+  cat fastboot-getvar-all.txt
+} > fastboot-before.txt
+
+getvar() { grep -i "^(bootloader) $1:" fastboot-getvar-all.txt | head -1 | sed -E 's/.*: *//' | clean; }
+PRODUCT=$(grep -i '^product *:' fastboot-getvar-product.txt | head -1 | sed -E 's/.*: *//' | clean)
+SLOT=$(grep -i '^current-slot *:' fastboot-getvar-current-slot.txt | head -1 | sed -E 's/.*: *//' | clean)
+UNLOCKED=$(grep -i '^unlocked *:' fastboot-getvar-unlocked.txt | head -1 | sed -E 's/.*: *//' | clean)
+MODELNAME=$(getvar modelname)
+BUILD_ID=$(getvar build.display.id)
+BATTERY_SOC_OK=$(getvar battery-soc-ok)
+BATTERY_VOLTAGE=$(getvar battery-voltage)
+KERNEL_TYPE=$(getvar kernel)
+case "$SLOT" in a|_a) SLOT_NORM=_a ;; b|_b) SLOT_NORM=_b ;; *) SLOT_NORM=unknown ;; esac
+log "phase2 | fastboot product=$PRODUCT modelname=$MODELNAME current-slot=$SLOT ($SLOT_NORM) unlocked=$UNLOCKED battery_soc_ok=$BATTERY_SOC_OK voltage=${BATTERY_VOLTAGE}mV kernel=$KERNEL_TYPE"
+
+if [ "$PRODUCT" != "kirby" ] && [[ "$PRODUCT" != *TB321FU* ]]; then
+  log "phase2 | ABORT: product mismatch ($PRODUCT)"
+  exit 5
+fi
+if [ "$MODELNAME" != "TB321FU" ]; then
+  log "phase2 | ABORT: modelname mismatch ($MODELNAME)"
+  exit 5
+fi
+if [ "$UNLOCKED" != "yes" ]; then
+  log "phase2 | ABORT: bootloader not unlocked ($UNLOCKED)"
+  exit 5
+fi
+if [ "$SLOT_NORM" = "unknown" ]; then
+  log "phase2 | ABORT: current-slot not readable ($SLOT)"
+  exit 5
+fi
+if [ "$BATTERY_SOC_OK" != "yes" ]; then
+  log "phase2 | ABORT: battery SOC not ok ($BATTERY_SOC_OK)"
+  exit 5
+fi
+
+# --- Redacted device info ------------------------------------------------
+{
+  echo "# TB321FU device identity (redacted), captured $(now)"
+  echo "model=$MODELNAME"
+  echo "fastboot_product=$PRODUCT (TB321FU / SM8650 codename kirby)"
+  echo "current_slot=$SLOT_NORM (fastboot raw: $SLOT)"
+  echo "android_slot_before=${SLOT_ANDROID:-not_read_in_this_resume}"
+  echo "bootloader_unlocked=$UNLOCKED"
+  echo "flash_lock=$(getvar flash_lock)"
+  echo "battery_soc_ok=$BATTERY_SOC_OK"
+  echo "battery_voltage_mv=$BATTERY_VOLTAGE"
+  echo "boot_completed_before=${BOOT_COMPLETED:-unknown}"
+  echo "build_id=$BUILD_ID"
+  echo "kernel=$KERNEL_TYPE"
+  echo "usb_transport=stable (single fastboot device on same serial)"
+} > device-info-redacted.txt
+
+# --- Stage 3: pre-boot safety audit --------------------------------------
+IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
+SIZE=$(wc -c < "$IMAGE" | tr -d ' ')
+SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
+WIN_IMAGE=$(wslpath -w "$IMAGE" | tr -d '\r')
+BOOT_CMD="fastboot boot $WIN_IMAGE"
+{
+  echo "# $(now) pre-boot safety audit"
+  echo "current_slot=$SLOT_NORM"
+  echo "product=$PRODUCT"
+  echo "modelname=$MODELNAME"
+  echo "unlocked=$UNLOCKED"
+  echo "fastboot_devices=$(cat fastboot-devices.txt | tr '\n' ' ')"
+  echo "image_sha256=$SHA"
+  echo "image_size_bytes=$SIZE"
+  echo "boot_command=$BOOT_CMD"
+  echo "forbidden_commands=flash,erase,format,set_active,--set-active,GPT/partition writes,unlock/lock,userdata erase"
+  echo "audit_result=PASS (single authorized zero-write temp boot only)"
+} > pre-boot-audit.txt
+log "phase3 | safety audit PASS; image=$SHA size=$SIZE slot=$SLOT_NORM product=$PRODUCT unlocked=$UNLOCKED"
+rm -f "$ROOT"/*.raw "$ROOT"/*.clean
+echo "STAGE2_3_PASS slot=$SLOT_NORM product=$PRODUCT model=$MODELNAME unlocked=$UNLOCKED sha256=$SHA size=$SIZE"

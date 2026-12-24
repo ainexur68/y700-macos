@@ -1,0 +1,13 @@
+# TB321FU device identity (redacted), captured 2026-12-24T04:50:25Z
+model=TB321FU
+fastboot_product=kirby (TB321FU / SM8650 codename kirby)
+current_slot=_a (fastboot raw: a)
+android_slot_before=not_read_in_this_resume
+bootloader_unlocked=yes
+flash_lock=no
+battery_soc_ok=yes
+battery_voltage_mv=4438
+boot_completed_before=unknown
+build_id=TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208
+kernel=uefi
+usb_transport=stable (single fastboot device on same serial)

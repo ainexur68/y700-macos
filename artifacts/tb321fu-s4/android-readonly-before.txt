@@ -1,0 +1,10 @@
+# 2026-12-24T04:49:33Z Android-side read-only diagnostics (serial redacted)
+model=TB321FU
+device=TB321FU
+slot_suffix=_a
+sys.boot_completed=1
+ro.build.display.id=TB321FU_CN_OPEN_USER_Q00002.0_W_ZUXOS_1.5.10.184_ST_260208
+  status: 5
+  level: 100
+  temperature: 271
+  Capacity level: -1

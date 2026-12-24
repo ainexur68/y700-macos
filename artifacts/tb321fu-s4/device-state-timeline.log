@@ -1,0 +1,5 @@
+2026-12-24T04:51:08Z | pre_boot slot=_a sha256=2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463 size=40943616 state=fastboot
+2026-12-24T04:51:08Z | exec_command=fastboot boot \\wsl.localhost\Ubuntu-24.04\home\k\01-code\y700-macos\artifacts\tb321fu-s4\artifact-extract\candidate\tb321fu-boot-v4-embedded-payload.img
+2026-12-24T04:51:20Z | fastboot_boot_rc=0
+2026-12-24T04:51:21Z | state_change to=offline (USB CDC/boot transition; monitor continues)
+2026-12-24T05:06:20Z | observation_timeout seconds=900

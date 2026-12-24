@@ -1,0 +1,24 @@
+2026-12-24T04:41:10Z | phase0 | task start: TB321FU first XNU on-device entry verification (zero-write fastboot boot only)
+2026-12-24T04:41:10Z | phase0 | baseline HEAD=d2162981deebf031694fade6f91626c798736518 branch=main
+2026-12-24T04:43:07Z | phase0 | OS=Windows 11 Pro build 26200 + WSL2 Ubuntu-24.04 kernel 6.6.87.2
+2026-12-24T04:43:07Z | phase0 | tools=adb/fastboot 36.0.0-13206524 at G:\dev-tools\platform-tools; gh CLI absent; GitHub REST API HTTP 200; git credential manager present
+2026-12-24T04:43:07Z | phase0 | usb=TB321FU visible on ADB (serial <REDACTED_SERIAL>, product TB321FU_PRC, model TB321FU)
+2026-12-24T04:43:07Z | phase0 | CDC=no active CDC COM port (COM3/COM4 Bluetooth, COM10 stale QDLoader 9008 Unknown)
+2026-12-24T04:43:07Z | phase0 | disk=685G free (WSL /), 124G free (C:), 237G free (G:)
+2026-12-24T04:44:45Z | phase0 | artifact 17736846204 not expired (114,491,659 B); zip download requires GitHub auth
+2026-12-24T04:48:39Z | phase1 | artifact 17736846204 downloaded 114491659 B; image size=40943616 SHA-256=2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463; headers v4/ramdisk=0; all 18 verification checks PASS
+2026-12-24T04:49:33Z | phase2 | begin read-only device identity check
+2026-12-24T04:49:33Z | phase2 | android model=TB321FU device=TB321FU slot=_a boot_completed=1 battery=level:100
+Capacitylevel:-1
+2026-12-24T04:49:33Z | phase2 | action: adb -s <REDACTED_SERIAL> reboot bootloader
+2026-12-24T04:49:34Z | phase2 | adb reboot bootloader returned 0
+2026-12-24T04:49:34Z | phase2 | ABORT: unexpected fastboot device enumerated
+2026-12-24T04:50:25Z | phase2 | begin read-only device identity check (idempotent resume)
+2026-12-24T04:50:25Z | phase2 | no adb device; checking existing fastboot state
+2026-12-24T04:50:25Z | phase2 | fastboot stable on same device serial
+2026-12-24T04:50:25Z | phase2 | fastboot product=kirby modelname=TB321FU current-slot=a (_a) unlocked=yes battery_soc_ok=yes voltage=4438mV kernel=uefi
+2026-12-24T04:50:26Z | phase3 | safety audit PASS; image=2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463 size=40943616 slot=_a product=kirby unlocked=yes
+2026-12-24T04:51:08Z | phase4 | pre-boot gate PASS; device in fastboot, image=2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463 size=40943616
+2026-12-24T04:51:08Z | phase4 | EXEC fastboot boot \\wsl.localhost\Ubuntu-24.04\home\k\01-code\y700-macos\artifacts\tb321fu-s4\artifact-extract\candidate\tb321fu-boot-v4-embedded-payload.img
+2026-12-24T04:51:20Z | phase4 | fastboot boot rc=0
+2026-12-24T05:06:20Z | phase4 | done rc=0 adb_seen=0 fb_reseen=0 boot_completed=0 pstore=0 slot_after=unknown

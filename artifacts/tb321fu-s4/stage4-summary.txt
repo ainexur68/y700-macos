@@ -1,0 +1,10 @@
+# 2026-12-24T05:06:20Z stage4 summary
+image_sha256=2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463
+image_size_bytes=40943616
+fastboot_boot_rc=0
+adb_seen=0
+fastboot_reseen=0
+android_boot_completed=0
+pstore_captured=0
+slot_after=unknown
+device_operations=fastboot boot only; no flash/erase/set-active/partition writes

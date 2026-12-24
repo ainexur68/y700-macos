@@ -134,6 +134,13 @@ kernel_args = [
   "tum=g",
   "-noprogress",
   "dpu-scanout=2",
+  # Unattended zero-write fastboot boot requires a bounded PSCI SYSTEM_RESET
+  # checkpoint before any silent hang can leave the device USB-unresponsive.
+  # Earlier diagnostic candidates used tb321fu-early-reset=2; the B3 final
+  # candidate dropped it while keeping disable-watchdogd=1, so a silent
+  # UEFI/XNU hang had no automatic recovery path. Threshold 2 fires after the
+  # kprint early-log marker, preserving entry/mmupre/postvm/kprint ramoops.
+  "tb321fu-early-reset=2",
 ]
 
 [adt.product.string]

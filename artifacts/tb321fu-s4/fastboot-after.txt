@@ -1,0 +1,1 @@
+NOT CAPTURED: device did not reappear in fastboot during the 900-second observation window after the authorized fastboot boot.
