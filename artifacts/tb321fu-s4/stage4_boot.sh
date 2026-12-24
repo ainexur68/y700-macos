@@ -26,6 +26,41 @@ mkdir -p "$PSTORE_DIR"
 : > "$TIMELINE"
 : > "$BOOTLOG"
 
+# An independent recovery path is mandatory; device-provided ADB/Fastboot/CDC
+# and Android services do not satisfy this gate.
+PROOF="$ROOT/independent-recovery-preflight.json"
+VALIDATOR="$ROOT/../../scripts/verify_independent_recovery.py"
+if ! python3 "$VALIDATOR" --proof "$PROOF" > independent-recovery-gate.json; then
+  log "phase4 | BLOCKED: independent recovery proof missing/invalid; fastboot boot NOT executed"
+  cat independent-recovery-gate.json
+  exit 10
+fi
+log "phase4 | independent recovery proof PASS"
+
+# Start the host-side PnP/CDC monitor before the one permitted boot command.
+WIN_ROOT=$(wslpath -w "$ROOT" | tr -d '\\r')
+WIN_MONITOR=$(wslpath -w "$ROOT/monitor_cdc.ps1" | tr -d '\\r')
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$RUN_SECONDS" -OutDir "$WIN_ROOT" > "$ROOT/monitor-process.log" 2>&1 &
+MONITOR_PID=$!
+MONITOR_READY=0
+for _ in $(seq 1 30); do
+  if ! kill -0 "$MONITOR_PID" 2>/dev/null; then
+    log "phase4 | BLOCKED: CDC/PnP monitor exited before boot; no device command issued"
+    cat "$ROOT/monitor-process.log" >> "$LOGF" 2>/dev/null || true
+    exit 11
+  fi
+  if grep -q 'monitor_start' "$ROOT/usb-monitor.log" 2>/dev/null; then
+    MONITOR_READY=1
+    break
+  fi
+  sleep 1
+done
+if [ "$MONITOR_READY" -ne 1 ]; then
+  log "phase4 | BLOCKED: CDC/PnP monitor did not establish startup record; no device command issued"
+  kill "$MONITOR_PID" 2>/dev/null || true
+  exit 11
+fi
+
 # --- Final pre-flight gate ------------------------------------------------
 SIZE=$(wc -c < "$IMAGE" | tr -d ' ')
 SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
@@ -176,5 +211,31 @@ fi
   echo "slot_after=$SLOT_AFTER"
   echo "device_operations=fastboot boot only; no flash/erase/set-active/partition writes"
 } > stage4-summary.txt
-log "phase4 | done rc=$RC adb_seen=$ADB_SEEN fb_reseen=$FB_RESEEN boot_completed=$BOOT_COMPLETED pstore=$PSTORE_CAPTURED slot_after=$SLOT_AFTER"
+# The PnP/CDC monitor must complete its own full window; ADB/Fastboot
+# polling is not a substitute for PnP/CDC coverage.
+wait "$MONITOR_PID"
+MONITOR_RC=$?
+MONITOR_OK=$(python3 - "$ROOT/cdc-meta.json" "$RUN_SECONDS" <<'PY'
+import json, sys
+from pathlib import Path
+p=Path(sys.argv[1])
+try:
+    d=json.loads(p.read_text(encoding="utf-8"))
+    ok=(d.get("status")=="COMPLETED" and d.get("coverage_complete") is True
+        and int(d.get("exit_code",-1))==0
+        and float(d.get("actual_seconds",0)) >= int(sys.argv[2])-2)
+    print("PASS" if ok else "FAIL")
+except Exception:
+    print("FAIL")
+PY
+)
+if [ "$MONITOR_RC" -ne 0 ] || [ "$MONITOR_OK" != "PASS" ]; then
+  log "phase4 | FAIL: CDC/PnP monitor coverage incomplete rc=$MONITOR_RC meta=$MONITOR_OK"
+  MONITOR_STATUS=FAIL
+else
+  MONITOR_STATUS=PASS
+fi
+echo "cdc_pnp_monitor=$MONITOR_STATUS" >> stage4-summary.txt
+log "phase4 | done rc=$RC adb_seen=$ADB_SEEN fb_reseen=$FB_RESEEN boot_completed=$BOOT_COMPLETED pstore=$PSTORE_CAPTURED slot_after=$SLOT_AFTER cdc_pnp_monitor=$MONITOR_STATUS"
 cat stage4-summary.txt
+[ "$MONITOR_STATUS" = "PASS" ]
