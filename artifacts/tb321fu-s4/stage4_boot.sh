@@ -14,6 +14,10 @@ if [ ! -d "$RUN_DIR" ] || [ ! -s "$RUN_DIR/pre-boot-audit.txt" ]; then
   echo "BLOCKED: matching stage2 run or pre-boot audit missing" >&2
   exit 10
 fi
+if [ ! -f "$RUN_DIR/pstore-before/manifest.txt" ]; then
+  echo "BLOCKED: no pre-candidate pstore baseline; rerun supervised stage2 from Android ADB" >&2
+  exit 10
+fi
 OUT_DIR="$RUN_DIR/stage4"
 if [ -e "$OUT_DIR" ]; then
   echo "BLOCKED: stage4 already attempted for this run; no automatic retry" >&2
