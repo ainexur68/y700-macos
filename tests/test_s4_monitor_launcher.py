@@ -50,6 +50,7 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertIn('RUN_DIR="$ROOT/runs/$RUN_TAG"', script)
         self.assertIn('pstore-before/manifest.txt', script)
         self.assertIn('current-run-dir.txt', script)
+        self.assertIn('PREFLIGHT_IN_PROGRESS', script)
         self.assertNotIn('rm -f "$ROOT"/*.raw', script)
 
     def test_monitor_starts_before_the_single_boot_command(self):
