@@ -76,7 +76,7 @@ add 会把文件复制到按 SHA-256 命名的缓存对象，并原子更新清�
 
 ## 启动候选打包器直接读取组件清单
 
-最终 fastboot v4 候选由 `scripts/build_boot_payload_candidate.py` 生成。现在该脚本支持 `--components-manifest`，会从缓存清单自动解析并校验以下七项，不再要求传入六个文件路径：
+最终 fastboot v4 候选由 `scripts/build_boot_payload_candidate.py` 生成。现在该脚本支持 `--components-manifest`，会从缓存清单自动解析并校验以下七项，不再要求传入七个文件路径：
 
 - `uefi`：UEFI-only Android boot v4 输入；
 - `vendor-boot` 与 `vendor-report`：必须是同一次 vendor_boot_b 构建的镜像与 JSON 报告；
