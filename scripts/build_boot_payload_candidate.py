@@ -382,6 +382,38 @@ def load_upstream_provenance() -> dict:
     }
 
 
+def verify_prelink_report(kernel_bytes: bytes, prelink_report: dict,
+                          report_sha256: str | None = None) -> dict:
+    """Bind the prelinker's structural report to the exact kernel bytes."""
+    require(isinstance(prelink_report, dict), 'prelink report must be a JSON object')
+    digest = sha256(kernel_bytes)
+    require(prelink_report.get('candidate_bytes') == len(kernel_bytes),
+            'prelink report candidate byte count differs from kernel.macho')
+    require(prelink_report.get('candidate_sha256') == digest,
+            'prelink report candidate SHA-256 differs from kernel.macho')
+    require(prelink_report.get('mapping_complete') is True,
+            'prelink report does not confirm complete address mappings')
+    require(prelink_report.get('missing') == {},
+            'prelink report contains unresolved imports')
+    require(prelink_report.get('stubbed') == {},
+            'prelink report contains stubbed symbols')
+    require(prelink_report.get('stub_symbol') is None,
+            'prelink report names a fallback stub symbol')
+    require(prelink_report.get('runtime_qualified') is False,
+            'prelink runtime qualification state changed; review before final candidate')
+    require(prelink_report.get('loadable') is False,
+            'prelink loadability state changed; review before final candidate')
+    return {
+        'report_sha256': report_sha256 or sha256(json.dumps(prelink_report, sort_keys=True).encode()),
+        'kernel_sha256': digest,
+        'mapping_complete': True,
+        'missing_imports': 0,
+        'stubbed_symbols': 0,
+        'runtime_qualified': False,
+        'loadable': False,
+    }
+
+
 def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -> dict:
     """Enforce A2, B1/B2, and prelinked-kernel gates before emitting a B3 final candidate."""
     if len(kernel_bytes) < 32:
@@ -478,10 +510,10 @@ def main() -> int:
     if args.components_manifest:
         bundle = component_bundle.resolve_components(
             args.components_manifest,
-            ('uefi', 'vendor-boot', 'vendor-report', 'kernel', 'adt', 'data-seed'),
+            ('uefi', 'vendor-boot', 'vendor-report', 'kernel', 'kernel-report', 'adt', 'data-seed'),
             expected_board=args.component_board,
             expected_profile=args.component_profile,
-            required_artifact_types={'kernel': 'prelinked'},
+            required_artifact_types={'kernel': 'prelinked', 'kernel-report': 'prelink-report'},
         )
         bundle_components = bundle['components']
         args.uefi_boot = bundle_components['uefi']['path']
@@ -501,8 +533,13 @@ def main() -> int:
                     f'{option} conflicts with component manifest')
             setattr(args, option, recorded)
         expected_seed_sha256 = bundle_components['data-seed']['metadata']['sha256']
+        prelink_report_path = bundle_components['kernel-report']['path']
+        prelink_report = json.loads(prelink_report_path.read_text(encoding='utf-8'))
+        prelink_validation = verify_prelink_report(args.kernel.read_bytes(), prelink_report,
+                                                   sha256_file(prelink_report_path))
     else:
         expected_seed_sha256 = SEED_SHA256
+        prelink_validation = None
     for name in ('expected_uefi_sha256', 'expected_kernel_sha256', 'expected_adt_sha256'):
         value = getattr(args, name)
         require(value is None or (len(value) == 64 and all(c in '0123456789abcdef' for c in value.lower())),
@@ -540,7 +577,10 @@ def main() -> int:
                              args.expected_adt_sha256, expected_seed_sha256)
     final_gates = None
     if args.stage == 'final':
+        require(prelink_validation is not None,
+                'final B3 stage requires the SHA-bound kernel-report component')
         final_gates = verify_final_b3_gates(args.kernel.read_bytes(), args.adt.read_bytes(), report)
+        final_gates['prelink_report'] = prelink_validation
     manifest = {
         'schema_version': 1,
         'stage': ('b3-final-host-verified-candidate'
@@ -580,7 +620,7 @@ def main() -> int:
                     'bytes': bundle_components[name]['metadata']['bytes'],
                     'sha256': bundle_components[name]['metadata']['sha256'],
                 }
-                for name in ('uefi', 'vendor-boot', 'vendor-report', 'kernel', 'adt', 'data-seed')
+                for name in ('uefi', 'vendor-boot', 'vendor-report', 'kernel', 'kernel-report', 'adt', 'data-seed')
             },
         } if bundle is not None else None),
         'abl_buffer_limit_bytes': ABL_BOOT_BUFFER_BYTES,

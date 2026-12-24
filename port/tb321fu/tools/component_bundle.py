@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 SCHEMA = 1
-COMPONENTS = ("uefi", "uefi-fd", "uefi-dtb", "kernel", "system-root", "data-seed", "adt", "boot-config", "vendor-boot", "vendor-report", "stock-vendor-boot")
+COMPONENTS = ("uefi", "uefi-fd", "uefi-dtb", "kernel", "kernel-report", "system-root", "data-seed", "adt", "boot-config", "vendor-boot", "vendor-report", "stock-vendor-boot")
 
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
