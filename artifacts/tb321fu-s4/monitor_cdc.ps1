@@ -68,7 +68,7 @@ function Get-CdcPort {
     foreach ($p in $ports) {
         $name = [string]$p.FriendlyName
         $inst = [string]$p.InstanceId
-        $m = [regex]::Match($name, '\\(COM(\\d+)\\)')
+        $m = [regex]::Match($name, '\(COM(\d+)\)')
         if (-not $m.Success) { continue }
         $com = "COM$($m.Groups[1].Value)"
         if ($knownBluetooth -contains $com -or $knownStale -contains $com) { continue }
