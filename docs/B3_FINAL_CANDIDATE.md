@@ -125,3 +125,27 @@ prelink report 明确记录：
 - `runtime_qualified=false`、`loadable=false`。
 
 所以该内核仍未获得真机运行资格。候选 manifest 仍标记 `device_boot_allowed=false`、`device_operations=false`、`flash_performed=false`、`hardware_boot_verified=false`。当前没有 S2/S3/S4 真机成功证据，也没有永久分区写入。
+
+
+## 7. 当前 main 最新候选：诊断语义已写入 manifest（B3 run 51562344767）
+
+- B3 run：[`51562344767`](https://github.com/ainexur68/y700-macos/actions/runs/51562344767)，SUCCESS。
+- Artifact：`tb321fu-b3-final-51562344767`，ID `17758965821`，114,492,480 B，保留至 2027-03-24。
+- Component-cache run：`51562287163`；它选择了 UEFI run `51560459278`、prelink run `51475435831`、Data seed run `50807925456`。
+- 嵌入式 boot v4：40,943,616 B；SHA-256 `72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee`。
+- UEFI component SHA-256：`d23502d2fb4a72bc922e3784cc3c92407aaf4c2089109d8d14863f7211385f3c`。
+- prelinked XNU SHA-256：`d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f`。
+- Data seed SHA-256：`f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467`。
+- FAT payload SHA-256：`d8272c4dd39986f99fca81ee82238d601e53508b54f965c81fe5b5520a837670`。
+- ADT SHA-256：`f4a6f4826c5218d538ccee90001f79416c01de3865b7d5aad3508c155634fd06`。
+- 96 MiB ABL buffer headroom：59,719,680 B。
+
+本轮 manifest 已明确写入：
+- `stage=b3-early-entry-diagnostic-candidate`
+- `candidate_purpose=early-entry-diagnostic`
+- `candidate_class=host-verified-early-entry-diagnostic-not-userspace-boot`
+- `early_reset_checkpoint={boot_arg: tb321fu-early-reset=2, stage: immediately-after-kprint-marker, action: PSCI_SYSTEM_RESET, macos_userspace_boot_expected: false}`
+
+因此本候选会在 XNU 到达 kprint marker 后请求 PSCI SYSTEM_RESET；若 SMC 返回，XNU 进入非返回循环；它不会继续启动 launchd 或 macOS 桌面。若在 kprint 前挂起，checkpoint 不会触发，仍需现场人员处理。
+
+prelink report 仍标记 `mapping_complete=true`、无 missing/stubbed symbols，但 `missing_address_space=output collection`、`reference_sha256=null`、`runtime_qualified=false`、`loadable=false`。候选仍标记 `device_boot_allowed=false`、`device_operations=false`、`flash_performed=false`、`hardware_boot_verified=false`。它是主机侧验证通过的早期入口诊断候选，不是真机成功或 macOS userspace 启动证明。
