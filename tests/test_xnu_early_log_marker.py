@@ -269,6 +269,10 @@ def test_psci_reset_callers() -> None:
     check('tb321fu_early_maybe_reset(1);' in reset_patch and
           'tb321fu_early_maybe_reset(2);' in reset_patch,
           'postvm/kprint opt-in reset thresholds must both remain wired')
+    kprint_marker_at = reset_patch.index('tb710fu_early_log_marker("kprint");')
+    kprint_reset_at = reset_patch.index('tb321fu_early_maybe_reset(2);')
+    check(kprint_reset_at > kprint_marker_at,
+          'threshold-2 PSCI reset must occur after the kprint ramoops marker')
 
 def test_postvm_marker() -> None:
     if not P_POSTVM.is_file():
