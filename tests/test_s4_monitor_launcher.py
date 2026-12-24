@@ -39,7 +39,8 @@ class S4MonitorLauncherTests(unittest.TestCase):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
         self.assertIn('image-verification.json', script)
         self.assertIn('image_sha256=$SHA', script)
-        self.assertIn('pstore-before/manifest.txt', script)
+        self.assertIn('PSTORE_BEFORE="$RUN_DIR/pstore-before"', script)
+        self.assertIn('"$PSTORE_BEFORE/manifest.txt"', script)
         self.assertIn('XNUMARK1 v2 stage=kprint', script)
         self.assertIn('XNU_KPRINT_MARKER=FOUND', script)
 
