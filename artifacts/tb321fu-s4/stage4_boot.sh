@@ -134,7 +134,7 @@ for _ in $(seq 1 30); do
     cat "$OUT_DIR/monitor-process.log" >> "$LOGF" 2>/dev/null || true
     exit 11
   fi
-  if grep -q 'monitor_start' "$ROOT/usb-monitor.log" 2>/dev/null; then
+  if grep -q 'monitor_start' "$OUT_DIR/usb-monitor.log" 2>/dev/null; then
     MONITOR_READY=1
     break
   fi
@@ -160,7 +160,7 @@ if [ "$OPERATOR_CONFIRM" != "YES" ]; then
   exit 10
 fi
 log "phase4 | human operator confirmed physical presence and recovery readiness"
-tl "pre_boot slot=_a sha256=$SHA size=$SIZE state=fastboot"
+tl "pre_boot slot=$SLOT_NORM sha256=$SHA size=$SIZE state=fastboot"
 
 # --- THE SINGLE AUTHORIZED BOOT COMMAND -----------------------------------
 CMD="fastboot boot $WIN_IMAGE"
