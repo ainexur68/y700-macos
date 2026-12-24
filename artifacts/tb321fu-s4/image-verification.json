@@ -1,64 +1,146 @@
 {
-  "timestamp_utc": "2026-12-24T04:48:29Z",
-  "artifact_id": 17736846204,
-  "artifact_name": "tb321fu-b3-final-51507930134",
+  "timestamp_utc": "2026-12-24T14:32:40Z",
+  "run_id": 51604243367,
+  "artifact_id": 17775716609,
+  "artifact_name": "tb321fu-b3-final-51604243367",
   "image_path": "artifacts/tb321fu-s4/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img",
-  "expected_size": 40943616,
-  "actual_size": 40943616,
-  "expected_sha256": "2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463",
-  "actual_sha256": "2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463",
+  "expected_size": 40960000,
+  "actual_size": 40960000,
+  "expected_sha256": "f72bb52c4987214cb3a48e1e851a37e254d76eb313a2c64274af7010c4015628",
+  "actual_sha256": "f72bb52c4987214cb3a48e1e851a37e254d76eb313a2c64274af7010c4015628",
+  "candidate_purpose": "early-entry-diagnostic",
+  "macos_userspace_boot_expected": false,
   "boot_v4_header": {
     "magic": "ANDROID!",
-    "kernel_size": 40936112,
+    "kernel_size": 40952496,
     "ramdisk_size": 0,
     "os_version": 0,
     "header_size": 1584,
     "header_version": 4,
-    "cmdline": ""
+    "boot_args": "serial=3 debug=0x14e kt_fixed_zones=120 -no_slto_panic use_contiguous_hint=0 vm_compression_limit=1572864 native-source-storage=1 native-ufs-root=1 tb710fu-cdc=1 kc-segment-release=0 tb710fu-root-partition=userdata smp=1 armcpu-edge=1 armcpu-spi-ipi=1 armcpu-self-ipi=1 data-persist=2 apfs-boot-shim=1 disable-watchdogd=1 aks=1 aks-sls=3 acm_fastsim=1 vmm-hide=adid,fairplayd,fairplaydeviceidentityd,akd no-lc=1 timebase-hz=19200000 timebase-user=1 kern.maxvnodes=65536 sched_preemption_disable_debug_mode=0 interrupt-masked-debug-mode=0 tb710fu-gop=1 tb710fu-gop-settle=2000 offline-legacy-gop=1 offline-legacy-validate=1 offline-legacy-transfer=1 offline-legacy-pm=1 offline-legacy-phase=4 offline-legacy-register=1 offline-legacy-cpu-present=1 vsync=60 fb-half=2 fb-gamma=2 gpu-power=9 gpu-metal=0 gpu-addon=1 gpu-bundle-system=1 gpu-stock-dvfs=1 battery=1 tb710fu-cpufreq=4 tb710fu-touch=3 tb710fu-keys=1 tb710fu-backlight=2 diag=1 tum=g -noprogress dpu-scanout=0 tb321fu-early-reset=2 wifi=0 bt=0",
+    "boot_args_bytes": 1001
+  },
+  "early_reset_checkpoint": {
+    "boot_arg": "tb321fu-early-reset=2",
+    "stage": "immediately-after-kprint-marker",
+    "action": "PSCI_SYSTEM_RESET",
+    "macos_userspace_boot_expected": false
   },
   "manifest_gates": {
     "a2_live_fdt_adt": "PASS",
     "b1_b2_xnu_markers": "PASS",
     "prelinked_kernel": "PASS",
-    "auto_recovery_contract": "HOST-SOURCE PASS",
+    "early_reset_checkpoint_contract": "PASS",
+    "early_reset_checkpoint_boot_arg": "tb321fu-early-reset=2",
+    "early_reset_checkpoint_stage": "after-kprint-marker",
+    "macos_userspace_boot_expected": false,
     "live_fdt_sha256": "92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7",
-    "adt_sha256": "5e8e79e0ec64852b031f1022c6f2b80a6715defae6f5f8edebdf555699fd75e3",
+    "adt_sha256": "472a7f18ef9b667a7509b3e6e0d83ad1251c391058aa34855da3fe9ca181a903",
     "dram_base": "0x8c0000000",
     "dram_size": "0x240000000",
-    "window_size": "0x240000000"
-  },
-  "manifest_payload": {
-    "boot_args_bytes": 979,
-    "checks": "PASS",
-    "adt_sha256": "5e8e79e0ec64852b031f1022c6f2b80a6715defae6f5f8edebdf555699fd75e3"
-  },
-  "input_hashes": {
-    "uefi_boot": {
-      "path": "/home/runner/work/y700-macos/y700-macos/.work/components/cache/sha256/d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b/tb321fu-uefi-lzma-boot.img",
-      "bytes": 3153920,
-      "sha256": "d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b",
-      "kernel_size": 3146416
-    },
-    "vendor_boot": {
-      "path": "/home/runner/work/y700-macos/y700-macos/.work/components/cache/sha256/8b5cf68c36c23b135b689e82764407be5947175a8d966717cb7bcba1bb359416/vendor_boot_b.img",
-      "bytes": 100663296,
-      "sha256": "8b5cf68c36c23b135b689e82764407be5947175a8d966717cb7bcba1bb359416"
-    },
-    "kernel": {
-      "path": "/home/runner/work/y700-macos/y700-macos/.work/components/cache/sha256/d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f/kernel.macho",
-      "bytes": 143278080,
-      "sha256": "d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f"
-    },
-    "adt": {
-      "path": "/home/runner/work/y700-macos/y700-macos/.work/components/cache/sha256/5e8e79e0ec64852b031f1022c6f2b80a6715defae6f5f8edebdf555699fd75e3/kernel.macho.adt",
-      "bytes": 17580,
-      "sha256": "5e8e79e0ec64852b031f1022c6f2b80a6715defae6f5f8edebdf555699fd75e3"
-    },
-    "seed": {
-      "path": "/home/runner/work/y700-macos/y700-macos/.work/components/cache/sha256/f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467/data.dbr",
-      "bytes": 21635232,
-      "sha256": "f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467"
+    "window_size": "0x240000000",
+    "prelink_report": {
+      "report_sha256": "850f2944b315859f1b4cf0a20d2f1f23f36259f76b492dca613a75b0fdc2558c",
+      "kernel_sha256": "28ce1760546a98ae093876b62f578b44c67a73040d621f912e799b7c984d51d9",
+      "mapping_complete": true,
+      "missing_imports": 0,
+      "stubbed_symbols": 0,
+      "kernelcache_sha256": "d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9",
+      "native_sha256": "275bc29f0e6955089b7b76abc77356053d7b6924fa29c38404cc33143dff9c5a",
+      "missing_address_space": "output collection",
+      "reference_sha256": null,
+      "runtime_qualified": false,
+      "loadable": false
     }
+  },
+  "component_manifest": {
+    "board": "tb321fu",
+    "cache_dir": "cache",
+    "components": {
+      "adt": {
+        "added_utc": "2026-12-24T14:26:34.218699+00:00",
+        "artifact_type": "projected-apple-device-tree",
+        "bytes": 17580,
+        "cache_path": "sha256/472a7f18ef9b667a7509b3e6e0d83ad1251c391058aa34855da3fe9ca181a903/kernel.macho.adt",
+        "filename": "kernel.macho.adt",
+        "sha256": "472a7f18ef9b667a7509b3e6e0d83ad1251c391058aa34855da3fe9ca181a903",
+        "source_commit": "ed0f14e065032876965df4d1800d11c20b2e651f",
+        "version": "b3-run-51604243367"
+      },
+      "data-seed": {
+        "added_utc": "2026-12-24T14:25:05.300007+00:00",
+        "artifact_type": "packed-data-seed",
+        "bytes": 21635232,
+        "cache_path": "sha256/f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467/data.dbr",
+        "filename": "data.dbr",
+        "sha256": "f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467",
+        "source_commit": "d5b736ec170890368b10d083fb217bd49bc8ec54",
+        "version": "run-50807925456"
+      },
+      "kernel": {
+        "added_utc": "2026-12-24T14:25:05.164990+00:00",
+        "artifact_type": "prelinked",
+        "bytes": 143294464,
+        "cache_path": "sha256/28ce1760546a98ae093876b62f578b44c67a73040d621f912e799b7c984d51d9/kernel.macho",
+        "filename": "kernel.macho",
+        "sha256": "28ce1760546a98ae093876b62f578b44c67a73040d621f912e799b7c984d51d9",
+        "source_commit": "ed0f14e065032876965df4d1800d11c20b2e651f",
+        "version": "run-51602507360"
+      },
+      "kernel-report": {
+        "added_utc": "2026-12-24T14:25:05.211536+00:00",
+        "artifact_type": "prelink-report",
+        "bytes": 9270,
+        "cache_path": "sha256/850f2944b315859f1b4cf0a20d2f1f23f36259f76b492dca613a75b0fdc2558c/kernel.json",
+        "filename": "kernel.json",
+        "sha256": "850f2944b315859f1b4cf0a20d2f1f23f36259f76b492dca613a75b0fdc2558c",
+        "source_commit": "ed0f14e065032876965df4d1800d11c20b2e651f",
+        "version": "run-51602507360"
+      },
+      "stock-vendor-boot": {
+        "added_utc": "2026-12-24T14:26:33.909353+00:00",
+        "artifact_type": "stock-vendor-boot-v4",
+        "bytes": 100663296,
+        "cache_path": "sha256/90139c39e03e6c5d277789e2aa7f1748ebd14e1a82bdd40b5f80513971f4d3b3/stock-vendor_boot_b.img",
+        "filename": "stock-vendor_boot_b.img",
+        "sha256": "90139c39e03e6c5d277789e2aa7f1748ebd14e1a82bdd40b5f80513971f4d3b3",
+        "source_commit": "ed0f14e065032876965df4d1800d11c20b2e651f",
+        "version": "TB321FU_CN_OPEN_USER_Q00002.0_W_ZUI_17.5.10.184_ST_260208"
+      },
+      "uefi": {
+        "added_utc": "2026-12-24T14:25:04.860617+00:00",
+        "artifact_type": "uefi-boot-v4-lzma",
+        "bytes": 3153920,
+        "cache_path": "sha256/6a45d5b98d51e63d842c927b4f5e966ddbd3ef89a5f70552d273f92d6ea06e29/tb321fu-uefi-lzma-boot.img",
+        "filename": "tb321fu-uefi-lzma-boot.img",
+        "sha256": "6a45d5b98d51e63d842c927b4f5e966ddbd3ef89a5f70552d273f92d6ea06e29",
+        "source_commit": "63acbfdd8c881f199dad3920dff37c5b27176c01",
+        "version": "run-51600944113"
+      },
+      "vendor-boot": {
+        "added_utc": "2026-12-24T14:26:34.131438+00:00",
+        "artifact_type": "rebuilt-vendor-boot-v4",
+        "bytes": 100663296,
+        "cache_path": "sha256/bc161d8c3e4cc4551ca0dba097af1600e777d9549d56669af79a638c7d93d5b8/vendor_boot_b.img",
+        "filename": "vendor_boot_b.img",
+        "sha256": "bc161d8c3e4cc4551ca0dba097af1600e777d9549d56669af79a638c7d93d5b8",
+        "source_commit": "ed0f14e065032876965df4d1800d11c20b2e651f",
+        "version": "b3-run-51604243367"
+      },
+      "vendor-report": {
+        "added_utc": "2026-12-24T14:26:34.175903+00:00",
+        "artifact_type": "vendor-boot-provenance-report",
+        "bytes": 8686,
+        "cache_path": "sha256/e511e1b2753bd1e6c82e0734f360234f3744fc2b9d19276134eb115b063c8e57/vendor_boot_b.json",
+        "filename": "vendor_boot_b.json",
+        "sha256": "e511e1b2753bd1e6c82e0734f360234f3744fc2b9d19276134eb115b063c8e57",
+        "source_commit": "ed0f14e065032876965df4d1800d11c20b2e651f",
+        "version": "b3-run-51604243367"
+      }
+    },
+    "created_utc": "2026-12-24T14:25:04.851524+00:00",
+    "profile": "macos-27.3-26C5035r",
+    "schema": 1
   },
   "checks": {
     "file_exists": true,
@@ -71,14 +153,28 @@
     "kernel_size_matches_manifest": true,
     "manifest_sha256_matches_image": true,
     "manifest_bytes_matches_image": true,
-    "manifest_stage_final": true,
+    "manifest_stage_diagnostic": true,
+    "candidate_purpose_early_entry": true,
+    "candidate_class_not_userspace_boot": true,
+    "macos_userspace_not_expected": true,
+    "device_boot_not_automatically_allowed": true,
+    "no_device_operation_recorded": true,
+    "no_flash_recorded": true,
+    "hardware_not_claimed_verified": true,
     "manifest_provisional_false": true,
     "manifest_provisional_blockers_empty": true,
     "payload_sha256_matches_manifest": true,
     "headroom_under_96mib": true,
     "boot_args_under_1020": true,
-    "gates_all_pass": true,
+    "boot_arg_early_reset_exactly_once": true,
+    "checkpoint_manifest_matches": true,
+    "gate_live_fdt_adt_pass": true,
+    "gate_xnu_markers_pass": true,
+    "gate_prelinked_kernel_pass": true,
+    "gate_early_reset_checkpoint_pass": true,
+    "gate_boot_arg_matches": true,
     "component_board_tb321fu": true
   },
-  "all_pass": true
+  "all_pass": true,
+  "device_status": "NOT CHECKED by this host-only verifier"
 }

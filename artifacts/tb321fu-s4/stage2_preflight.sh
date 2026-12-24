@@ -25,8 +25,8 @@ mkdir "runs/$RUN_TAG" || { echo "BLOCKED: run directory already exists" >&2; exi
 LOGF='operations.log'
 cd "$RUN_DIR"
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
-EXPECTED_SHA=7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d
-EXPECTED_SIZE=40943616
+EXPECTED_SHA=f72bb52c4987214cb3a48e1e851a37e254d76eb313a2c64274af7010c4015628
+EXPECTED_SIZE=40960000
 if [ ! -s "$IMAGE" ] || [ "$(wc -c < "$IMAGE" | tr -d ' ')" != "$EXPECTED_SIZE" ] \
    || [ "$(sha256sum "$IMAGE" | awk '{print $1}')" != "$EXPECTED_SHA" ]; then
   log "phase2 | BLOCKED: current diagnostic image missing or hash/size mismatch"

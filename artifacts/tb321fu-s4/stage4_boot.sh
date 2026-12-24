@@ -31,8 +31,8 @@ mkdir -p stage4
 cd stage4
 LOGF='operations.log'
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
-EXPECTED_SHA=7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d
-EXPECTED_SIZE=40943616
+EXPECTED_SHA=f72bb52c4987214cb3a48e1e851a37e254d76eb313a2c64274af7010c4015628
+EXPECTED_SIZE=40960000
 TIMELINE='device-state-timeline.log'
 BOOTLOG='fastboot-boot.log'
 PSTORE_DIR='pstore-after'

@@ -30,7 +30,7 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertNotIn('rm -f "$ROOT/usb-monitor.log"', script)
 
     def test_stage2_and_stage4_are_bound_to_the_current_candidate(self):
-        expected = "7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d"
+        expected = "f72bb52c4987214cb3a48e1e851a37e254d76eb313a2c64274af7010c4015628"
         stage2 = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
         stage4 = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
         verifier = (ROOT / "artifacts/tb321fu-s4/verify_image.py").read_text(encoding="utf-8")
@@ -45,11 +45,11 @@ class S4MonitorLauncherTests(unittest.TestCase):
 
     def test_fetcher_pins_and_hash_verifies_the_exact_artifact_archive(self):
         script = (ROOT / "artifacts/tb321fu-s4/fetch_artifact.py").read_text(encoding="utf-8")
-        self.assertIn("RUN_ID = 51574798665", script)
-        self.assertIn("ARTIFACT_ID = 17763567633", script)
-        self.assertIn('ARTIFACT_NAME = "tb321fu-b3-final-51574798665"', script)
-        self.assertIn("EXPECTED_ZIP_SIZE = 114494246", script)
-        self.assertIn("d0ff17912800e4d30cff4536b87ee42f54d1eaa5828584c791293d9ffb187398", script)
+        self.assertIn("RUN_ID = 51604243367", script)
+        self.assertIn("ARTIFACT_ID = 17775716609", script)
+        self.assertIn('ARTIFACT_NAME = "tb321fu-b3-final-51604243367"', script)
+        self.assertIn("EXPECTED_ZIP_SIZE = 114540844", script)
+        self.assertIn("d2192f1e4a69aabccea6ee28f1ea0627175d95a59406d247c9f83aee8b3b3343", script)
         self.assertIn("actual_zip_sha256 != EXPECTED_ZIP_SHA256", script)
 
     def test_stage4_requires_fresh_image_audit_and_pstore_baseline(self):
@@ -61,6 +61,9 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertIn('XNUMARK1 v2 stage=kprint', script)
         self.assertIn('XNU_KPRINT_MARKER=FOUND', script)
         self.assertIn('if [ "$total" -gt 0 ]; then', script)
+        self.assertIn('XNU_LOSSLESS_STAGE', script)
+        self.assertIn('lossless-log-verdict.json', script)
+        self.assertIn('lossless_y7xnulg1', script)
 
     def test_stage2_preserves_immutable_per_run_evidence(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")

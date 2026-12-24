@@ -1,15 +1,15 @@
-# HANDOFF — TB321FU macOS bring-up（2026-12-24）
+# HANDOFF — TB321FU macOS bring-up（2026-12-24，无损日志通道候选）
 
 > 唯一目标：让 Lenovo Legion Y700 Gen 3（TB321FU / SM8650-AB）最终运行 macOS。助手应主动完成所有不需要真机的工作；设备状态改变必须由现场真人监督。
 
 ## 当前状态
 
-- main 当前基线：`c9c14992561010a0675c3823ca2920a8ad5f0fae`（首次受监督 S4 真机验证报告）+ 本轮主机侧日志通道修复提交。
-- 最新 B3 host build：[`51574798665`](https://github.com/ainexur68/y700-macos/actions/runs/51574798665)，SUCCESS（PR #19 新增的 ADT memory-contract verifier 已实际进入该次构建并通过）。
-- Component-cache run：`51574734251`，成功解析 UEFI `51560459278`、prelink `51475435831`、Data seed `50807925456`。
-- Artifact：`tb321fu-b3-final-51574798665`，ID `17763567633`，114,494,246 B。
-- 嵌入式 boot v4 候选：40,943,616 B，SHA-256 `7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d`。
-- 96 MiB ABL 缓冲余量：59,719,680 B。
+- main 当前基线：`ed0f14e065032876965df4d1800d11c20b2e651f`（0031 无损日志补丁 C 编码器修复）+ 本轮候选 pin 与验证文档提交。
+- 最新 B3 host build：[`51604243367`](https://github.com/ainexur68/y700-macos/actions/runs/51604243367)，SUCCESS（由 prelink run `51602507360` 构建，内核已包含 `Y7XNULG1` 无损 early-log 补丁 0031）。
+- Component-cache run：`51604165190`，成功解析 UEFI `51600944113`、prelink `51602507360`、Data seed `50807925456`。
+- Artifact：`tb321fu-b3-final-51604243367`，ID `17775716609`，ZIP 114,540,844 B，SHA-256 `d2192f1e4a69aabccea6ee28f1ea0627175d95a59406d247c9f83aee8b3b3343`。
+- 嵌入式 boot v4 候选：40,960,000 B，SHA-256 `f72bb52c4987214cb3a48e1e851a37e254d76eb313a2c64274af7010c4015628`。
+- 96 MiB ABL 缓冲余量：59,703,296 B。
 - B3 主机侧 A2 live-FDT/ADT、B1/B2 XNU marker、prelinked Mach-O/fileset、prelink report、数据 ramdisk 与封装校验全部 PASS。
 - **这不是 macOS 桌面启动成功，也不是已验证可上机镜像。** manifest 明确标记 `device_boot_allowed=false`、`device_operations=false`、`flash_performed=false`、`hardware_boot_verified=false`。
 
@@ -32,12 +32,12 @@ boot args 包含 `tb321fu-early-reset=2`。源码语义是：XNU 到达 `kprint`
 
 | 组件 | 来源 run | 字节数 | SHA-256 |
 | --- | ---: | ---: | --- |
-| UEFI LZMA boot v4 | `51560459278` | 3,153,920 | `d23502d2fb4a72bc922e3784cc3c92407aaf4c2089109d8d14863f7211385f3c` |
-| prelinked XNU | `51475435831` | 143,278,080 | `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f` |
-| prelink report | `51475435831` | — | `0b3557882027b1cba02301a4b1644f4a92014b2b505f0ec77584700cf0fe51db` |
+| UEFI LZMA boot v4 | `51600944113` | 3,153,920 | `6a45d5b98d51e63d842c927b4f5e966ddbd3ef89a5f70552d273f92d6ea06e29` |
+| prelinked XNU | `51602507360` | 143,294,464 | `28ce1760546a98ae093876b62f578b44c67a73040d621f912e799b7c984d51d9` |
+| prelink report | `51602507360` | — | `850f2944b315859f1b4cf0a20d2f1f23f36259f76b492dca613a75b0fdc2558c` |
 | Data seed | `50807925456` | 21,635,232 | `f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467` |
-| FAT payload | B3 `51574798665` | 90,177,536 | `976e49347bc166cab539213f5d6c63b52f54969154b824c9bcd93b3e96709e60` |
-| projected ADT | B3 `51574798665` | 17,580 | `3e97da85d8eaa2447631ca3adcb4581845b7c0b3264cda0af812f771f0905766` |
+| FAT payload | B3 `51604243367` | 90,177,536 | 见 manifest |
+| projected ADT | B3 `51604243367` | 17,580 | 见 manifest（`adt_sha256=472a7f18...`） |
 
 ### Prelink 证据限制
 
@@ -62,14 +62,14 @@ boot args 包含 `tb321fu-early-reset=2`。源码语义是：XNU 到达 `kprint`
 ## 当前 S4 验证脚本状态（PR #23 已合并）
 
 PR #20 已修复 S4 运行隔离与人工门禁；PR #23 已将候选 pin 更新到新 ADT gate 后的候选；PR #25 修正了验证报告的 boot-args 来源：
-- B3 run：`51574798665`；artifact ID：`17763567633`。
-- ZIP：114,494,246 B；SHA-256：`d0ff17912800e4d30cff4536b87ee42f54d1eaa5828584c791293d9ffb187398`。
-- image：40,943,616 B；SHA-256：`7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d`。
-- projected ADT SHA-256：`3e97da85d8eaa2447631ca3adcb4581845b7c0b3264cda0af812f771f0905766`。
+- B3 run：`51604243367`；artifact ID：`17775716609`。
+- ZIP：114,540,844 B；SHA-256：`d2192f1e4a69aabccea6ee28f1ea0627175d95a59406d247c9f83aee8b3b3343`。
+- image：40,960,000 B；SHA-256：`f72bb52c4987214cb3a48e1e851a37e254d76eb313a2c64274af7010c4015628`。
+- projected ADT SHA-256：`472a7f18ef9b667a7509b3e6e0d83ad1251c391058aa34855da3fe9ca181a903`。
 - `fetch_artifact.py` 下载精确 artifact 并校验 ZIP size/SHA-256；`verify_image.py` 校验 diagnostic manifest、boot v4 header、payload hash、manifest boot args、early-reset checkpoint 和各 gate。它不再把 Android boot header 中的空字段误报为 command line。
 - `stage2_preflight.sh` 在人工确认后执行只读身份查询，并仅在 ADB 可读时快照启动前 `/sys/fs/pstore`；每轮证据写入唯一 `runs/<UTC timestamp>/`，不覆盖历史日志。
 - `stage4_boot.sh` 绑定该轮 pre-boot audit、image-verification SHA、实时 Fastboot product/model/slot/unlocked；每轮只允许一次 `fastboot boot`，并拒绝同一 run 再次执行。
-- stage4 只在新 pstore 内容中找到精确 `XNUMARK1 v2 stage=kprint` marker 时报告 kprint 已到达；普通 USB 断连、Fastboot 接受镜像或 pstore 非空均不能替代该证据。
+- stage4 只在新 pstore 内容中找到精确 `XNUMARK1 v2 stage=kprint` marker，或经 `xnu_lossless_log.py` 校验通过的 `Y7XNULG1 stage=kprint` 帧（`lossless-log-verdict.json`）时报告 kprint 已到达；普通 USB 断连、Fastboot 接受镜像或 pstore 非空均不能替代该证据。
 - PR #20 已合并（merge commit `fc8143afdf4d220e5007a559f29d83326e608929`）；PR #21 已合并（HANDOFF 基线）；PR #22 已合并（merge commit `c81cc021a3717a360a8a10ae5e148c5fe36a2ff0`）。PR #22 的 Preflight `51574572804` SUCCESS；合并后 Preflight `51574734113` SUCCESS；组件缓存 `51574734251` SUCCESS；新 B3 run `51574798665` SUCCESS。
 - PR #23 已合并（merge commit `986e3686bbb3bfb2bdafed5f1b97370067ae82b7`）；PR #24 已合并（HANDOFF 更新）；PR #25 已合并（merge commit `949b9484bf661ca3610962ade3e52f6d16c18b85`）。PR #25 检查与 main Preflight `51576723110` 的 Ubuntu preflight、Windows PowerShell parser 均 SUCCESS。仍需等待本地只读检查报告；在设备身份和连接状态确认前，不执行 stage2/stage4。
 - 用户本轮报告平板已重启，但当前会话尚未收到本地 ADB/Fastboot 查询结果，不能声称设备在线或身份已复核。
@@ -78,6 +78,7 @@ PR #20 已修复 S4 运行隔离与人工门禁；PR #23 已将候选 pin 更新
 ## 真机历史与安全边界
 
 - 2026-12-24 首次受监督零写入 `fastboot boot`（run `51574798665` / artifact `17763567633` / 镜像 SHA `7666d946...`）已取得完整 Fastboot 输出与启动后 `console-ramoops-0`；S0/S1/S2 PASS，S3 UNKNOWN，S4 NOT PROVEN，S5/S6 NOT TESTED。报告见 `docs/validation/s4-first-device-boot.md`（commit `c9c1499`）。
+- 第二轮主机侧落地 `Y7XNULG1` 无损 early-log 帧（补丁 0031 + `xnu_lossless_log.py` + stage4 判定 + 测试/CI），并构建新候选 `51604243367`（镜像 SHA `f72bb52c...`）；内核二进制中已确认 `Y7XNULG1` 常量，主机校验 `all_pass=true`。新候选尚未上机，S4 仍为 NOT PROVEN。见 `docs/validation/s4-lossless-channel-candidate.md`。
 - 主机侧定量诊断证明 `console-ramoops-0` 为全通道级噪声：启动前 Android 基线控制字节比例 0.09066、启动后 0.10435，均 `channel_wide_noise=true`，无精确且校验通过的 `XNUMARK1 v2`。因此位错误是 ramoops/控制台读取通道固有特性，不是 marker 格式或本轮候选特有问题；见 `docs/validation/s4-host-log-channel-diagnosis.md` 与 `port/tb321fu/scripts/analyze_pstore_noise.py`。
 - 已修复 S4 主机脚本的 Git Bash UNC 绝对路径 `mkdir`/重定向失败、SELinux 拒绝 `/sys/fs/pstore` 目录列举的 fail-closed 降级与开机后 pstore 捕获窗口过窄问题；新增单元测试并接入 Preflight。
 - 当前会话不能观察或控制用户设备的 USB/Fastboot 状态。
@@ -89,8 +90,8 @@ PR #20 已修复 S4 运行隔离与人工门禁；PR #23 已将候选 pin 更新
 
 ## 下一步
 
-1. **唯一最小任务**：在主机侧落地带 CRC32 校验的无损日志回收通道（优先方案 A：CDC/串口 CRC32 分块帧；备选方案 B：原始 2 MiB DBGC 只读快照 + `parse_xnu_early_log.py`），完成源码审查、主机测试与 CI gate；在此之前不重复执行相同的 `fastboot boot`，不把全通道噪声下的近似字符串当作 S3/S4 证据。
-2. 该通道经代码审查与主机验证后，如涉及固件/内核改动，须另行生成新候选并完成哈希、构建及安全 gate，再在真人在场监督下独立确认单次零写入临时启动。
-3. 只有取得 CRC/XOR 校验通过的 `XNUMARK1 v2 stage=kprint` 与 PSCI reset 行为证据后，才制作移除 `tb321fu-early-reset=2` 的后续候选，评估继续 macOS 启动流程。
+1. **唯一最小任务**：在用户再次确认真人位于 TB321FU 设备旁并能操作电源键/音量键与重新连接 USB 后，用新候选 `f72bb52c...`（run `51604243367`）执行只读 stage2 预检（生成新 `runs/<UTC>` 与 pstore 基线），再执行唯一一次零写入 `fastboot boot`；以 `lossless-log-verdict.json` 中校验通过的 `stage=kprint` 帧判定 S4，永久分区写入必须为 NONE。
+2. 只有取得校验通过的 `stage=kprint` 证据后，才制作移除 `tb321fu-early-reset=2` 的后续候选，评估继续 macOS 启动流程。
+3. 如现场启动失败或设备失联，停止自动尝试，只做只读诊断并记录 FAIL/BLOCKED，不自动重试镜像。
 
 任何时候都不得自动执行设备操作；禁止 `fastboot flash`、`erase`、`set_active`、GPT/分区表修改与恢复写入。
