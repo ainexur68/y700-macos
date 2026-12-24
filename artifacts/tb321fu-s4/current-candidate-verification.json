@@ -1,0 +1,54 @@
+{
+  "run_id": 51562344767,
+  "artifact_id": 17758965821,
+  "artifact_name": "tb321fu-b3-final-51562344767",
+  "image_bytes": 40943616,
+  "image_sha256": "72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee",
+  "image_local_path": "artifacts/tb321fu-s4/candidate-current.img",
+  "boot_args_bytes": 1001,
+  "boot_args_early_reset": [
+    "tb321fu-early-reset=2"
+  ],
+  "gates": {
+    "a2_live_fdt_adt": "PASS",
+    "b1_b2_xnu_markers": "PASS",
+    "prelinked_kernel": "PASS",
+    "early_reset_checkpoint_contract": "PASS",
+    "early_reset_checkpoint_boot_arg": "tb321fu-early-reset=2",
+    "early_reset_checkpoint_stage": "after-kprint-marker",
+    "macos_userspace_boot_expected": false,
+    "live_fdt_sha256": "92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7",
+    "adt_sha256": "f4a6f4826c5218d538ccee90001f79416c01de3865b7d5aad3508c155634fd06",
+    "dram_base": "0x8c0000000",
+    "dram_size": "0x240000000",
+    "window_size": "0x240000000",
+    "prelink_report": {
+      "report_sha256": "0b3557882027b1cba02301a4b1644f4a92014b2b505f0ec77584700cf0fe51db",
+      "kernel_sha256": "d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f",
+      "mapping_complete": true,
+      "missing_imports": 0,
+      "stubbed_symbols": 0,
+      "kernelcache_sha256": "d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9",
+      "native_sha256": "4f58157adac496964f851e541437fe903a964ed8f649a9d6aefef229e065b571",
+      "missing_address_space": "output collection",
+      "reference_sha256": null,
+      "runtime_qualified": false,
+      "loadable": false
+    }
+  },
+  "checks": {
+    "size_exact": true,
+    "sha256_exact": true,
+    "sha256_matches_manifest": true,
+    "size_under_96mib": true,
+    "boot_v4": true,
+    "ramdisk_size_0": true,
+    "gates_pass": true,
+    "bounded_auto_reset_arg": true,
+    "boot_args_under_1020": true,
+    "provisional_false": true,
+    "diagnostic_purpose_declared": true
+  },
+  "all_pass": true,
+  "device_status": "HOST VERIFICATION ONLY; NO DEVICE OPERATION"
+}

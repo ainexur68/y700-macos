@@ -1,0 +1,26 @@
+{
+  "timestamp_utc": "2026-12-24T10:59:22Z",
+  "git_head": "217b419890f387a4d00f3997b114b808b897ed22",
+  "git_status": "main...origin/main clean except pre-existing untracked logs/ and modified port/tb321fu/profiles/xnu-early-minimal/scripts (not touched by this check)",
+  "candidate": {
+    "run_id": 51562344767,
+    "artifact_id": 17758965821,
+    "image_bytes": 40943616,
+    "sha256": "72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee",
+    "host_checks": "11/11 PASS (see current-candidate-verification.json)",
+    "purpose": "b3-early-entry-diagnostic-candidate; tb321fu-early-reset=2 triggers PSCI SYSTEM_RESET after XNU kprint marker; macOS userspace boot NOT expected",
+    "device_booted": false
+  },
+  "device_state": {
+    "adb_devices": "empty",
+    "fastboot_devices": "empty",
+    "usb_ok_enumeration": ["USB\\VID_17EF&PID_7ED4 (USB 大容量存储设备, serial redacted)"],
+    "usb_stale_unknown_nodes": 16,
+    "interpretation": "Device is powered and enumerating a Lenovo mass-storage function, but exposes neither ADB nor Fastboot. Not in Fastboot mode; Android ADB path not confirmed."
+  },
+  "status": "BLOCKED_AWAITING_ON_SITE_OPERATOR",
+  "device_operations_performed": "READ-ONLY ONLY (adb devices, fastboot devices, Windows PnP enumeration); no adb reboot, no fastboot boot, no flash/erase/set_active/GPT",
+  "reason": "AGENTS.md 2026-12-24 revision: any step changing boot state requires an on-site human supervisor able to reach power/volume keys and reconnect USB, with explicit confirmation; device失联/静默挂起时停止自动尝试与镜像重试。",
+  "next_on_site_action": "Check screen state, switch USB mode to file transfer with USB debugging enabled, or power off and hold Volume-Down + Power to enter Fastboot; reconnect USB and re-check read-only enumeration. When ADB or Fastboot is visible, first collect /sys/fs/pstore and ramoops from the previous failed boot, then confirm a single supervised zero-write fastboot boot of the verified diagnostic candidate.",
+  "sandbox_note": "Access to removable drive H: was denied by command safety policy; no retry or equivalent access attempted."
+}
