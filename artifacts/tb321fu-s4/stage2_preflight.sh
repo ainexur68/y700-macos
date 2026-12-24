@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage 2/3: read-only device identity + fastboot state baseline + safety audit.
+# Stage 2/3: supervised device identity, explicit bootloader transition, and Fastboot baseline.
 # Permitted device commands only: adb devices, adb shell read-only, adb reboot bootloader,
 # fastboot devices, fastboot getvar all/product/current-slot/unlocked.
 set -euo pipefail
@@ -61,7 +61,7 @@ if [ "$OPERATOR_CONFIRM" != "YES" ]; then
   exit 10
 fi
 log "phase2 | human operator presence confirmed"
-log "phase2 | begin read-only device identity check (idempotent resume)"
+log "phase2 | begin supervised device identity and bootloader-transition preflight"
 
 # --- ADB phase -----------------------------------------------------------
 "$ADB" devices -l > adb-devices-before.raw 2>/dev/null || true
