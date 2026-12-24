@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/b3-component-cache.yml'
       - 'port/tb321fu/tools/component_bundle.py'
+      - 'port/tb321fu/tools/ci_firmware.py'
   workflow_dispatch:
 
 permissions:
@@ -70,21 +71,29 @@ jobs:
           echo "09e871ae0b36a3a5114828fe2d45761bb9bdd16ef7c5b442590e30c7ad4a0e55  $UEFI" | sha256sum -c -
           echo "f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467  $SEED" | sha256sum -c -
           python3 - <<'PY'
-          import hashlib, json
+          import hashlib, json, struct
           from pathlib import Path
-          image = Path(".work/components/uefi/tb321fu-uefi-lzma-boot.img")
-          metadata = json.loads(Path(".work/components/uefi/tb321fu-uefi-lzma-boot.json").read_text())
-          firmware = json.loads(Path(".work/components/uefi/firmware-result.json").read_text())
-          digest = hashlib.sha256(image.read_bytes()).hexdigest()
+          root = Path(".work/components/uefi")
+          image = root / "tb321fu-uefi-lzma-boot.img"
+          metadata = json.loads((root / "tb321fu-uefi-lzma-boot.json").read_text())
+          firmware = json.loads((root / "firmware-result.json").read_text())
+          image_bytes = image.read_bytes()
+          digest = hashlib.sha256(image_bytes).hexdigest()
+          kernel_size = struct.unpack_from("<I", image_bytes, 8)[0]
+          kernel = image_bytes[4096:4096 + kernel_size]
+          assert len(kernel) == kernel_size and kernel_size > 0
           assert metadata["image_bytes"] == image.stat().st_size == 3153920
           assert metadata["image_sha256"] == digest == "09e871ae0b36a3a5114828fe2d45761bb9bdd16ef7c5b442590e30c7ad4a0e55"
+          assert metadata["kernel_sha256"] == hashlib.sha256(kernel).hexdigest()
+          assert metadata["fd_sha256"] == hashlib.sha256((root / "SILICIUM_UEFI_LZMA.fd").read_bytes()).hexdigest()
+          assert metadata["dtb_sha256"] == hashlib.sha256((root / "tb321fu-uefi-boot.dtb").read_bytes()).hexdigest()
           assert metadata["header_version"] == 4
           assert metadata["kernel_compression"] == "none"
           assert metadata["hardware_tested"] is False
           assert firmware["uefi_source_commit"] == "66421cb7bb5694843aec8de1ca3d1de4c20cca38"
           assert firmware["framework_commit"] == "0c1bac3d51a3009dca1708b15a5198f4b43d057a"
           assert firmware["hardware_boot_verified"] is False
-          print("UEFI provenance and boot-image metadata verified")
+          print("UEFI image, final kernel, FD, DTB and provenance metadata verified")
           PY
 
       - name: Register verified components in the content-addressed cache
