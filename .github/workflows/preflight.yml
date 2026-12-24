@@ -51,6 +51,12 @@ jobs:
         run: |
           python3 -m py_compile scripts/verify_s5_candidate.py
           python3 -m unittest discover -s tests -p 'test_s5_candidate_verifier.py' -v
+      - name: Test S5 supervised launcher and artifact scripts
+        run: |
+          python3 -m py_compile \
+            artifacts/tb321fu-s5-supervised/fetch_artifacts.py \
+            artifacts/tb321fu-s5-supervised/verify_candidate.py
+          python3 -m unittest discover -s tests -p 'test_s5_supervised_launcher.py' -v
       - name: Test B3 raw input artifact validation
         run: |
           python3 -m py_compile scripts/verify_b3_input_bundle.py
@@ -121,6 +127,8 @@ jobs:
           bash -n scripts/probe_device.sh
           bash -n artifacts/tb321fu-s4/stage2_preflight.sh
           bash -n artifacts/tb321fu-s4/stage4_boot.sh
+          bash -n artifacts/tb321fu-s5-supervised/s5_preflight.sh
+          bash -n artifacts/tb321fu-s5-supervised/s5_boot.sh
           bash -n scripts/fetch_upstreams.sh
           bash -n scripts/dump_backup_twrp.sh
 

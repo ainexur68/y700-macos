@@ -72,7 +72,8 @@ def build_fixture(root: Path) -> tuple[Path, Path, dict, dict]:
             "kernel": {"bytes": len(kernel), "sha256": kernel_sha},
             "uefi_boot": {"sha256": "d" * 64},
         },
-        "payload": {"boot_args": boot_args, "boot_args_bytes": len(boot_args.encode())},
+        "payload": {"boot_args": boot_args, "boot_args_bytes": len(boot_args.encode()),
+                    "fat_sha256": verifier.sha256_bytes(payload_fat)},
         "embed_candidate": {
             "bytes": len(image),
             "sha256": image_sha,
@@ -103,6 +104,8 @@ def build_fixture(root: Path) -> tuple[Path, Path, dict, dict]:
     _write_json(candidate / "candidate/manifest.json", manifest)
     (candidate / "candidate/tb321fu-boot-v4-embedded-payload.img").write_bytes(image)
     (candidate / "candidate/payload.fat").write_bytes(payload_fat)
+    (prelink / "kernel").mkdir(parents=True, exist_ok=True)
+    (prelink / "kernel/kernel.macho").write_bytes(kernel)
     components = {
         "board": "tb321fu",
         "profile": "macos-27.3-26C5035r",

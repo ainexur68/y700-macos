@@ -249,10 +249,22 @@ def verify_candidate(
         and prelink_report.get("reference_sha256") is None
     )
 
-    # Runtime evidence constants carried by the XNU binary inside the payload FAT.
-    checks["payload_has_lossless_banner"] = b"Y7XNULG1" in payload
-    checks["payload_has_xnu_boot_banner"] = b"TB321FU-XNU-BOOT" in payload
-    checks["payload_has_s5_stage_markers"] = b"armini" in payload and b"bsdini" in payload
+    # Runtime evidence constants carried by the exact prelinked XNU binary.
+    prelink_kernel_path = required_file(
+        prelink_dir / "kernel/kernel.macho", "prelinked kernel"
+    )
+    prelink_kernel = prelink_kernel_path.read_bytes()
+    checks["payload_fat_sha_matches_manifest"] = (
+        sha256_bytes(payload) == payload_meta.get("fat_sha256")
+    )
+    checks["prelink_kernel_file_matches_kernel_sha"] = (
+        sha256_bytes(prelink_kernel) == kernel_sha and len(prelink_kernel) == kernel_bytes
+    )
+    checks["prelink_kernel_has_lossless_banner"] = b"Y7XNULG1" in prelink_kernel
+    checks["prelink_kernel_has_xnu_boot_banner"] = b"TB321FU-XNU-BOOT" in prelink_kernel
+    checks["prelink_kernel_has_s5_stage_markers"] = (
+        b"armini" in prelink_kernel and b"bsdini" in prelink_kernel
+    )
 
     # Exact prelink run provenance: the 0027..0032 patch stack must have been applied.
     build_result = load_json(required_file(prelink_dir / "build-result.json", "prelink build result"))
