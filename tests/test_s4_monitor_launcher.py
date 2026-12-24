@@ -32,5 +32,22 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertIn('grep -q \'monitor_start\'', script)
 
 
+    def test_stage2_requires_independent_recovery_proof_before_device_commands(self):
+        script = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
+        gate = script.index('python3 "$VALIDATOR" --proof "$PROOF"')
+        first_device_command = script.index('"$ADB" devices')
+        self.assertLess(gate, first_device_command)
+        self.assertIn('BLOCKED: no verified host-controlled recovery path', script)
+
+    def test_stage4_requires_independent_recovery_proof_before_fastboot(self):
+        script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
+        gate = script.index('python3 "$VALIDATOR" --proof "$PROOF"')
+        first_device_command = script.index('"$FB" devices')
+        boot_command = script.index('"$FB" boot "$WIN_IMAGE"')
+        self.assertLess(gate, first_device_command)
+        self.assertLess(gate, boot_command)
+        self.assertIn('fastboot boot NOT executed', script)
+
+
 if __name__ == "__main__":
     unittest.main()
