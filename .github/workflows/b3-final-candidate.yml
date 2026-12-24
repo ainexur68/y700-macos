@@ -85,7 +85,7 @@ jobs:
           name: ${{ inputs.component_cache_artifact_name || 'tb321fu-b3-component-cache-51555953363' }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ inputs.component_cache_run_id || '51491458692' }}
+          run-id: ${{ inputs.component_cache_run_id || '51555953363' }}
           path: .work/components
 
       - name: Assemble input bundle from pinned repository copies
