@@ -36,6 +36,15 @@ class S4MonitorLauncherTests(unittest.TestCase):
         for script in (stage2, stage4, verifier):
             self.assertIn(expected, script)
 
+    def test_fetcher_pins_and_hash_verifies_the_exact_artifact_archive(self):
+        script = (ROOT / "artifacts/tb321fu-s4/fetch_artifact.py").read_text(encoding="utf-8")
+        self.assertIn("RUN_ID = 51574798665", script)
+        self.assertIn("ARTIFACT_ID = 17763567633", script)
+        self.assertIn('ARTIFACT_NAME = "tb321fu-b3-final-51574798665"', script)
+        self.assertIn("EXPECTED_ZIP_SIZE = 114494246", script)
+        self.assertIn("d0ff17912800e4d30cff4536b87ee42f54d1eaa5828584c791293d9ffb187398", script)
+        self.assertIn("actual_zip_sha256 != EXPECTED_ZIP_SHA256", script)
+
     def test_stage4_requires_fresh_image_audit_and_pstore_baseline(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
         self.assertIn('image-verification.json', script)
