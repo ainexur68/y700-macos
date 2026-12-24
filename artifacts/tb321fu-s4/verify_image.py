@@ -30,7 +30,7 @@ def main():
     digest = sha256_bytes(data)
     magic, kernel_size, ramdisk_size, os_version, header_size = struct.unpack_from("<8sIIII", data, 0)
     header_version = struct.unpack_from("<I", data, 40)[0]
-    cmdline = data[64:64 + 512].split(b"\\0", 1)[0].decode("utf-8", errors="replace")
+    cmdline = data[64:64 + 512].split(b"\0", 1)[0].decode("utf-8", errors="replace")
     with open(MANIFEST, encoding="utf-8") as stream:
         manifest = json.load(stream)
     with open(COMPONENTS, encoding="utf-8") as stream:
@@ -113,7 +113,7 @@ def main():
     out = os.path.join(ROOT, "image-verification.json")
     with open(out, "w", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2)
-        stream.write("\\n")
+        stream.write("\n")
     print(json.dumps({"all_pass": result["all_pass"], "checks": checks,
                       "image_sha256": digest, "cmdline": cmdline}, indent=2))
     if not result["all_pass"]:
