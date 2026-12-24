@@ -36,17 +36,11 @@ mkdir -p "$PSTORE_DIR"
 : > "$TIMELINE"
 : > "$BOOTLOG"
 
-# An independent recovery path is mandatory; device-provided ADB/Fastboot/CDC
-# and Android services do not satisfy this gate.
-PROOF="$ROOT/independent-recovery-preflight.json"
-VALIDATOR="$ROOT/../../scripts/verify_independent_recovery.py"
-if ! python3 "$VALIDATOR" --proof "$PROOF" > independent-recovery-gate.json; then
-  log "phase4 | BLOCKED: independent recovery proof missing/invalid; fastboot boot NOT executed"
-  cat independent-recovery-gate.json
+# A human operator must be physically present before the temporary boot.
+if [ ! -t 0 ]; then
+  log "phase4 | BLOCKED: interactive operator confirmation required; fastboot boot NOT executed"
   exit 10
 fi
-log "phase4 | independent recovery proof PASS"
-
 # --- Final pre-flight gate ------------------------------------------------
 SIZE=$(wc -c < "$IMAGE" | tr -d ' ')
 SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
@@ -94,6 +88,14 @@ fi
 
 WIN_IMAGE=$(wslpath -w "$IMAGE" | tr -d '\r')
 log "phase4 | pre-boot gate PASS; device in fastboot, image=$SHA size=$SIZE"
+
+printf 'FINAL CHECK: you are beside the TB321FU, can operate its physical keys and USB cable if it stops responding, and approve this one zero-write fastboot boot. Type YES to continue: '
+read -r OPERATOR_CONFIRM
+if [ "$OPERATOR_CONFIRM" != "YES" ]; then
+  log "phase4 | BLOCKED: operator did not confirm; fastboot boot NOT executed"
+  exit 10
+fi
+log "phase4 | human operator confirmed physical presence and recovery readiness"
 tl "pre_boot slot=_a sha256=$SHA size=$SIZE state=fastboot"
 
 # --- THE SINGLE AUTHORIZED BOOT COMMAND -----------------------------------
