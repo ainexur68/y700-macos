@@ -134,13 +134,12 @@ kernel_args = [
   "tum=g",
   "-noprogress",
   "dpu-scanout=2",
-  # Unattended zero-write fastboot boot requires a bounded PSCI SYSTEM_RESET
-  # checkpoint before any silent hang can leave the device USB-unresponsive.
-  # Earlier diagnostic candidates used tb321fu-early-reset=2; the B3 final
-  # candidate dropped it while keeping disable-watchdogd=1, so a silent
-  # UEFI/XNU hang had no automatic recovery path. Threshold 2 fires after the
-  # kprint early-log marker, preserving entry/mmupre/postvm/kprint ramoops.
-  "tb321fu-early-reset=2",
+  # S4 ran to the end of the bounded PSCI reset checkpoint using
+  # tb321fu-early-reset=2 after the kprint early-log marker. That checkpoint is
+  # deliberately REMOVED for the S5 progression candidate: there is no automatic
+  # early reset, the capture must be attended by a human supervisor, and
+  # recovery from any silent hang is manual. disable-watchdogd=1 is retained so
+  # the watchdog does not add an unattended reset path either.
 ]
 
 [adt.product.string]

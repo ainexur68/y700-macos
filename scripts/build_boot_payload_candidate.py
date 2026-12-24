@@ -94,6 +94,51 @@ CONSERVATIVE_BOOT_ARGS = (
 )
 FORBIDDEN_BOOT_ARGS = ('gpu-metal=1', 'dpu-scanout=2', 'wifi=5', 'bt=4')
 
+# S5 progression candidate: S4 already reached the end of the bounded
+# tb321fu-early-reset=2 checkpoint, so the next candidate drops that automatic
+# reset entirely. It must be captured under live human supervision; any silent
+# hang is recovered manually, never by an automatic PSCI reset.
+S5_CANDIDATE_STAGE = 's5-early-init-progression-candidate'
+S5_CANDIDATE_CLASS = 'host-verified-early-init-progression-not-userspace-boot'
+S5_CANDIDATE_PURPOSE = 's5-early-init-progression'
+S5_EARLY_RESET_DISABLED_STAGE = 'disabled-supervised'
+S5_EARLY_RESET_FORBIDDEN_PREFIX = 'tb321fu-early-reset='
+PROGRESSION_EVIDENCE_BANNER = 'Y7XNULG1'
+PROGRESSION_LOSSLESS_STAGES = (
+    {'stage': 'armini', 'sequence': 5},
+    {'stage': 'bsdini', 'sequence': 6},
+)
+
+
+def progression_lossless_stages() -> list[dict]:
+    return [dict(item) for item in PROGRESSION_LOSSLESS_STAGES]
+
+
+def progression_evidence_expected() -> dict:
+    return {
+        'banner': PROGRESSION_EVIDENCE_BANNER,
+        'stages': progression_lossless_stages(),
+    }
+
+
+def s5_progression_manifest_declarations() -> dict:
+    """Final-stage manifest statements for the S5 progression candidate."""
+    return {
+        'stage': S5_CANDIDATE_STAGE,
+        'candidate_class': S5_CANDIDATE_CLASS,
+        'candidate_purpose': S5_CANDIDATE_PURPOSE,
+        'macos_userspace_boot_expected': False,
+        'early_reset_checkpoint': {
+            'boot_arg': None,
+            'stage': S5_EARLY_RESET_DISABLED_STAGE,
+            'automatic_early_reset': False,
+            'requires_supervised_manual_recovery': True,
+            'macos_userspace_boot_expected': False,
+        },
+        'supervised_manual_recovery_required': True,
+        'progression_evidence_expected': progression_evidence_expected(),
+    }
+
 
 def require(condition, message):
     if not condition:
@@ -467,15 +512,20 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -
     require(not missing_reset_sources,
             'final candidate missing early-reset source contracts: ' + ', '.join(missing_reset_sources))
 
-    # This is a deliberate diagnostic checkpoint, not a general recovery
-    # channel. Mode 2 calls PSCI SYSTEM_RESET immediately after the kprint
-    # marker; the candidate intentionally does NOT continue to launchd or
-    # macOS userspace. A hang before kprint is still a human-supervised failure.
+    # S5 progression candidate: the S4 bounded PSCI-reset checkpoint is
+    # deliberately disabled. Any tb321fu-early-reset=* token (mode 1, 2, 3 or
+    # any other value) is refused so the board cannot silently self-reset.
+    # Without that automatic checkpoint the capture must be supervised by a
+    # human and recovery from any hang is manual; the candidate does not claim
+    # to auto-recover and does not claim macOS userspace boot.
     boot_args = report.get('boot_args') or ''
     tokens = boot_args.split()
-    reset_values = [tok.split('=', 1)[1] for tok in tokens if tok.startswith('tb321fu-early-reset=')]
-    require(reset_values == ['2'],
-            'final early-entry diagnostic must use tb321fu-early-reset=2 (PSCI reset after kprint)')
+    forbidden_reset_tokens = [tok for tok in tokens
+                              if tok == 'tb321fu-early-reset' or tok.startswith(S5_EARLY_RESET_FORBIDDEN_PREFIX)]
+    require(not forbidden_reset_tokens,
+            'S5 progression candidate refuses any tb321fu-early-reset=* boot arg '
+            '(automatic PSCI reset checkpoint is disabled; supervised manual recovery required): '
+            + ', '.join(forbidden_reset_tokens))
     require(len(boot_args.encode()) < BOOT_ARGS_BUDGET,
             'final candidate boot args exceed DarwinBoot budget')
 
@@ -483,9 +533,11 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -
         'a2_live_fdt_adt': 'PASS',
         'b1_b2_xnu_markers': 'PASS',
         'prelinked_kernel': 'PASS',
-        'early_reset_checkpoint_contract': 'PASS',
-        'early_reset_checkpoint_boot_arg': 'tb321fu-early-reset=2',
-        'early_reset_checkpoint_stage': 'after-kprint-marker',
+        'early_reset_checkpoint_contract': 'PASS_DISABLED_SUPERVISED',
+        'early_reset_checkpoint_boot_arg': None,
+        'early_reset_checkpoint_stage': S5_EARLY_RESET_DISABLED_STAGE,
+        'supervised_manual_recovery_required': True,
+        'progress_lossless_stages': progression_lossless_stages(),
         'macos_userspace_boot_expected': False,
         'live_fdt_sha256': live_fdt['fdt_sha256'],
         'adt_sha256': adt_verify['sha256'],
@@ -606,22 +658,13 @@ def main() -> int:
         final_gates['prelink_report'] = prelink_validation
     manifest = {
         'schema_version': 1,
-        'stage': ('b3-early-entry-diagnostic-candidate'
-                  if args.stage == 'final'
-                  else 'stage2c-r1-provisional-candidate'),
-        'candidate_class': ('host-verified-early-entry-diagnostic-not-userspace-boot'
-                            if args.stage == 'final'
-                            else 'provisional-host-verified-not-for-device'),
+        'stage': 'stage2c-r1-provisional-candidate',
+        'candidate_class': 'provisional-host-verified-not-for-device',
         'provisional': args.stage != 'final',
-        'candidate_purpose': ('early-entry-diagnostic' if args.stage == 'final' else 'provisional-host-only'),
-        'macos_userspace_boot_expected': False if args.stage == 'final' else None,
-        'early_reset_checkpoint': ({
-            'boot_arg': 'tb321fu-early-reset=2',
-            'stage': 'immediately-after-kprint-marker',
-            'action': 'PSCI_SYSTEM_RESET',
-            'macos_userspace_boot_expected': False,
-        } if args.stage == 'final' else None),
-        'provisional_blockers': ([] if args.stage == 'final' else list(PROVISIONAL_BLOCKERS)),
+        'candidate_purpose': 'provisional-host-only',
+        'macos_userspace_boot_expected': None,
+        'early_reset_checkpoint': None,
+        'provisional_blockers': (list(PROVISIONAL_BLOCKERS) if args.stage != 'final' else []),
         'gates': final_gates,
         'upstream_provenance': load_upstream_provenance(),
         'device_boot_allowed': False,
@@ -656,6 +699,8 @@ def main() -> int:
         } if bundle is not None else None),
         'abl_buffer_limit_bytes': ABL_BOOT_BUFFER_BYTES,
     }
+    if args.stage == 'final':
+        manifest.update(s5_progression_manifest_declarations())
 
     if args.mode in ('ramdisk', 'both'):
         image, layout = build_ramdisk_candidate(uefi, vendor['ramdisk'])
