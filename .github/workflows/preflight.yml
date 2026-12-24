@@ -105,6 +105,7 @@ jobs:
           python3 tests/test_xnu_early_log_marker.py
           python3 tests/test_xnu_early_log_parser.py
           python3 tests/test_pstore_noise_diagnostics.py
+          python3 tests/test_xnu_lossless_log.py
       - name: Validate UniXNU board config against pinned framework
         working-directory: port/tb321fu
         run: |

@@ -1,0 +1,339 @@
+From: TB321FU board bring-up (agent, 2026-12-24)
+Subject: [PATCH] tb321fu: append a CRC32/SHA-256 + Golay/RS lossless early-boot evidence frame
+
+Base: pinned XNU xnu-12377.121.6 (ac9718fb1af618d5ce8678d0dc6e8a58f252216f),
+after patches 0027-0030.
+
+Reason:
+On TB321FU the 0xA2000000 DBGC/console-ramoops readback channel exhibits
+channel-wide bit errors (measured control-byte ratio 0.09066 on the
+pre-boot Android baseline and 0.10435 after the first supervised boot).
+Plain 42-byte XNUMARK1 v2 records therefore cannot be verified even when
+XNU writes them, so S4 cannot be proven without upgrading the evidence
+channel. The Y7FDTBIN v2 transport (16 CRC32-protected 64-byte header
+copies, Cyclic 3-RS(255,199), Golay[24,12,8] interleaving, soft-decision
+MAP + SHA-256 on the host) already recovered a 1,023,697-byte live FDT
+with exact SHA-256 from this same noisy channel on this hardware.
+
+This patch appends a compact 5,742-byte Y7XNULOG1 frame using the identical
+error-correcting primitives immediately after the plaintext postvm and
+kprint markers. The frame carries a 64-byte payload with an embedded
+SHA-256; the host decoder accepts a stage only when CRC32, RS/Golay,
+payload SHA-256 and stage/sequence semantics all pass. No error correction
+is applied to plaintext markers or to host verdicts: only the coded frame
+can upgrade S3/S4 evidence.
+
+The writer reuses the existing DBGC append helper (fail-closed on header
+mismatch, dsb sy after header update) and uses only static buffers so it is
+safe in early arm_init. Verification: host C/Python byte-for-byte encoder
+test, noise-injection test, xnu-early-minimal native build, and CI kernel
+prelink build before any device use.
+
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -455,6 +455,245 @@ tb321fu_early_maybe_reset(int threshold)
+ 	}
+ }
+ 
++/* Y7XNULG1 BEGIN: lossless early-boot evidence frame (host decoder: port/tb321fu/scripts/xnu_lossless_log.py) */
++#define TB321FU_Y7_PAYLOAD_BYTES  64U
++#define TB321FU_Y7_HEADER_BYTES   64U
++#define TB321FU_Y7_HEADER_COPIES  16U
++#define TB321FU_Y7_FOOTER_COPIES  16U
++#define TB321FU_Y7_RS_N           255U
++#define TB321FU_Y7_RS_K           199U
++#define TB321FU_Y7_RS_PARITY      56U
++#define TB321FU_Y7_GROUPS         3U
++#define TB321FU_Y7_GROUP_BYTES    (TB321FU_Y7_RS_N * 6U)
++#define TB321FU_Y7_FRAME_BYTES    ((TB321FU_Y7_HEADER_COPIES * TB321FU_Y7_HEADER_BYTES) + \
++                                   (TB321FU_Y7_GROUPS * TB321FU_Y7_GROUP_BYTES) + \
++                                   (TB321FU_Y7_FOOTER_COPIES * 8U))
++
++static uint32_t
++tb321fu_y7_crc32(const uint8_t *data, size_t len)
++{
++	uint32_t crc = 0xFFFFFFFFU;
++	for (size_t i = 0; i < len; i++) {
++		crc ^= data[i];
++		for (int b = 0; b < 8; b++) {
++			crc = (crc >> 1) ^ ((0U - (crc & 1U)) & 0xEDB88320U);
++		}
++	}
++	return crc ^ 0xFFFFFFFFU;
++}
++
++static void
++tb321fu_y7_sha256(const uint8_t *data, size_t len, uint8_t out[32])
++{
++	static const uint32_t k[64] = {
++		0x428a2f98U, 0x71374491U, 0xb5c0fbcfU, 0xe9b5dba5U, 0x3956c25bU, 0x59f111f1U, 0x923f82a4U, 0xab1c5ed5U,
++		0xd807aa98U, 0x12835b01U, 0x243185beU, 0x550c7dc3U, 0x72be5d74U, 0x80deb1feU, 0x9bdc06a7U, 0xc19bf174U,
++		0xe49b69c1U, 0xefbe4786U, 0x0fc19dc6U, 0x240ca1ccU, 0x2de92c6fU, 0x4a7484aaU, 0x5cb0a9dcU, 0x76f988daU,
++		0x983e5152U, 0xa831c66dU, 0xb00327c8U, 0xbf597fc7U, 0xc6e00bf3U, 0xd5a79147U, 0x06ca6351U, 0x14292967U,
++		0x27b70a85U, 0x2e1b2138U, 0x4d2c6dfcU, 0x53380d13U, 0x650a7354U, 0x766a0abbU, 0x81c2c92eU, 0x92722c85U,
++		0xa2bfe8a1U, 0xa81a664bU, 0xc24b8b70U, 0xc76c51a3U, 0xd192e819U, 0xd6990624U, 0xf40e3585U, 0x106aa070U,
++		0x19a4c116U, 0x1e376c08U, 0x2748774cU, 0x34b0bcb5U, 0x391c0cb3U, 0x4ed8aa4aU, 0x5b9cca4fU, 0x682e6ff3U,
++		0x748f82eeU, 0x78a5636fU, 0x84c87814U, 0x8cc70208U, 0x90befffaU, 0xa4506cebU, 0xbef9a3f7U, 0xc67178f2U
++	};
++	uint32_t h[8] = {
++		0x6a09e667U, 0xbb67ae85U, 0x3c6ef372U, 0xa54ff53aU,
++		0x510e527fU, 0x9b05688cU, 0x1f83d9abU, 0x5be0cd19U
++	};
++	uint8_t block[64];
++	size_t pos = 0;
++	uint64_t total_bits = (uint64_t)len * 8ULL;
++	int done_pad = 0, emit_len = 0;
++
++	while (!emit_len) {
++		size_t i;
++		for (i = 0; i < 64; i++) {
++			block[i] = 0;
++		}
++		if (pos + 64 <= len) {
++			for (i = 0; i < 64; i++) {
++				block[i] = data[pos + i];
++			}
++			pos += 64;
++		} else {
++			size_t rem = len - pos;
++			if (!done_pad) {
++				for (i = 0; i < rem; i++) {
++					block[i] = data[pos + i];
++				}
++				pos = len;
++				block[rem] = 0x80U;
++				done_pad = 1;
++				if (rem <= 55) {
++					for (i = 0; i < 8; i++) {
++						block[56 + i] = (uint8_t)(total_bits >> ((7 - i) * 8));
++					}
++					emit_len = 1;
++				}
++			} else {
++				for (i = 0; i < 8; i++) {
++					block[56 + i] = (uint8_t)(total_bits >> ((7 - i) * 8));
++				}
++				emit_len = 1;
++			}
++		}
++		uint32_t w[64];
++		for (int t = 0; t < 16; t++) {
++			w[t] = ((uint32_t)block[t * 4] << 24) | ((uint32_t)block[t * 4 + 1] << 16) |
++			       ((uint32_t)block[t * 4 + 2] << 8) | (uint32_t)block[t * 4 + 3];
++		}
++		for (int t = 16; t < 64; t++) {
++			uint32_t s0 = ((w[t - 15] >> 7) | (w[t - 15] << 25)) ^
++			              ((w[t - 15] >> 18) | (w[t - 15] << 14)) ^ (w[t - 15] >> 3);
++			uint32_t s1 = ((w[t - 2] >> 17) | (w[t - 2] << 15)) ^
++			              ((w[t - 2] >> 19) | (w[t - 2] << 13)) ^ (w[t - 2] >> 10);
++			w[t] = w[t - 16] + s0 + w[t - 7] + s1;
++		}
++		uint32_t a = h[0], b = h[1], c = h[2], d = h[3];
++		uint32_t e = h[4], f = h[5], g = h[6], hh = h[7];
++		for (int t = 0; t < 64; t++) {
++			uint32_t s1 = ((e >> 6) | (e << 26)) ^ ((e >> 11) | (e << 21)) ^ ((e >> 25) | (e << 7));
++			uint32_t ch = (e & f) ^ ((~e) & g);
++			uint32_t temp1 = hh + s1 + ch + k[t] + w[t];
++			uint32_t s0 = ((a >> 2) | (a << 30)) ^ ((a >> 13) | (a << 19)) ^ ((a >> 22) | (a << 10));
++			uint32_t maj = (a & b) ^ (a & c) ^ (b & c);
++			uint32_t temp2 = s0 + maj;
++			hh = g; g = f; f = e; e = d + temp1;
++			d = c; c = b; b = a; a = temp1 + temp2;
++		}
++		h[0] += a; h[1] += b; h[2] += c; h[3] += d;
++		h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
++	}
++	for (int i = 0; i < 8; i++) {
++		out[i * 4] = (uint8_t)(h[i] >> 24);
++		out[i * 4 + 1] = (uint8_t)(h[i] >> 16);
++		out[i * 4 + 2] = (uint8_t)(h[i] >> 8);
++		out[i * 4 + 3] = (uint8_t)h[i];
++	}
++}
++
++static uint32_t
++tb321fu_y7_golay24(uint16_t msg12)
++{
++	static const uint16_t rows[12] = {
++		0x8ebU, 0x93eU, 0xa97U, 0xdc6U, 0x367U, 0x6cdU,
++		0xd99U, 0x3daU, 0x7b4U, 0xf68U, 0x63bU, 0xc75U
++	};
++	uint32_t parity = 0;
++	for (int i = 0; i < 12; i++) {
++		if ((msg12 & (1U << i)) != 0U) {
++			parity ^= rows[i];
++		}
++	}
++	return ((uint32_t)(msg12 & 0xFFFU)) | (parity << 12);
++}
++
++static void
++tb321fu_y7_rs_init(uint8_t exp[512], uint8_t log[256], uint8_t gen[TB321FU_Y7_RS_PARITY + 1U])
++{
++	uint16_t x = 1;
++	for (int i = 0; i < 255; i++) {
++		exp[i] = (uint8_t)x;
++		log[x] = (uint8_t)i;
++		x <<= 1;
++		if (x & 0x100U) {
++			x ^= 0x11dU;
++		}
++	}
++	for (int i = 255; i < 512; i++) {
++		exp[i] = exp[i - 255];
++	}
++	log[0] = 0;
++	for (uint32_t i = 0; i <= TB321FU_Y7_RS_PARITY; i++) {
++		gen[i] = 0;
++	}
++	gen[0] = 1;
++	for (uint32_t i = 0; i < TB321FU_Y7_RS_PARITY; i++) {
++		uint8_t root = exp[i];
++		for (int j = (int)i + 1; j > 0; j--) {
++			if (gen[j - 1] != 0 && root != 0) {
++				gen[j] ^= exp[log[gen[j - 1]] + log[root]];
++			}
++		}
++	}
++}
++
++static void
++tb321fu_y7_rs_encode(const uint8_t *exp, const uint8_t *log, const uint8_t *gen,
++                     const uint8_t *msg, uint8_t out[TB321FU_Y7_RS_N])
++{
++	uint8_t rem[TB321FU_Y7_RS_PARITY];
++	for (uint32_t i = 0; i < TB321FU_Y7_RS_K; i++) {
++		out[i] = msg[i];
++	}
++	for (uint32_t i = 0; i < TB321FU_Y7_RS_PARITY; i++) {
++		rem[i] = 0;
++	}
++	for (uint32_t i = 0; i < TB321FU_Y7_RS_K; i++) {
++		uint8_t fb = msg[i] ^ rem[0];
++		for (uint32_t j = 0; j < TB321FU_Y7_RS_PARITY - 1U; j++) {
++			rem[j] = rem[j + 1U];
++		}
++		rem[TB321FU_Y7_RS_PARITY - 1U] = 0;
++		if (fb != 0) {
++			uint8_t lfb = log[fb];
++			for (uint32_t j = 0; j < TB321FU_Y7_RS_PARITY; j++) {
++				uint8_t g = gen[j + 1U];
++				if (g != 0) {
++					rem[j] ^= exp[lfb + log[g]];
++				}
++			}
++		}
++	}
++	for (uint32_t i = 0; i < TB321FU_Y7_RS_PARITY; i++) {
++		out[TB321FU_Y7_RS_K + i] = rem[i];
++	}
++}
++
++static void
++tb321fu_early_log_lossless(const char *stage, unsigned int seq)
++{
++	static const uint8_t magic[8] = { 'Y', '7', 'X', 'N', 'U', 'L', 'G', '1' };
++	static const uint8_t banner[16] = { 'T', 'B', '3', '2', '1', 'F', 'U', '-',
++	                                    'X', 'N', 'U', '-', 'B', 'O', 'O', 'T' };
++	static const uint8_t end_magic[8] = { 'Y', '7', 'X', 'N', 'U', 'E', 'N', 'D' };
++	static uint8_t frame[TB321FU_Y7_FRAME_BYTES];
++	static uint8_t payload[TB321FU_Y7_PAYLOAD_BYTES];
++	static uint8_t header[TB321FU_Y7_HEADER_BYTES];
++	static uint8_t msg[TB321FU_Y7_RS_K];
++	static uint8_t block[TB321FU_Y7_RS_N];
++	static uint8_t exp[512], log[256], gen[TB321FU_Y7_RS_PARITY + 1U];
++	static unsigned int initialized = 0;
++
++	if (stage == 0 || seq == 0 || seq > 6U) {
++		return;
++	}
++	if (!initialized) {
++		tb321fu_y7_rs_init(exp, log, gen);
++		initialized = 1;
++	}
++	for (uint32_t i = 0; i < 8U; i++) {
++		payload[i] = magic[i];
++		payload[16U + i] = banner[i];
++	}
++	for (uint32_t i = 0; i < 6U; i++) {
++		payload[8U + i] = (uint8_t)((stage[i] != 0) ? stage[i] : ' ');
++	}
++	payload[14U] = (uint8_t)((seq / 10U) % 10U + '0');
++	payload[15U] = (uint8_t)(seq % 10U + '0');
++	tb321fu_y7_sha256(payload, 32U, payload + 32U);
++
++	for (uint32_t i = 0; i < 8U; i++) {
++		header[i] = magic[i];
++	}
++	header[8]  = (uint8_t)TB321FU_Y7_PAYLOAD_BYTES;
++	header[12] = (uint8_t)(TB321FU_Y7_PAYLOAD_BYTES * TB321FU_Y7_GROUPS);
++	header[16] = (uint8_t)(3U * TB321FU_Y7_GROUPS);
++	header[18] = (uint8_t)TB321FU_Y7_RS_K;
++	header[19] = 3U;
++	for (int i = 0; i < 8; i++) {
++		header[20 + i] = 0;
++	}
++	tb321fu_y7_sha256(payload, TB321FU_Y7_PAYLOAD_BYTES, header + 28U);
++	uint32_t crc = tb321fu_y7_crc32(header, 60U);
++	header[60] = (uint8_t)crc;
++	header[61] = (uint8_t)(crc >> 8);
++	header[62] = (uint8_t)(crc >> 16);
++	header[63] = (uint8_t)(crc >> 24);
++
++	for (uint32_t i = 0; i < TB321FU_Y7_PAYLOAD_BYTES; i++) {
++		msg[i] = payload[i];
++	}
++	for (uint32_t i = TB321FU_Y7_PAYLOAD_BYTES; i < TB321FU_Y7_RS_K; i++) {
++		msg[i] = 0;
++	}
++	tb321fu_y7_rs_encode(exp, log, gen, msg, block);
++
++	uint32_t off = 0;
++	for (uint32_t c = 0; c < TB321FU_Y7_HEADER_COPIES; c++) {
++		for (uint32_t i = 0; i < TB321FU_Y7_HEADER_BYTES; i++) {
++			frame[off++] = header[i];
++		}
++	}
++	for (uint32_t g = 0; g < TB321FU_Y7_GROUPS; g++) {
++		for (uint32_t i = 0; i < TB321FU_Y7_RS_N; i++) {
++			uint16_t m0 = (uint16_t)((uint16_t)block[i] | (((uint16_t)(block[i] & 0x0FU)) << 8));
++			uint16_t m1 = (uint16_t)(((uint16_t)((block[i] >> 4) & 0x0FU)) | (((uint16_t)block[i]) << 4));
++			uint32_t g0 = tb321fu_y7_golay24(m0);
++			uint32_t g1 = tb321fu_y7_golay24(m1);
++			frame[off++] = (uint8_t)g0;
++			frame[off++] = (uint8_t)(g0 >> 8);
++			frame[off++] = (uint8_t)(g0 >> 16);
++			frame[off++] = (uint8_t)g1;
++			frame[off++] = (uint8_t)(g1 >> 8);
++			frame[off++] = (uint8_t)(g1 >> 16);
++		}
++	}
++	for (uint32_t f = 0; f < TB321FU_Y7_FOOTER_COPIES; f++) {
++		for (uint32_t i = 0; i < 8U; i++) {
++			frame[off++] = end_magic[i];
++		}
++	}
++	if (off != TB321FU_Y7_FRAME_BYTES) {
++		return;
++	}
++	tb710fu_early_log_append((const char *)frame, TB321FU_Y7_FRAME_BYTES);
++}
++/* Y7XNULG1 END */
++
+ __startup_func
+ void
+ arm_init(
+@@ -684,6 +923,7 @@ arm_init(
+ #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
+ 	tb710fu_early_log_marker("postvm");
++	tb321fu_early_log_lossless("postvm", 3);
+ 	tb321fu_early_maybe_reset(1);
+ #endif
+ 
+@@ -704,6 +944,7 @@ arm_init(
+ #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
+ 	tb710fu_early_log_marker("kprint");
++	tb321fu_early_log_lossless("kprint", 4);
+ 	tb321fu_early_maybe_reset(2);
+ #endif
+ 

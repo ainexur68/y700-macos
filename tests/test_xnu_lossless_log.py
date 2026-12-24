@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Host verification for the Y7XNULOG1 lossless XNU early-boot evidence frame.
+
+Checks:
+* the C encoder embedded in patch 0031 compiles on the host and produces
+  byte-for-byte identical frames to the reference Python encoder;
+* decode succeeds after calibrated channel-noise injection and fails closed
+  on tampered or truncated evidence;
+* the patch hooks postvm/kprint under XNU_TB710FU_EARLY_LOG before the
+  diagnostic early-reset checkpoints and is listed in the core series.
+"""
+from __future__ import annotations
+
+import hashlib
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "port/tb321fu/scripts"))
+import xnu_lossless_log as x  # noqa: E402
+
+PATCH = ROOT / "port/tb321fu/patches/xnu/core/0031-tb321fu-xnu-lossless-early-log.patch"
+SERIES = ROOT / "port/tb321fu/patches/xnu/core/series"
+COMPILER = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+PASS_COUNT = 0
+
+
+def check(condition: bool, message: str) -> None:
+    global PASS_COUNT
+    if not condition:
+        raise AssertionError(message)
+    PASS_COUNT += 1
+
+
+def extract_c_encoder() -> str:
+    text = PATCH.read_text(encoding="utf-8")
+    start = text.index("+/* Y7XNULG1 BEGIN")
+    end = text.index("+/* Y7XNULG1 END */")
+    body = text[start:end].splitlines()
+    return "\n".join(line[1:] for line in body if line.startswith("+"))
+
+
+def compile_and_run_c(stage: str, seq: int) -> bytes:
+    if COMPILER is None:
+        raise RuntimeError("no C compiler available")
+    source = r"""
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+static uint8_t captured[16384];
+static size_t captured_len;
+static void tb710fu_early_log_append(const char *record, unsigned int length) {
+  if (length > sizeof(captured)) return;
+  memcpy(captured, record, length);
+  captured_len = length;
+}
+""" + extract_c_encoder() + r"""
+int main(void) {
+  tb321fu_early_log_lossless(STAGE_ARG, SEQ_ARG);
+  fwrite(captured, 1, captured_len, stdout);
+  return captured_len == TB321FU_Y7_FRAME_BYTES ? 0 : 2;
+}
+""".replace("STAGE_ARG", f'"{stage}"').replace("SEQ_ARG", str(seq))
+    with tempfile.TemporaryDirectory() as tmp:
+        c_path = Path(tmp) / "enc.c"
+        exe_path = Path(tmp) / "enc"
+        c_path.write_text(source, encoding="utf-8")
+        build = subprocess.run([COMPILER, "-std=c99", "-O2", "-Wall", "-Wextra",
+                                "-Werror", str(c_path), "-o", str(exe_path)],
+                               capture_output=True, text=True)
+        check(build.returncode == 0, f"C encoder compile failed: {build.stderr}")
+        run = subprocess.run([str(exe_path)], capture_output=True)
+        check(run.returncode == 0, f"C encoder run failed: rc={run.returncode}")
+        return run.stdout
+
+
+def main() -> None:
+    if COMPILER is not None:
+        for stage, seq in (("postvm", 3), ("kprint", 4)):
+            py_frame = x.encode_frame(stage, seq)
+            c_frame = compile_and_run_c(stage, seq)
+            check(c_frame == py_frame,
+                  f"C/Python encoder mismatch for {stage}: {len(c_frame)} vs {len(py_frame)}")
+            check(x.recover_frame(c_frame)["stage"] == stage,
+                  f"clean C frame failed to decode for {stage}")
+    else:
+        print("SKIP: no host C compiler; C/Python byte parity is enforced by CI preflight")
+
+    frame = x.encode_frame("kprint", 4)
+    rng = random.Random(20261224)
+    for p10, p01 in ((0.04, 0.01), (0.05, 0.01)):
+        recovered = 0
+        for _ in range(10):
+            buf = bytearray(frame)
+            for i, b in enumerate(buf):
+                nb = b
+                for bit in range(8):
+                    r = rng.random()
+                    if (nb >> bit) & 1 and r < p10:
+                        nb &= ~(1 << bit)
+                    elif not ((nb >> bit) & 1) and r < p01:
+                        nb |= 1 << bit
+                buf[i] = nb
+            res = x.recover_frame(bytes(buf))
+            recovered += res["frame_valid"] and res["stage"] == "kprint"
+        check(recovered >= 8, f"noise recovery too low at p10={p10}: {recovered}/10")
+
+    single_bit = bytearray(frame)
+    single_bit[1024 + 8] ^= 0x01
+    check(x.recover_frame(bytes(single_bit))["stage"] == "kprint",
+          "single-bit channel error must be corrected by the coded frame")
+
+    bad_sha = bytearray(frame)
+    for copy in range(x.HEADER_COPIES):
+        off = copy * x.HEADER_BYTES
+        bad_sha[off + 28] ^= 0x01
+        bad_sha[off + 60:off + 64] = (
+            x.zlib.crc32(bad_sha[off:off + 60]) & 0xFFFFFFFF
+        ).to_bytes(4, "little")
+    check(not x.recover_frame(bytes(bad_sha))["frame_valid"],
+          "mismatched header SHA-256 must fail closed")
+
+    destroyed = bytearray(frame)
+    for i in range(x.HEADER_COPIES * x.HEADER_BYTES,
+                   x.HEADER_COPIES * x.HEADER_BYTES + x.GROUPS * x.GROUP_BYTES):
+        destroyed[i] = 0x00
+    check(not x.recover_frame(bytes(destroyed))["frame_valid"],
+          "destroyed data region must fail closed")
+    check(not x.recover_frame(frame[:1024])["frame_valid"],
+          "truncated frame must fail closed")
+    check(not x.recover_frame(b"")["frame_valid"],
+          "empty input must fail closed")
+
+    text = PATCH.read_text(encoding="utf-8")
+    check('tb321fu_early_log_lossless("postvm", 3);' in text, "missing postvm hook")
+    check('tb321fu_early_log_lossless("kprint", 4);' in text, "missing kprint hook")
+    check(text.count("tb321fu_early_log_lossless(") >= 3, "missing C definition or hooks")
+    check("0031-tb321fu-xnu-lossless-early-log.patch" in SERIES.read_text(encoding="utf-8"),
+          "patch 0031 not in core series")
+    parity_note = "C/Python parity, " if COMPILER is not None else ""
+    print(f"PASS: {PASS_COUNT} checks (Y7XNULOG1 {parity_note}noise, fail-closed, hooks)")
+
+
+if __name__ == "__main__":
+    main()

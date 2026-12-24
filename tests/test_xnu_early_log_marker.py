@@ -37,6 +37,7 @@ P_ENTRY = PATCH_DIR / '0027-tb321fu-xnu-entry-log-marker.patch'
 P_POSTVM = PATCH_DIR / '0028-tb321fu-xnu-postvm-log-marker.patch'
 P_RESET = PATCH_DIR / '0029-tb321fu-early-sflags-and-trap-reset.patch'
 P_STAGE = PATCH_DIR / '0030-tb321fu-xnu-stage-markers.patch'
+P_LOSSLESS = PATCH_DIR / '0031-tb321fu-xnu-lossless-early-log.patch'
 UEFI_PATCH = ROOT / 'port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch'
 DEFCONFIG = ROOT / 'port/tb321fu/configs/tb321fu_macos_defconfig'
 SERIES = PATCH_DIR / 'series'
@@ -497,7 +498,7 @@ def test_apply_against_pinned() -> None:
             target = tree / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(source, target)
-        for patch_path in (P_ENTRY, P_POSTVM, P_RESET, P_STAGE):
+        for patch_path in (P_ENTRY, P_POSTVM, P_RESET, P_STAGE, P_LOSSLESS):
             run = subprocess.run(
                 ['patch', '--batch', '--forward', '-p1', '-i', str(patch_path)],
                 cwd=str(tree), capture_output=True, text=True)
