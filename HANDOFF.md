@@ -1,3 +1,30 @@
+# 最新执行更新（2026-12-24 15:05 +0800）— 监测器启动证据防陈旧
+
+> 本节优先于下方历史快照。新增修复仅涉及主机脚本和回归测试；设备仍未连接，未执行任何设备命令。
+
+## 本轮追加修复
+
+- 再发现一个监测器启动判定漏洞：旧 `usb-monitor.log` 可能残留上次运行的 `monitor_start`，导致本次 PowerShell 启动失败时被误判为监测器已就绪。
+- `stage4_boot.sh` 现在在启动 PowerShell 前删除本轮监测日志、元数据和 CDC 日志；只有本次新进程实际写入 `monitor_start` 才能通过启动门槛。
+- `tests/test_s4_monitor_launcher.py` 新增 stale marker 回归测试；覆盖路径 CR 清理、子进程回收、启动顺序和旧日志清理。
+
+## CI 状态
+
+- `51530207280`（commit `06db713`）：SUCCESS，包含主机侧完整 Preflight 和 Windows PowerShell parser。
+- `51530274328`（commit `25ad135`）：SUCCESS，包含恢复证明 8 项测试、S4 launcher 测试和 Windows parser。
+- `51530338524`（commit `bd0373d`）：SUCCESS，夹具设计文档提交后的 Preflight 与 Windows parser 均通过。
+- `51530368093`（commit `c2e42a6`）：SUCCESS，交接文档更新后的 Preflight 与 Windows parser 均通过。
+- 当前最新 launcher stale-marker 修复提交 `3b93dce` 与测试提交 `703af37` 的 Preflight run `51530426645` 已触发，正在运行；未完成前不记为 PASS。
+
+## 当前结论
+
+- 软件侧启动器已修复 Windows 路径损坏、监测子进程孤儿和陈旧启动标记三类问题；回归测试已加入 CI。
+- 独立恢复证明结构已强化，但校验器不具备物理真实性认证能力；必须使用真实控制器采集并人工审阅。
+- 公开 TB321FU EDL 入口资料是人工按住音量 + 并接 USB，不满足无人值守独立控制要求。新夹具规格见 `docs/S4_INDEPENDENT_RECOVERY_FIXTURE.md`。
+- 设备 USB 离线，S2/S3/S4 仍 NOT VERIFIED；新 B3 候选未再次上机。没有真实独立恢复通道预检证据时，stage2/stage4 必须 BLOCKED。
+- **唯一下一步**：完成主机可控独立恢复夹具的设计/实现与真实只读预检；不得用文档、CI PASS 或自述 JSON 替代硬件证据。
+
+---
 # 最新执行更新（2026-12-24 15:00 +0800）— 最终 S4 监测与独立恢复设计
 
 > 本节优先于下方历史快照。所有本轮主机侧 Preflight 检查已通过；设备操作仍 BLOCKED，未连接设备、未运行 ADB/Fastboot、未写入任何分区。
