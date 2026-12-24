@@ -1,57 +1,38 @@
-# 最新执行更新（2026-12-24）— 人工监督恢复策略已合入
+# HANDOFF — TB321FU macOS bring-up（2026-12-24）
 
-> 本节优先于下方当前状态摘要。用户明确决定：不引入独立恢复硬件；关键时刻需要人操作时，由现场人员操作设备自身按键和普通 USB 连接。
+> 当前唯一目标：让 Lenovo Legion Y700 Gen 3（TB321FU / SM8650-AB）最终运行 macOS。先完成可在主机侧解决的构建与验证；真机步骤必须由真人在设备旁执行和确认。
 
-## 本轮完成
+## 当前结论
 
-- PR #8 已合并到 main：`6af61582968907e768c4e65aaaf2769bf3fc3bc2`。
-- 删除独立恢复夹具设计、器件候选、控制器契约、proof 校验器、C 安全状态机及其专用测试。
-- 删除 stage2/stage4 的独立恢复 proof 前置门禁，改为交互式人工确认；stage4 在唯一一次零写入 `fastboot boot` 前再次要求输入 `YES`。
-- `AGENTS.md`、`docs/RECOVERY.md` 和本 HANDOFF 已统一为真人现场监督策略。
-- Preflight run `51535787864`：Ubuntu Preflight 与 Windows PowerShell parser 均 SUCCESS；覆盖 S4 人工确认顺序回归和现有项目测试。
+- 最新 B3 final host-only 构建：GitHub Actions run [51556144940](https://github.com/ainexur68/y700-macos/actions/runs/51556144940)，状态 SUCCESS；main commit `35605e0c578149738ff8b24ac34cce10e3c71c51`。
+- 最新嵌入式 fastboot boot v4 候选：40,943,616 bytes，SHA-256 `23ab1d9681cf9dd0bb7614a9854368c7c28a1ea6050e629551bbb8aedb374c44`。候选文件位于 artifact `tb321fu-b3-final-51556144940`（artifact ID `17756386089`，保留至 2027-03-24）。
+- B3 主机侧门禁：A2 live-FDT/ADT、B1/B2 XNU early markers、prelinked Mach-O/fileset 结构、自动恢复源码与 `tb321fu-early-reset=2` 参数均 PASS。
+- **这不是设备启动成功。** manifest 明确记录 `device_boot_allowed=false`、`device_operations=false`、`flash_performed=false`、`hardware_boot_verified=false`。
+- 预链接器报告仍标记 `runtime_qualified=false`、`loadable=false`。因此当前 PASS 只证明主机侧文件结构、输入一致性和封装校验，不证明内核已具备真机运行资格。
+- 真机历史：此前唯一一次临时 `fastboot boot` 被 Bootloader 接受后设备 USB 断连；没有取得 UEFI/XNU/ramoops/panic 证据。S2、S3、S4 仍未验证；当前会话无法观察设备实时 USB/Fastboot 状态。
 
-## 人工操作规则
+## 最新组件来源
 
-- 操作者必须在设备旁，能直接使用电源键/音量键并重新连接普通 USB。
-- 设备失联后停止自动化；由现场人员判断是否使用实体按键和重新插拔 USB。主机只做只读枚举和日志采集。
-- 不自动重试镜像、不自动切槽、不自动刷写。持久化写入仍需针对具体操作另行授权。
-- 自动复位、ADB/Fastboot、PnP/CDC 监测和 pstore/ramoops 仅作为辅助，不替代真人现场监督。
+| 组件 | 来源 | 字节数 | SHA-256 |
+| --- | --- | ---: | --- |
+| UEFI LZMA boot v4 | run `51515626104`，commit `03e5fae211d2671a5b2d7b2dc434acc0ee30fd9d` | 3,153,920 | `09e871ae0b36a3a5114828fe2d45761bb9bdd16ef7c5b442590e30c7ad4a0e55` |
+| prelinked XNU | run `51475435831`，commit `b50526c911fb89927323e46ab299d36e15ba4c10` | 143,278,080 | `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f` |
+| Data seed | run `50807925456`，commit `d5b736ec170890368b10d083fb217bd49bc8ec54` | 21,635,232 | `f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467` |
+| rebuilt vendor_boot_b | B3 run `51556144940` | 100,663,296 | `742ee64d347218f5aec5027a598305fd4df36626a60bf65137fe7b2c20cae06b` |
+| projected ADT | B3 run `51556144940` | 17,580 | `d5e3df206e69513daba391654d2e6f19c5701052e5cbb02832b78de470676a9f` |
 
----
+- 组件缓存 PR #9 已合并：修复 UEFI 缓存仍引用旧 run `51394607425` 的问题，更新为已验证的 run `51515626104`，并增加 boot image JSON / firmware provenance 检查。
+- PR #10 已合并：B3 final workflow 默认消费新缓存 run `51555953363`。
+- 新组件缓存 run `51555953363` SUCCESS；artifact `tb321fu-b3-component-cache-51555953363` 的 manifest 已重新下载核对，三项基础组件来源、大小、哈希均一致。
 
-# HANDOFF — 当前项目状态（2026-12-24）
+## 当前安全边界
 
-> 本文件记录当前有效状态；历史过程不作为当前操作规则。设备启动阶段按根目录 AGENTS.md 执行：不引入独立恢复硬件，关键步骤由真人在设备旁操作和确认。
+- 不引入独立恢复硬件。关键时刻需要人操作时，由现场人员使用设备实体按键和普通 USB。
+- 不无人值守启动设备；真机启动及任何改变启动状态的步骤必须由真人在设备旁监督，并在交互提示处明确确认。
+- 设备失联或静默挂起时停止自动化；不自动重试镜像、不自动重启、不自动切槽。
+- 禁止 `fastboot flash`、`erase`、`set_active`、GPT 修改、QFIL/Firehose/rawprogram/patch 写入。永久分区写入须对具体操作另行取得明确授权。
+- 不把 `VID_05C6:9008` 单独视为设备身份或恢复成功证据。
 
-## 当前目标
+## 唯一下一步
 
-推进 TB321FU 上的 UEFI / DarwinBoot / XNU 真机启动，优先完成不需要分区写入的工作。不得将主机 CI 通过等同于真机启动成功。
-
-## 最近已完成
-
-- B3 final 镜像曾完成构建和打包验证，产物大小 40,943,616 bytes。
-- 首次零写入 `fastboot boot` 被 Bootloader 接受，但随后 USB 断连；未取得 UEFI、XNU、ramoops 或 panic 日志。不能据此认定 UEFI 或 XNU 已启动。
-- 后续候选恢复了 `tb321fu-early-reset=2`，SHA-256：`76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759`；尚未再次上机。
-- S4 主机监测器修复了 Windows 路径转换、子进程清理和陈旧日志标记问题；对应回归测试仍保留。
-- 本轮政策调整将启动前置条件改为真人现场监督与交互确认，移除独立恢复硬件 proof 机制。
-
-## 当前验证状态
-
-- S2：NOT VERIFIED。
-- S3：NOT VERIFIED。
-- S4：NOT VERIFIED。
-- 既有 B3 打包/CI 结果只证明构建与主机侧验证，不证明设备已进入 UEFI 或 XNU。
-- 设备此前出现 USB 离线；当前会话没有实时 USB/Fastboot 连接，不能判断设备当前状态。
-- 本轮仓库变更尚需 PR CI 验证，不能提前标记 PASS。
-
-## 操作规则
-
-- 不设计、采购、制作或接入外置独立恢复夹具、控制器、按键执行器、VBUS 隔离器或 UART/JTAG 恢复硬件。
-- 任何改变设备启动状态的真机操作必须由真人在设备旁监督，并在脚本交互提示处明确输入确认。
-- 设备失联时停止自动化，由现场人员根据设备状态使用实体按键和普通 USB 连接进行人工恢复；主机只做只读识别和日志采集。
-- 不自动重试镜像、不自动切槽、不自动刷写。禁止 `fastboot flash`、`erase`、`set_active`、GPT 修改、QFIL/Firehose/rawprogram/patch 写入。
-- 既有授权仅覆盖零写入范围；任何持久化写入都必须另行取得针对具体命令和镜像的明确授权。
-
-## 当前唯一下一步
-
-完成本轮策略清理的 PR 审查与 CI；合并后继续推进不需要真机验证的 XNU/UEFI 主机侧工作。下一次真机临时启动必须安排真人在设备旁，先通过只读预检，再对唯一候选执行一次经确认的零写入 `fastboot boot`。
+继续做不需要真机的工作：审查 B3 产物中预链接器 `runtime_qualified=false/loadable=false` 的具体含义和后续可主机验证项，检查 ADT/GIC/DRAM/PSCI 与 DarwinBoot handoff 契约；只有主机侧问题清零后，才整理一次性人工监督的零写入真机验证卡。不得自行启动设备。
