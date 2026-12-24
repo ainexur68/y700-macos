@@ -149,6 +149,32 @@ def main() -> None:
     check(ures["frame_valid"] and ures["stage"] == "kprint" and ures["header_offset"] == 52,
           "frame appended at an arbitrary byte offset must be located")
 
+    # S5 evidence needs every sequential stage frame from one console stream.
+    seq_stream = bytearray()
+    for offset, (stage, seq) in enumerate((("kprint", 4), ("armini", 5), ("bsdini", 6))):
+        seq_stream.extend(bytes([0x40 + offset]) * (7 + offset * 3))
+        seq_stream.extend(x.encode_frame(stage, seq))
+    seq_stream.extend(b"\x00" * 11)
+    multi = x.recover_frames(bytes(seq_stream))
+    check(multi["count"] == 3, "sequential stream must yield all three frames")
+    check([f["stage"] for f in multi["frames"]] == ["kprint", "armini", "bsdini"],
+          "sequential stream frames must keep stage order")
+    check(all(f["canonical_payload"] for f in multi["frames"]),
+          "every recovered frame must match the canonical payload bytes")
+    check(multi["stages"]["armini"]["sequence"] == 5
+          and multi["stages"]["bsdini"]["sequence"] == 6,
+          "multi-frame recovery must expose armini 05 and bsdini 06")
+    tampered_stream = bytearray(seq_stream)
+    bsd_start = len(seq_stream) - 11 - x.FRAME_BYTES
+    for i in range(bsd_start + x.HEADER_COPIES * x.HEADER_BYTES,
+                   bsd_start + x.HEADER_COPIES * x.HEADER_BYTES + x.GROUPS * x.GROUP_BYTES):
+        tampered_stream[i] = 0x00
+    partial = x.recover_frames(bytes(tampered_stream))
+    check(partial["count"] == 2 and "bsdini" not in partial["stages"],
+          "destroyed bsdini frame must not be reported by multi-frame recovery")
+    check(x.recover_frames(b"")["count"] == 0,
+          "empty multi-frame input must fail closed")
+
     single_bit = bytearray(frame)
     single_bit[1024 + 8] ^= 0x01
     check(x.recover_frame(bytes(single_bit))["stage"] == "kprint",

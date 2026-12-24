@@ -270,7 +270,7 @@ def verify_candidate(
     )
     checks["prelink_applied_all_s5_core_patches"] = all(name in patch_names for name in S5_CORE_PATCHES)
     checks["prelink_applied_patch_order"] = (
-        patch_names.index(S5_CORE_PATCHES[-2]) < patch_names.index(S5_CORE_PATCHES[-1])
+        patch_names.index(S5_CORE_PATCHES[-1]) == patch_names.index(S5_CORE_PATCHES[-2]) + 1
         if all(name in patch_names for name in S5_CORE_PATCHES[-2:])
         else False
     )
@@ -286,6 +286,8 @@ def verify_candidate(
         "prelink_dir": str(prelink_dir),
         "image_sha256": digest,
         "image_bytes": len(image),
+        "actual_sha256": digest,
+        "actual_size": len(image),
         "kernel_sha256": kernel_sha,
         "kernel_source_commit": kernel_component_source,
         "boot_args": boot_args,
@@ -293,6 +295,8 @@ def verify_candidate(
         "early_reset_tokens": early_reset_tokens,
         "stage": manifest.get("stage"),
         "candidate_purpose": manifest.get("candidate_purpose"),
+        "macos_userspace_boot_expected": manifest.get("macos_userspace_boot_expected"),
+        "supervised_manual_recovery_required": manifest.get("supervised_manual_recovery_required"),
         "progression_evidence_expected": manifest.get("progression_evidence_expected"),
         "checks": checks,
         "failed_checks": sorted(name for name, ok in checks.items() if not ok),

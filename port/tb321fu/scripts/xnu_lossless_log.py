@@ -297,6 +297,49 @@ def recover_frame(raw: bytes) -> dict:
     return result
 
 
+def recover_frames(raw: bytes) -> dict:
+    """Recover every verified Y7XNULOG1 frame from one noisy pstore dump.
+
+    ``recover_frame`` returns the first valid frame so S4 could rely on one
+    stage marker.  S5 needs to prove multiple sequential stages (armini 05 and
+    bsdini 06, plus earlier ones) from the same console-ramoops-0 stream, so
+    this helper repeatedly locates a frame, removes its exact byte span from a
+    working copy and scans again.  Each frame is still verified only by the
+    original CRC32/SHA-256/semantic checks; a damaged frame is never turned
+    into a PASS, and ``canonical_payload`` additionally requires the decoded
+    payload to equal ``build_payload(stage, sequence)`` byte for byte.
+    """
+    frames: list[dict] = []
+    work = bytearray(raw)
+    for _ in range(16):
+        res = recover_frame(bytes(work))
+        if not res.get("frame_valid") or res.get("header_offset") is None:
+            break
+        canonical_sha = hashlib.sha256(
+            build_payload(res["stage"], res["sequence"])
+        ).hexdigest()
+        frame = dict(res)
+        frame["canonical_payload"] = res.get("payload_sha256") == canonical_sha
+        frames.append(frame)
+        start = int(res["header_offset"])
+        end = min(len(work), start + FRAME_BYTES)
+        work[start:end] = b"\x00" * (end - start)
+    stages: dict[str, dict] = {}
+    for frame in frames:
+        if not frame.get("canonical_payload"):
+            continue
+        current = stages.get(frame["stage"])
+        if current is None or frame["sequence"] > current["sequence"]:
+            stages[frame["stage"]] = frame
+    return {
+        "frame_valid": bool(frames),
+        "count": len(frames),
+        "frames": frames,
+        "stages": stages,
+        "verdict": "frames_recovered" if frames else "frame_absent",
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw_pstore", type=Path, help="raw console-ramoops-0 capture")
