@@ -1,3 +1,38 @@
+# 当前执行更新（2026-12-24 02:20 UTC / 10:20 +0800）
+
+> 本节优先于下方历史快照。下方原有内容保留作历史记录，不代表当前最新状态。
+
+## 当前基线与已完成的非真机工作
+
+- 仓库：`main`，基线 `b50526c911fb89927323e46ab299d36e15ba4c10`。
+- 最新 XNU 工作流：run `51475435831`，head 与当前基线一致，**completed / success**；artifact `17724498991`（`tb321fu-prelink-51475435831`，39,130,059 B ZIP，artifact SHA-256 `efcd25f28b72cf3849687302c25feb5ba4fa93613f0c8e33f0ae7fc9cea9e7e1`）。
+- 已实际下载并解压该 artifact，主机侧独立核验：
+  - `kernel/kernel.macho`：143,278,080 B，SHA-256 `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f`；
+  - Mach-O：ARM64e（CPU subtype `0xc0000002`），`MH_FILESET`（filetype 12），95 个 load commands；
+  - `build-result.json`：`stage=prelinked`、`prelink_skipped=false`、`hardware_boot_verified=false`；
+  - `kernel/kernel.json` 记录 kernelcache SHA-256 `d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9`；
+  - entry / mmupre / postvm / kprint / armini / bsdini markers 均在实际内核二进制中；DarwinBoot parser 与 L2 GPU gate 报告均 PASS。
+- 最新可用 UEFI artifact：run `51394607425`（head `b242781585b0144f15c07f741d2662602abd749f`），artifact `17689047920`。其中 LZMA UEFI-only boot v4 镜像 `tb321fu-uefi-lzma-boot.img` 为 3,153,920 B，SHA-256 `d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b`；header version 4、ramdisk size 0。该 UEFI 构建的 `hardware_boot_verified=false`。对比 `b2427815..b50526c9`，其间仅修改 `.github/workflows/macos-kernel.yml`，UEFI 源文件未变，因此该 UEFI 源码基线与当前 main 的固件源码一致。
+- 可用 Data seed artifact：run `50807925456`，`data.dbr` 21,635,232 B，SHA-256 `f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467`，格式 `DBRDISK1`，120 GiB 逻辑容量。它与 UEFI artifact 的 `upstream.lock.json` 完全一致，profile 均为 `macos-27.3-26C5035r`。
+- 当前 B3 builder 已支持 `--components-manifest`，可自动解析并逐项验证六个组件（UEFI、vendor-boot、vendor-report、prelinked kernel、ADT、Data seed）；不需要重复下载 system-root，也不会触碰设备。
+
+## B3 当前阻塞（不属于真机验证）
+
+目前不能诚实地生成 `--stage final` 候选：本次可访问的仓库文件和 GitHub Actions artifacts 中没有找到以下构建输入：
+
+1. 原始 stock `vendor_boot_b.img`（用于重建 vendor_boot payload）；
+2. A2 双份一致性实测 live-FDT capture 文件及其投影报告（当前 HANDOFF 的历史文字提到过本机 `inputs/livefdt/` 文件，但该文件未出现在本次可访问的仓库/CI artifact 中）；
+3. 由上述 live-FDT 生成、与该次 vendor_boot 报告配对的 ADT；
+4. 同一次 vendor_boot 构建生成的 `vendor_boot_b.json` 报告。
+
+这些不是可以从 UEFI DTB、普通源码或历史报告中安全推导的替代品。B3 的 A2 gate 明确要求 paired live-FDT provenance，且 vendor payload / report / ADT 必须同构建配对。不得用旧候选的哈希、合成 FDT、不同构建的报告或跳过 final gate 来填补缺项。
+
+## 唯一下一步
+
+在不执行任何设备命令的前提下，保留已验证的最新 prelink、UEFI 与 Data seed 作为可复用组件；待上述 stock vendor_boot 与真实 live-FDT 输入进入可访问构建环境后，按同一组件清单重建 vendor_boot + ADT，再执行 `build_boot_payload_candidate.py --stage final --components-manifest ...`，完成主机侧 B3 验收。S4 真机验证仍独立保持待执行状态。
+
+---
+
 # 本轮执行快照（2026-12-24 A2 真机无损 live-FDT + CNTFRQ_EL0 回收与 B1/B2/B3 门禁对账）
 
 当前主线推进基线：`5436e72`（后接本 A2 真机投影与 `RAM_Mid0` 修正提交）。
