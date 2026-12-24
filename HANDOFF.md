@@ -5,10 +5,10 @@
 ## 当前 Git 基线
 
 - 仓库：`ainexur68/y700-macos`，分支 `main`。
-- 当前 HEAD：`ef2aa1856ae3e3ecb854b47ae669100a23132102`（本交接文档本轮更新前的基线）。
-- 该基线 Preflight：run `51491458665`，**completed / success**。B3 live-FDT/final gate、component cache、FDT/ADT、Data ramdisk、builder reproducibility、UEFI host sanitizer 等检查均通过。
+- 当前 HEAD：`20b9f4806c62dbd5d5af5d01dd8e83f5396632b0`（本交接快照的代码基线）。
+- 该基线 Preflight：run `51491635940`，**completed / success**。B3 live-FDT/final gate、component cache、FDT/ADT、Data ramdisk、builder reproducibility、UEFI host sanitizer 等检查均通过。
 - 最新 XNU 构建：run `51475435831`，**completed / success**，HEAD `b50526c9`；最新 kernel artifact `17724498991`。
-- UEFI run `51394607425` 的源码基线为 `b2427815`。对比 `b2427815..ef2aa185`，修改涉及 XNU workflow、HANDOFF 和 B3 cache workflow，UEFI 源码及 UEFI workflow 未变化，因此该 UEFI artifact 与当前 UEFI 源码基线一致，但不是同一 HEAD 的新构建。
+- UEFI run `51394607425` 的源码基线为 `b2427815`。对比 `b2427815..20b9f480`，修改涉及 XNU workflow、HANDOFF 和 B3 cache workflow，UEFI 源码及 UEFI workflow 未变化，因此该 UEFI artifact 与当前 UEFI 源码基线一致，但不是同一 HEAD 的新构建。
 
 ## 本轮实际下载与主机侧独立核验
 
@@ -50,9 +50,12 @@
 
 历史 HANDOFF 记录了设备 pstore 和 `inputs/livefdt/` 的路径、FDT 哈希及 ADT 哈希，但这些原始文件不在当前 Git tree、当前可见 Actions artifacts 或本轮可访问文件中。不能从历史摘要反向合成 FDT。
 
-已定位 Lenovo 官方 ZUXOS 1.5.10.184 CN Full OTA 地址：
-`https://ota-cdn.lenovo.com/firmware/202629135222236-2821.zip`。
-该来源可用于主机侧恢复 stock vendor_boot，但下载前仍须确认包体大小、payload 分区清单及版本/机型匹配；本轮未下载该大型 OTA，也未把未经验证的 OTA 产物登记为组件。若使用，payload dumper 固定为 `ssut/payload-dumper-go 2.1.0`（Linux amd64 release SHA-256 `bbbb53a71955c69272afdef7bc7e83a1bb1770f453d0c21dcaf61a3ba0463c11`）。
+已定位两个来源：
+
+- 4PDA TB321FU 固件帖 #2114 明确列出原始镜像包 `image_ZUXOS_1.5.10.184.zip`，标称 22.78 MB，内容为 `boot.img`、`init_boot.img`、`vendor_boot.img`。这是优先恢复路径；当前可访问的索引只返回帖子文本，没有暴露附件直链，未取得包体，故不能登记为已验证组件。
+- Lenovo 官方 ZUXOS 1.5.10.184 CN Full OTA：`https://ota-cdn.lenovo.com/firmware/202629135222236-2821.zip`。可作为后备来源，但包体大小和 payload 分区清单仍需确认；本轮未下载该大型 OTA，也未把未经验证的 OTA 产物登记为组件。
+
+若使用完整 OTA，payload dumper 固定为 `ssut/payload-dumper-go 2.1.0`（Linux amd64 release SHA-256 `bbbb53a71955c69272afdef7bc7e83a1bb1770f453d0c21dcaf61a3ba0463c11`）。无论来源如何，提取后都必须检查 `VNDRBOOT` header/version、TB321FU build provenance、分区尺寸及 SHA-256，之后才可添加 `stock-vendor-boot` 组件。
 
 ## 当前状态与唯一下一步
 
