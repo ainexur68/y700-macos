@@ -87,7 +87,7 @@ class ComponentBundleTests(unittest.TestCase):
             ("uefi", "vendor-boot", "vendor-report", "kernel", "kernel-report", "adt", "data-seed"),
             expected_board="tb321fu",
             expected_profile="macos-27.3-26C5035r",
-            required_artifact_types={"kernel": "prelinked"},
+            required_artifact_types={"kernel": "prelinked", "kernel-report": "prelink-report"},
         )
         self.assertEqual(set(resolved["components"]), {
             "uefi", "vendor-boot", "vendor-report", "kernel", "kernel-report", "adt", "data-seed"})
