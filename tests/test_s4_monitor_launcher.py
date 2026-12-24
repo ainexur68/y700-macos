@@ -103,6 +103,7 @@ class S4MonitorLauncherTests(unittest.TestCase):
         script = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
         self.assertIn("enumeration_method='direct_cat_console-ramoops-0'", script)
         self.assertIn("PSTORE_ENTRIES='console-ramoops-0'", script)
+        self.assertIn("grep -vqE '^[A-Za-z0-9._-]+$'", script)
         self.assertIn("printf 'enumeration_method=%s\\n'", script)
         self.assertIn("grep -c ' bytes='", script)
         self.assertIn("printf 'snapshot_status=blocked\\n'", script)

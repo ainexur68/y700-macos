@@ -1,10 +1,11 @@
-# HANDOFF — TB321FU macOS bring-up（2026-12-24，无损日志通道候选）
+# HANDOFF — TB321FU macOS bring-up（2026-12-24，S4 已验证通过）
 
 > 唯一目标：让 Lenovo Legion Y700 Gen 3（TB321FU / SM8650-AB）最终运行 macOS。助手应主动完成所有不需要真机的工作；设备状态改变必须由现场真人监督。
 
 ## 当前状态
 
-- main 当前基线：`ed0f14e065032876965df4d1800d11c20b2e651f`（0031 无损日志补丁 C 编码器修复）+ 本轮候选 pin 与验证文档提交。
+- main 当前基线：`c6d8ea2`（S4 脚本 pin 到候选 51604243367）+ 本轮 S4 设备验证与解码器/stage2 修复提交。
+- **S4 = PASS（2026-12-24，run `20261224T150726Z`）**：唯一一次零写入 `fastboot boot` 后，从 `console-ramoops-0` 解出 SHA-256 精确校验通过的 XNU `Y7XNULG1 stage=kprint seq=04` 帧；设备自行回到 Android `_a`。报告见 `docs/validation/s4-device-boot-51604243367.md`。永久分区写入 NONE。
 - 最新 B3 host build：[`51604243367`](https://github.com/ainexur68/y700-macos/actions/runs/51604243367)，SUCCESS（由 prelink run `51602507360` 构建，内核已包含 `Y7XNULG1` 无损 early-log 补丁 0031）。
 - Component-cache run：`51604165190`，成功解析 UEFI `51600944113`、prelink `51602507360`、Data seed `50807925456`。
 - Artifact：`tb321fu-b3-final-51604243367`，ID `17775716609`，ZIP 114,540,844 B，SHA-256 `d2192f1e4a69aabccea6ee28f1ea0627175d95a59406d247c9f83aee8b3b3343`。
@@ -77,6 +78,7 @@ PR #20 已修复 S4 运行隔离与人工门禁；PR #23 已将候选 pin 更新
 
 ## 真机历史与安全边界
 
+- 2026-12-24 第二次受监督零写入 `fastboot boot`（候选 run `51604243367`，镜像 SHA `f72bb52c...`，run 目录 `runs/20261224T150726Z`）：`fastboot_rc=0`，启动后 pstore 56,160 B（SHA `17d5c331...`），解码器修复后在偏移 50,420 得到 `frame_valid=true / stage=kprint / sequence=4 / payload_sha256=0772495d...`，S4 PASS；S5 未主张，S6 NOT TESTED。
 - 2026-12-24 首次受监督零写入 `fastboot boot`（run `51574798665` / artifact `17763567633` / 镜像 SHA `7666d946...`）已取得完整 Fastboot 输出与启动后 `console-ramoops-0`；S0/S1/S2 PASS，S3 UNKNOWN，S4 NOT PROVEN，S5/S6 NOT TESTED。报告见 `docs/validation/s4-first-device-boot.md`（commit `c9c1499`）。
 - 第二轮主机侧落地 `Y7XNULG1` 无损 early-log 帧（补丁 0031 + `xnu_lossless_log.py` + stage4 判定 + 测试/CI），并构建新候选 `51604243367`（镜像 SHA `f72bb52c...`）；内核二进制中已确认 `Y7XNULG1` 常量，主机校验 `all_pass=true`。新候选尚未上机，S4 仍为 NOT PROVEN。见 `docs/validation/s4-lossless-channel-candidate.md`。
 - 主机侧定量诊断证明 `console-ramoops-0` 为全通道级噪声：启动前 Android 基线控制字节比例 0.09066、启动后 0.10435，均 `channel_wide_noise=true`，无精确且校验通过的 `XNUMARK1 v2`。因此位错误是 ramoops/控制台读取通道固有特性，不是 marker 格式或本轮候选特有问题；见 `docs/validation/s4-host-log-channel-diagnosis.md` 与 `port/tb321fu/scripts/analyze_pstore_noise.py`。
@@ -90,8 +92,7 @@ PR #20 已修复 S4 运行隔离与人工门禁；PR #23 已将候选 pin 更新
 
 ## 下一步
 
-1. **唯一最小任务**：在用户再次确认真人位于 TB321FU 设备旁并能操作电源键/音量键与重新连接 USB 后，用新候选 `f72bb52c...`（run `51604243367`）执行只读 stage2 预检（生成新 `runs/<UTC>` 与 pstore 基线），再执行唯一一次零写入 `fastboot boot`；以 `lossless-log-verdict.json` 中校验通过的 `stage=kprint` 帧判定 S4，永久分区写入必须为 NONE。
-2. 只有取得校验通过的 `stage=kprint` 证据后，才制作移除 `tb321fu-early-reset=2` 的后续候选，评估继续 macOS 启动流程。
-3. 如现场启动失败或设备失联，停止自动尝试，只做只读诊断并记录 FAIL/BLOCKED，不自动重试镜像。
+1. **唯一最小任务**：基于已验证的 0031 无损通道，制作移除 `tb321fu-early-reset=2` 的下一版本候选（先主机侧构建/CI gate），用于评估 XNU 是否能继续 early-init 到 `armini`/`bsdini` 并进入后续 macOS 启动流程；任何新的真机临时启动仍需重新生成候选、完成校验与 CI gate，并由现场真人再次确认。
+2. 保持 `AGENTS.md` 安全边界：禁止 flash/erase/set_active/GPT 写入；设备状态改变必须真人在场监督；失败时停止自动尝试并记录 FAIL/BLOCKED。
 
 任何时候都不得自动执行设备操作；禁止 `fastboot flash`、`erase`、`set_active`、GPT/分区表修改与恢复写入。

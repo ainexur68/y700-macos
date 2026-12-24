@@ -114,6 +114,13 @@ def main() -> None:
             recovered += res["frame_valid"] and res["stage"] == "kprint"
         check(recovered >= 8, f"noise recovery too low at p10={p10}: {recovered}/10")
 
+    rng2 = random.Random(7)
+    prefix = bytes(rng2.randrange(256) for _ in range(52))
+    unaligned = prefix + frame + b"\x00" * 17
+    ures = x.recover_frame(unaligned)
+    check(ures["frame_valid"] and ures["stage"] == "kprint" and ures["header_offset"] == 52,
+          "frame appended at an arbitrary byte offset must be located")
+
     single_bit = bytearray(frame)
     single_bit[1024 + 8] ^= 0x01
     check(x.recover_frame(bytes(single_bit))["stage"] == "kprint",

@@ -113,7 +113,10 @@ if [ "$dev_count" -eq 1 ]; then
     enumeration_method='direct_cat_console-ramoops-0'
   fi
   PSTORE_ENTRIES=$(clean < pstore-before/list.raw)
-  if [ -z "$PSTORE_ENTRIES" ]; then
+  # adb shell can exit 0 while printing "ls: ... Permission denied" on stdout;
+  # never treat error text as pstore entry names.
+  if [ -z "$PSTORE_ENTRIES" ] \
+     || printf '%s\n' "$PSTORE_ENTRIES" | grep -vqE '^[A-Za-z0-9._-]+$'; then
     enumeration_method='direct_cat_console-ramoops-0'
     PSTORE_ENTRIES='console-ramoops-0'
   fi

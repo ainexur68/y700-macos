@@ -151,18 +151,6 @@ def encode_frame(stage: str, sequence: int) -> bytes:
     return bytes(out)
 
 
-def _header_positions(raw: bytes) -> list[int]:
-    positions: list[int] = []
-    cursor = 0
-    while True:
-        pos = raw.find(MAGIC, cursor)
-        if pos < 0:
-            break
-        positions.append(pos)
-        cursor = pos + 1
-    return positions
-
-
 def _majority_header_at(raw: bytes, pos: int) -> tuple[bytes, dict] | None:
     """Reconstruct a 64-byte header from 16 aligned copies by bitwise majority."""
     copies = [raw[pos + i * HEADER_BYTES: pos + (i + 1) * HEADER_BYTES]
@@ -189,26 +177,51 @@ def _majority_header_at(raw: bytes, pos: int) -> tuple[bytes, dict] | None:
     return bytes(merged), {"sha256": digest, "copies": len(copies)}
 
 
-def _header_positions(raw: bytes) -> list[int]:
-    """All 64-byte aligned positions where a 16-copy CRC-valid header may start."""
-    positions = [p for p in _raw_magic_positions(raw) if p % HEADER_BYTES == 0]
-    # A damaged first MAGIC must not prevent locating the true frame start:
-    # include the aligned predecessors of every observed header magic.
-    start = min(positions) if positions else 0
-    aligned = list(range(max(0, start - HEADER_COPIES * HEADER_BYTES), start, HEADER_BYTES))
-    return sorted(set(aligned + positions))
+def _approx_magic_positions(raw: bytes, magic: bytes, min_match: int = 5) -> list[int]:
+    """Positions whose bytes match a magic marker in at least min_match places.
 
-
-def _raw_magic_positions(raw: bytes) -> list[int]:
+    The ramoops console stream is byte-addressed: an appended frame can begin at
+    ANY offset, not on a 64-byte boundary, and channel noise can corrupt any
+    single copy of the marker.  Requiring an exact or aligned match would miss
+    real frames, so approximate matches seed the candidate offsets.
+    """
     positions: list[int] = []
-    cursor = 0
-    while True:
-        pos = raw.find(MAGIC, cursor)
-        if pos < 0:
-            break
-        positions.append(pos)
-        cursor = pos + 1
+    span = len(magic)
+    last = len(raw) - span
+    for i in range(last + 1):
+        # Cheap prefilter: a candidate must match at least one of the first two
+        # bytes, otherwise the O(8) comparison is skipped.
+        if raw[i] != magic[0] and (i + 1 <= last and raw[i + 1] != magic[1]):
+            continue
+        matched = 0
+        for j in range(span):
+            if raw[i + j] == magic[j]:
+                matched += 1
+        if matched >= min_match:
+            positions.append(i)
     return positions
+
+
+def _header_positions(raw: bytes) -> list[int]:
+    """Candidate frame starts (arbitrary byte alignment) for a 16-copy header.
+
+    Every observed header-marker hit may be copy k (0..15) of a frame whose
+    first copy starts k*64 bytes earlier.  Footer hits anchor the frame tail in
+    case every header marker copy is too damaged to match the prefilter.
+    """
+    data_bytes = HEADER_COPIES * HEADER_BYTES + GROUPS * GROUP_BYTES
+    candidates: set[int] = set()
+    for hit in _approx_magic_positions(raw, MAGIC):
+        for k in range(HEADER_COPIES):
+            start = hit - k * HEADER_BYTES
+            if start >= 0:
+                candidates.add(start)
+    for hit in _approx_magic_positions(raw, END_MAGIC):
+        for f in range(FOOTER_COPIES):
+            start = hit - data_bytes - f * 8
+            if start >= 0:
+                candidates.add(start)
+    return sorted(candidates)
 
 
 def _decode_payload_at(raw: bytes, pos: int, meta: dict) -> tuple[bytes, int, int] | None:
