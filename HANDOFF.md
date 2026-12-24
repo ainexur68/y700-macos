@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- main 当前基线（PR #19 合并后）：`39559afdf37c2faebb3ed57b442fe78eb22f3acf`。
+- main 当前基线（PR #20 合并后）：`fc8143afdf4d220e5007a559f29d83326e608929`。
 - 最新 B3 host build：[`51562344767`](https://github.com/ainexur68/y700-macos/actions/runs/51562344767)，SUCCESS。
 - Artifact：`tb321fu-b3-final-51562344767`，ID `17758965821`，114,492,480 B。
 - 嵌入式 boot v4 候选：40,943,616 B，SHA-256 `72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee`。
@@ -66,7 +66,8 @@ boot args 包含 `tb321fu-early-reset=2`。源码语义是：XNU 到达 `kprint`
 - `stage2_preflight.sh` 在人工确认后执行只读身份查询，并仅在 ADB 可读时快照启动前 `/sys/fs/pstore`；每轮证据写入唯一 `runs/<UTC timestamp>/`，不覆盖历史日志。
 - `stage4_boot.sh` 绑定该轮 pre-boot audit、image-verification SHA、实时 Fastboot product/model/slot/unlocked；每轮只允许一次 `fastboot boot`，并拒绝同一 run 再次执行。
 - stage4 只在新 pstore 内容中找到精确 `XNUMARK1 v2 stage=kprint` marker 时报告 kprint 已到达；普通 USB 断连、Fastboot 接受镜像或 pstore 非空均不能替代该证据。
-- PR #20 未合并且 CI 验证中。用户本轮报告平板已重启，但当前会话尚未收到本地 ADB/Fastboot 查询结果，不能声称设备在线或身份已复核。
+- PR #20 已合并（merge commit `fc8143afdf4d220e5007a559f29d83326e608929`）；PR 检查 `51573816281` 的 Ubuntu preflight 与 Windows PowerShell parser 均 SUCCESS。main 合并后的检查仍需完成。
+- 用户本轮报告平板已重启，但当前会话尚未收到本地 ADB/Fastboot 查询结果，不能声称设备在线或身份已复核。
 - 已向本地 Agent 提供第一阶段**只读**检查 prompt。该阶段禁止 reboot、fastboot boot 和所有写入；完成后先交回脱敏报告。
 
 ## 真机历史与安全边界
@@ -81,7 +82,7 @@ boot args 包含 `tb321fu-early-reset=2`。源码语义是：XNU 到达 `kprint`
 
 ## 下一步
 
-1. 完成 PR #20 的 CI 审核与合并，确保本地 S4 脚本使用当前候选哈希、保存不可覆盖的逐轮证据并要求新 kprint marker。
+1. 等待 main 合并后的 Preflight 全部完成；若失败，先修复再进入本地验证。
 2. 收到本地只读检查报告后，核对 TB321FU 身份、ADB/Fastboot 状态、slot/unlocked 和 pstore baseline；设备未稳定可见时停止。
 3. 现场人员确认在设备旁后，按 stage2 的独立人工确认将设备切至 Fastboot；再由 stage4 在第二次独立人工确认后执行唯一一次零分区写入 `fastboot boot`，被动观察并收集新 ramoops/pstore 证据。该候选不会进入 macOS 桌面。
 4. 只有取得新的 `XNUMARK1 v2 stage=kprint` marker 且观察到 PSCI reset 行为后，才制作移除 `tb321fu-early-reset=2` 的下一版候选，尝试继续 macOS 启动流程。
