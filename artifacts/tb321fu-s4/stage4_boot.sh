@@ -90,7 +90,11 @@ WIN_IMAGE=$(wslpath -w "$IMAGE" | tr -d '\r')
 log "phase4 | pre-boot gate PASS; device in fastboot, image=$SHA size=$SIZE"
 
 printf 'FINAL CHECK: you are beside the TB321FU, can operate its physical keys and USB cable if it stops responding, and approve this one zero-write fastboot boot. Type YES to continue: '
-read -r OPERATOR_CONFIRM
+OPERATOR_CONFIRM=""
+if ! read -r OPERATOR_CONFIRM; then
+  log "operator confirmation input unavailable"
+  exit 10
+fi
 if [ "$OPERATOR_CONFIRM" != "YES" ]; then
   log "phase4 | BLOCKED: operator did not confirm; fastboot boot NOT executed"
   exit 10
