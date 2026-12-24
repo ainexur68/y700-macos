@@ -111,5 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n scripts/probe_device.sh
+          bash -n artifacts/tb321fu-s4/stage2_preflight.sh
+          bash -n artifacts/tb321fu-s4/stage4_boot.sh
           bash -n scripts/fetch_upstreams.sh
           bash -n scripts/dump_backup_twrp.sh
