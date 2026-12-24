@@ -15,7 +15,8 @@ clean() { tr -d '\r' | sed -e 's/[[:space:]]*$//'; }
 
 RUN_TAG=$(date -u +%Y%m%dT%H%M%SZ)
 RUN_DIR="$ROOT/runs/$RUN_TAG"
-mkdir -p "$RUN_DIR"
+mkdir -p "$ROOT/runs"
+mkdir "$RUN_DIR" || { echo "BLOCKED: run directory already exists" >&2; exit 10; }
 LOGF="$RUN_DIR/operations.log"
 cd "$RUN_DIR"
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
@@ -247,5 +248,5 @@ BOOT_CMD="fastboot boot $WIN_IMAGE"
   echo "audit_result=PASS (single authorized zero-write temp boot only)"
 } > pre-boot-audit.txt
 log "phase3 | safety audit PASS; image=$SHA size=$SIZE slot=$SLOT_NORM product=$PRODUCT unlocked=$UNLOCKED"
-rm -f "$ROOT"/*.raw "$ROOT"/*.clean
-echo "STAGE2_3_PASS slot=$SLOT_NORM product=$PRODUCT model=$MODELNAME unlocked=$UNLOCKED sha256=$SHA size=$SIZE"
+printf 'runs/%s\n' "$RUN_TAG" > "$ROOT/current-run-dir.txt"
+echo "STAGE2_3_PASS slot=$SLOT_NORM product=$PRODUCT model=$MODELNAME unlocked=$UNLOCKED sha256=$SHA size=$SIZE run_dir=runs/$RUN_TAG"
