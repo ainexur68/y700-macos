@@ -156,6 +156,7 @@ jobs:
             .work/candidate/
             .work/vendor-boot/
             .work/components/component-manifest.json
+            .work/staged/kernel-report/
             .work/input-validation.json
             .work/b3-inputs/input-manifest.json
           if-no-files-found: error
