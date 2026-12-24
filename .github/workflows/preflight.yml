@@ -27,10 +27,11 @@ jobs:
           python-version: '3.13'
       - name: Validate project Agent harness
         run: python3 scripts/check_harness.py
-      - name: Test independent recovery proof gate
+      - name: Test independent recovery proof gate and controller trace contract
         run: |
-          python3 -m py_compile scripts/verify_independent_recovery.py
+          python3 -m py_compile scripts/verify_independent_recovery.py scripts/recovery_controller_contract.py
           python3 -m unittest discover -s tests -p 'test_independent_recovery_gate.py' -v
+          python3 -m unittest discover -s tests -p 'test_recovery_controller_contract.py' -v
           python3 -m unittest discover -s tests -p 'test_s4_monitor_launcher.py' -v
       - name: Test content-addressed component cache and staging
         run: python3 -m unittest discover -s tests -p 'test_component_bundle.py' -v
