@@ -1,3 +1,31 @@
+# 最新执行更新（2026-12-24 15:45 +0800）— 独立恢复夹具器件候选初筛
+
+> 本节优先于下方历史快照。本轮只做公开数据手册审查与文档更新；没有采购、制作、接线或操作任何硬件。
+
+## 本轮研究结论
+
+- 更新 `docs/S4_INDEPENDENT_RECOVERY_FIXTURE.md`，增加器件候选和设计约束：
+  - MCU 候选：RP2040 / Raspberry Pi Pico，官方资料确认 USB 1.1 device/host 与 GPIO/UART/SPI/I2C 能力；但控制器唯一身份根仍未解决，不能直接认定合格。
+  - 独立按键硬限时候选：74HC221 / 74HCT221，Nexperia 定义为双路 non-retriggerable monostable；比可重触发 74HC123 更符合防止 MCU 持续触发延长按压的要求。仍需核验 R/C 容差、上电态、复位和驱动级。
+  - VBUS 开关候选：TI TPS25947，支持反向电流阻断、限流与 EN 控制；必须按 USB 规范和目标实测电流设置限流，不能把 5.5 A 器件能力当作目标供电值。
+  - TPD3S014 是 USB 2.0 host 端口限流/ESD 候选，但其 500 mA 示例边界可能不足以覆盖平板启动瞬态，暂不选定。
+- 资料来源：Raspberry Pi RP2040 规格/数据手册；Nexperia 74HC221 产品页；TI CD74HC221、TPS25947、TPD3S014 产品页与数据手册。文档已列出直接链接。
+- 仍缺：TB321FU 恢复状态 VBUS 实测电流、USB-A-to-C/CC/PD 路径确认、MCU 唯一身份方案、实体按键机械执行器与完整失效模式审查。
+- 器件初筛文档提交 `43637f9db251874be1e54d07ac6b859e073f64be` 的 Preflight run `51534564360` SUCCESS；Ubuntu Preflight 与 Windows PowerShell parser 均通过。
+
+## 当前事实状态
+
+- 主机侧 Python trace validator、C 可移植安全状态机、stage2/stage4 proof-gate 顺序测试已合入并通过 CI。
+- C 状态机仅使用 fake HAL 测试；没有实体控制器、硬件单稳态、VBUS 开关电路或真机验证。
+- S2/S3/S4 仍 NOT VERIFIED；独立恢复通道未完成真实只读预检，stage2/stage4 继续 BLOCKED。
+- 没有连接设备、运行 ADB/Fastboot、执行 fastboot boot 或任何分区写入/擦除/切槽。
+
+## 唯一下一步
+
+完成恢复状态 VBUS 电流/USB-C 连接路径的可测量设计和实体执行器机械方案评审，再决定具体器件与原理图；在这些输入缺失前，不绑定具体 MCU、不采购、不连接平板。
+
+---
+
 # 最新执行更新（2026-12-24 15:35 +0800）— stage2/stage4 恢复门禁顺序回归
 
 > 本节优先于下方历史快照。本轮仅新增静态回归测试，没有执行设备命令。
