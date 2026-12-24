@@ -114,3 +114,23 @@ The XNU outside-adoption patch uses `gDramBase` as the lower bound for outside c
 2. Verify the exact EFI descriptor output produced by MemoryMapLib/HOB construction; in particular, confirm that the D0000000 subrange remains inside a free DXE_Heap run at ExitBootServices.
 3. Design a truthful multi-bank ADT representation only after specifying the corresponding XNU consumer; do not widen the current single-reg generator's range.
 4. Keep the native XNU build independent of strict prelink and large IPSW/kernelcache inputs.
+
+
+## 2026-12-24 ADT memory-map verifier hardening
+
+The B3 ADT build now validates the generated DarwinBoot memory-map properties against the pinned board contract, not only the source FDT ranges:
+
+| ADT property | Expected contract | Current generated ADT |
+| --- | --- | --- |
+| `/chosen/dram-base` | selected high contiguous DRAM base | `0x8c0000000` |
+| `/chosen/dram-size` | selected contiguous span | `0x240000000` (9 GiB) |
+| `/chosen/darwinboot-memory-size` | DarwinBoot-owned window | `0x140000000` (5 GiB) |
+| `darwinboot-memory-excluded` | 64 zeroed 16-byte slots | 1,024 B |
+| `darwinboot-memory-outside` | 64 zeroed 16-byte slots | 1,024 B |
+| `darwinboot-memory-outside-kept` | exact two board-configured ranges | 32 B |
+| `memory-map/PackedRAMDisk` | zeroed packed-ramdisk descriptor | 16 B |
+| `random-seed` | device-tree entropy field | 256 B |
+
+The distinction between the 9 GiB contiguous DRAM span and the 5 GiB DarwinBoot-owned window is intentional: the former is the FDT memory region exposed to XNU; the latter is the bootloader-owned allocation window within it. The verifier now checks both values independently, the reserved-range bytes exactly, and the placeholder table lengths/content. A mismatch fails the ADT projection and therefore blocks B3 packaging.
+
+**Capture freshness boundary:** the current build consumes the pinned `tb321fu-live-r1.y7fdt` capture (SHA-256 `6d507a2e0e0e25bcd1013ab85186e755b476b7f96674f73e925ece808c00cc2a`) and its paired CNTFRQ capture (SHA-256 `d2cefdb0ed3196b5c2a1dca422296be2a6bbf0eaefc91e91e7dda62ddfb28a6a`). CI verifies these files and their pairing; it does not query the physical tablet during the build. The capture is associated with firmware build `TB321FU_CN_OPEN_USER_Q00002.0_W_ZUI_17.5.10.184_ST_260208`. A firmware/bootloader change or new hardware evidence requires a fresh capture before treating this projection as current.
