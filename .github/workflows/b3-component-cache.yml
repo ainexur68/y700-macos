@@ -61,15 +61,32 @@ jobs:
           KERNEL=.work/components/prelink/kernel/kernel.macho
           UEFI=.work/components/uefi/tb321fu-uefi-lzma-boot.img
           SEED=.work/components/seed/data.dbr
+          KERNEL_REPORT=.work/components/prelink/kernel/kernel.json
           test -s "$KERNEL"
           test -s "$UEFI"
           test -s "$SEED"
+          test -s "$KERNEL_REPORT"
           test "$(stat -c %s "$KERNEL")" = 143278080
           test "$(stat -c %s "$UEFI")" = 3153920
           test "$(stat -c %s "$SEED")" = 21635232
           echo "d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f  $KERNEL" | sha256sum -c -
           echo "09e871ae0b36a3a5114828fe2d45761bb9bdd16ef7c5b442590e30c7ad4a0e55  $UEFI" | sha256sum -c -
           echo "f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467  $SEED" | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          kernel = Path(".work/components/prelink/kernel/kernel.macho").read_bytes()
+          report = json.loads(Path(".work/components/prelink/kernel/kernel.json").read_text())
+          assert report["candidate_bytes"] == len(kernel)
+          assert report["candidate_sha256"] == hashlib.sha256(kernel).hexdigest()
+          assert report["mapping_complete"] is True
+          assert report["missing"] == {}
+          assert report["stubbed"] == {}
+          assert report["stub_symbol"] is None
+          assert report["runtime_qualified"] is False
+          assert report["loadable"] is False
+          print("prelink report SHA-bound to exact kernel; complete mapping, no missing imports or stubs; runtime qualification remains false")
+          PY
           python3 - <<'PY'
           import hashlib, json, struct
           from pathlib import Path
@@ -114,6 +131,12 @@ jobs:
             --profile macos-27.3-26C5035r \
             --source-commit b50526c911fb89927323e46ab299d36e15ba4c10 \
             --artifact-type prelinked
+          python3 "$TOOL" add --manifest "$MANIFEST" \\
+            --file .work/components/prelink/kernel/kernel.json \\
+            --name kernel-report --version run-51475435831 --board tb321fu \\
+            --profile macos-27.3-26C5035r \\
+            --source-commit b50526c911fb89927323e46ab299d36e15ba4c10 \\
+            --artifact-type prelink-report
           python3 "$TOOL" add --manifest "$MANIFEST" \
             --file .work/components/seed/data.dbr \
             --name data-seed --version run-50807925456 --board tb321fu \
