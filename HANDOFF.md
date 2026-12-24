@@ -5,10 +5,10 @@
 ## 当前 Git 基线
 
 - 仓库：`ainexur68/y700-macos`，分支 `main`。
-- 当前 HEAD：`9719940774505f1fa6d5fd9ff3003c9ceb33ff5f`（本交接文档本轮更新前的基线）。
-- 该基线 Preflight：run `51491107478`，**completed / success**。B3 live-FDT/final gate、component cache、FDT/ADT、Data ramdisk、builder reproducibility、UEFI host sanitizer 等检查均通过。
+- 当前 HEAD：`ef2aa1856ae3e3ecb854b47ae669100a23132102`（本交接文档本轮更新前的基线）。
+- 该基线 Preflight：run `51491458665`，**completed / success**。B3 live-FDT/final gate、component cache、FDT/ADT、Data ramdisk、builder reproducibility、UEFI host sanitizer 等检查均通过。
 - 最新 XNU 构建：run `51475435831`，**completed / success**，HEAD `b50526c9`；最新 kernel artifact `17724498991`。
-- UEFI run `51394607425` 的源码基线为 `b2427815`。对比 `b2427815..97199407`，只修改了 XNU workflow 和 HANDOFF，UEFI 源码及 UEFI workflow 未变化，因此该 UEFI artifact 与当前 UEFI 源码基线一致，但不是同一 HEAD 的新构建。
+- UEFI run `51394607425` 的源码基线为 `b2427815`。对比 `b2427815..ef2aa185`，修改涉及 XNU workflow、HANDOFF 和 B3 cache workflow，UEFI 源码及 UEFI workflow 未变化，因此该 UEFI artifact 与当前 UEFI 源码基线一致，但不是同一 HEAD 的新构建。
 
 ## 本轮实际下载与主机侧独立核验
 
@@ -32,6 +32,13 @@
 - Artifact：run `50807925456`，artifact `17441657748`；ZIP SHA-256 `e26b689324c11eb0502c7c40dc5839de6f71f80b5e1e6b5ff8245a056e8d642d`。
 - `data.dbr`：21,635,232 B；SHA-256 `f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467`；格式 `DBRDISK1`，逻辑容量 120 GiB。
 - UEFI 与 Data seed 的 `upstream.lock.json` 完全一致：profile `macos-27.3-26C5035r`、XNU commit `ac9718fb1af618d5ce8678d0dc6e8a58f252216f`、kernelcache SHA-256 一致。
+
+### 可复用组件缓存（本轮新增）
+
+- 已新增 `.github/workflows/b3-component-cache.yml`，固定下载三个已成功的历史 Actions artifacts，先检查文件大小与预期 SHA-256，再调用仓库现有 content-addressed `component_bundle.py` 入库；不把二进制固件提交进 Git。
+- 缓存 workflow：run `51491458692`，**completed / success**；artifact `17730170481`，名称 `tb321fu-b3-component-cache-51491458692`，大小 `51,564,320 B`，artifact ZIP SHA-256 `c77c49f8c415623b841db93f4ed3e92e4cdb38493166c93b665d7880c1341780`，保留 90 天。
+- 已下载该缓存 ZIP 并独立解压检查：包含 `component-manifest.json` 和三个 SHA-256 寻址对象（kernel、UEFI、Data seed）；manifest board/profile 为 `tb321fu` / `macos-27.3-26C5035r`，三项 hashes 与上方独立校验值一致。
+- manifest 当前明确 `ready_for_b3=false`；缺项为 `vendor-boot`、`vendor-report`、`adt`。该缓存可在后续 workflow 中继续扩充，不需要重新下载这三个已锁定组件。
 
 ## B3 阻塞与已找到的来源
 
