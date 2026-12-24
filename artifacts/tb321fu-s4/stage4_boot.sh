@@ -21,6 +21,16 @@ tl() { printf '%s | %s\n' "$(now)" "$*" | tee -a "$TIMELINE"; }
 clean() { tr -d '\r' | sed -e 's/[[:space:]]*$//'; }
 redact() { sed -E 's/([A-Za-z0-9]{8,16})([[:space:]]+(device|fastboot|recovery|sideload|unknown))/<REDACTED_SERIAL>\2/g; s/((p)?serialno[: ]+)[^[:space:]]+/\1<REDACTED_SERIAL>/Ig'; }
 
+MONITOR_PID=""
+cleanup_monitor() {
+  if [ -n "$MONITOR_PID" ] && kill -0 "$MONITOR_PID" 2>/dev/null; then
+    log "phase4 | cleanup: stopping monitor after early stage4 exit"
+    kill "$MONITOR_PID" 2>/dev/null || true
+    wait "$MONITOR_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup_monitor EXIT
+
 cd "$ROOT"
 mkdir -p "$PSTORE_DIR"
 : > "$TIMELINE"
