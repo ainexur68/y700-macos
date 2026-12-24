@@ -102,9 +102,7 @@ jobs:
       - name: Test portable recovery fixture safety core (host only)
         run: |
           set -euo pipefail
-          cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer \\
-            tools/recovery_fixture/safety_core.c tools/recovery_fixture/test_safety_core.c \\
-            -Itools/recovery_fixture -o /tmp/recovery-fixture-safety-core
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer tools/recovery_fixture/safety_core.c tools/recovery_fixture/test_safety_core.c -Itools/recovery_fixture -o /tmp/recovery-fixture-safety-core
           /tmp/recovery-fixture-safety-core
       - name: Test UEFI ramoops writer and XNU early log protocol
         run: |
