@@ -1,3 +1,44 @@
+# 最新执行更新（2026-12-24 12:20 +0800）
+
+> B3 final 主机侧候选已成功构建并上传。当前主线进入 S4 零写入真机启动验证准备；本轮没有连接或操作设备。
+
+## 当前基线与 CI 结果
+
+- 当前代码基线：`fbfd1c5c0788409bba40b230a32b3ed5c0f651ce`（`ci(b3): build only required TianoCompress tool`）。
+- Preflight run `51507930083`：`completed / success`，全部步骤通过。
+- B3 final run `51507930134`：`completed / success`；artifact `tb321fu-b3-final-51507930134`，ID `17736846204`，114,491,659 B，artifact SHA-256 `d9398c114672019c01d4d9ef3e6247740eeefba862bd9ee5a03ac207a4d39972`。
+- 首轮 run `51507793183` 因 EDK2 全量 BaseTools 编译触及缺失的 Brotli 子模块文件而失败；已将 workflow 缩窄为只编译 `Common` 与 `TianoCompress`，不再构建本流程不需要的 Brotli 工具。修正后的 run `51507930134` 全部成功。
+- B3 workflow 现直接从 `inputs/b3/` 生成输入包；push 到 main 且修改相关输入/脚本/workflow 时自动触发，另保留手动触发入口。
+
+## 输入与组件校验
+
+- stock `vendor_boot_b`：100,663,296 B，SHA-256 `90139c39e03e6c5d277789e2aa7f1748ebd14e1a82bdd40b5f80513971f4d3b3`；v4 / 4096 页。
+- live-FDT capture：1,023,761 B，SHA-256 `6d507a2e0e0e25bcd1013ab85186e755b476b7f96674f73e925ece808c00cc2a`；解包 FDT SHA-256 `92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7`。
+- 配对 CNTFRQ：`19,200,000 Hz`；与解包 FDT SHA-256 完全匹配。
+- UEFI：3,153,920 B，SHA-256 `d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b`。
+- prelinked XNU MH_FILESET：143,278,080 B，SHA-256 `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f`。
+- Data seed：21,635,232 B，SHA-256 `f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467`。
+- 新建 stock-preserving `vendor_boot_b.img`：100,663,296 B，SHA-256 `8b5cf68c36c23b135b689e82764407be5947175a8d966717cb7bcba1bb359416`。
+- 投影 ADT：17,580 B，SHA-256 `5e8e79e0ec64852b031f1022c6f2b80a6715defae6f5f8edebdf555699fd75e3`。
+- UEFI 构建 run `51394607425` 的日志确认 `0002-simplefb-tb321fu-diag.patch` 与 `0001-simplefb-validate-region-and-propagate-gop-errors.patch` 已成功应用，source-only 与 LZMA UEFI variant 均构建成功。
+
+## B3 final 候选验收
+
+- `candidate/manifest.json`：`stage=b3-final-host-verified-candidate`、`candidate_class=host-verified-xnu-candidate`、`provisional=false`、`provisional_blockers=[]`。
+- gates：`a2_live_fdt_adt=PASS`、`b1_b2_xnu_markers=PASS`、`prelinked_kernel=PASS`、`auto_recovery_contract=HOST-SOURCE PASS`；payload checks `PASS`。
+- 最终零写入 fastboot boot v4 镜像：`candidate/tb321fu-boot-v4-embedded-payload.img`，40,943,616 B，SHA-256 `2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463`；header v4，ramdisk size 0，低于 96 MiB ABL buffer 上限，余量 59,719,680 B。boot args 979 B，低于 1020 B 限制。
+- `vendor_boot_b.img` 是候选构建的独立组件，不是最终 fastboot boot 镜像；最终 fastboot boot 输入是上述 `tb321fu-boot-v4-embedded-payload.img`。
+- 候选 manifest 保留 `device_boot_allowed=false`、`device_operations=false`、`flash_performed=false`、`hardware_boot_verified=false`：这些值如实表示构建工作流没有执行设备操作，也没有声称已真机启动。自动恢复门槛目前是主机源码合同 PASS，不是本次候选的端到端设备实测结果。
+
+## 下一步：S4 零写入 fastboot boot
+
+- B3 主机侧 final 构建和全部 final gates 已通过；按既有用户授权，下一阶段是对 TB321FU 做一次零分区写入的临时 `fastboot boot`，前后核对 current-slot，收集 ramoops/CDC 证据。
+- 只允许 `fastboot boot`；禁止 `flash`、`erase`、切槽、GPT/分区表修改及任何持久写入。
+- 当前 ChatGPT 执行环境没有可用的本机 USB/Fastboot 设备桥接，因此本轮没有执行 S4。候选镜像已从 Actions artifact 下载并做 SHA-256 独立复核；本地文件路径为 `/mnt/data/tb321fu-boot-v4-embedded-payload.img`（仅供当前执行环境使用），应由已连接设备的 Windows 主机/本地 Agent 使用同一 SHA-256 的文件执行。
+- 真机结果仍为 **NOT TESTED**；不得将 B3 host PASS 写成 XNU 真机启动 PASS。
+
+---
+
 # 最新执行更新（2026-12-24 12:12 +0800）
 
 > 本节优先于下方历史快照。经用户明确授权，三项原厂输入的副本已提交到 GitHub（`inputs/b3/`）。
