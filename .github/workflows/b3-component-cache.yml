@@ -39,10 +39,10 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: tb321fu-uefi-51394607425
+          name: tb321fu-uefi-51515626104
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: 51394607425
+          run-id: 51515626104
           path: .work/components/uefi
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
@@ -67,8 +67,25 @@ jobs:
           test "$(stat -c %s "$UEFI")" = 3153920
           test "$(stat -c %s "$SEED")" = 21635232
           echo "d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f  $KERNEL" | sha256sum -c -
-          echo "d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b  $UEFI" | sha256sum -c -
+          echo "09e871ae0b36a3a5114828fe2d45761bb9bdd16ef7c5b442590e30c7ad4a0e55  $UEFI" | sha256sum -c -
           echo "f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467  $SEED" | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          image = Path(".work/components/uefi/tb321fu-uefi-lzma-boot.img")
+          metadata = json.loads(Path(".work/components/uefi/tb321fu-uefi-lzma-boot.json").read_text())
+          firmware = json.loads(Path(".work/components/uefi/firmware-result.json").read_text())
+          digest = hashlib.sha256(image.read_bytes()).hexdigest()
+          assert metadata["image_bytes"] == image.stat().st_size == 3153920
+          assert metadata["image_sha256"] == digest == "09e871ae0b36a3a5114828fe2d45761bb9bdd16ef7c5b442590e30c7ad4a0e55"
+          assert metadata["header_version"] == 4
+          assert metadata["kernel_compression"] == "none"
+          assert metadata["hardware_tested"] is False
+          assert firmware["uefi_source_commit"] == "66421cb7bb5694843aec8de1ca3d1de4c20cca38"
+          assert firmware["framework_commit"] == "0c1bac3d51a3009dca1708b15a5198f4b43d057a"
+          assert firmware["hardware_boot_verified"] is False
+          print("UEFI provenance and boot-image metadata verified")
+          PY
 
       - name: Register verified components in the content-addressed cache
         shell: bash
@@ -78,9 +95,9 @@ jobs:
           MANIFEST=.work/components/component-manifest.json
           python3 "$TOOL" add --manifest "$MANIFEST" \
             --file .work/components/uefi/tb321fu-uefi-lzma-boot.img \
-            --name uefi --version run-51394607425 --board tb321fu \
+            --name uefi --version run-51515626104 --board tb321fu \
             --profile macos-27.3-26C5035r \
-            --source-commit b242781585b0144f15c07f741d2662602abd749f \
+            --source-commit 03e5fae211d2671a5b2d7b2dc434acc0ee30fd9d \
             --artifact-type uefi-boot-v4-lzma
           python3 "$TOOL" add --manifest "$MANIFEST" \
             --file .work/components/prelink/kernel/kernel.macho \
