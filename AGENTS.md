@@ -1,4 +1,6 @@
-# Agent 工作规则
+# Agent Operating Policy（Agent 工作规则）
+
+本文档是本仓库自动化 Agent 的规范性执行策略；项目目的与技术范围见 [README.md](README.md)，当前事实状态见 [HANDOFF.md](HANDOFF.md)。
 
 ## 目标与执行
 
