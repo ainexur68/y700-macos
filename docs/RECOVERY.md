@@ -109,6 +109,15 @@
 - 只有未来阶段重新获得明确用户批准、写入方案和回退条件通过审查后，才可重新评估此路径。
 - 不得为了获取日志执行 `fastboot erase userdata`，不得改 GPT 或切换活动槽位。
 
+### 4.5 TB321FU EDL 入口的公开资料与无人值守边界
+
+- TB321FU Gen3 的公开社区操作记录报告：设备关机后按住音量 + 键，再连接 USB，可进入 Qualcomm EDL；Windows 侧可能显示 Qualcomm HS-USB QDLoader 9008。参考：[MONE FIERA 的 TB321FU QFIL 说明](https://note.com/forsaken_love02/n/n088953566fb2)、[DroidWin 的 TB321FU EDL 说明](https://droidwin.com/unbrick-lenovo-legion-y700/)。
+- 这些资料描述的是**人工按住实体按键并插线**。它们没有证明当前主机可在无人值守状态下独立触发音量键，也没有证明本项目当前 USB 夹具具备电源/按键控制能力。因此该方法可作为人工救援研究线索，但**不能满足 AGENTS.md 的无人值守独立恢复门槛**。
+- `VID_05C6&PID_9008` 是 Qualcomm EDL 的常见 USB 标识，但单凭 VID/PID 不能证明设备就是 TB321FU；仍需完整设备实例、父子关系、枚举时间线和 BootROM 握手共同关联。参考：[Qualcomm EDL 检测资料](https://media.cellebrite.com/wp-content/uploads/2017/12/qualcomm-edl-physical-extractions-guide.pdf)。
+- 本项目现阶段只允许研究和只读识别 EDL。不得运行 QFIL Download、Firehose program、rawprogram XML、patch XML 或任何写入命令；`xbl_s_devprg_ns.melf` 的存在不构成写入授权。
+- 后续可研究的主机独立方案是具备可审计控制接口的外部 USB 电源/复位/按键夹具，或独立 UART/JTAG 调试器。只有在硬件控制器本身能由主机触发、能证明目标设备身份、并能在不写分区的条件下实际恢复/握手后，才可进入 proof 采集阶段。
+
+---
 ### 4.4 写入阶段重新审批条件
 1. 参考项目对照报告已复核，代码来源/许可证/适用性边界明确；
 2. 主机侧 payload、镜像大小、哈希、RamDisk 传递与 ABL 缓冲限制验证通过（阶段 2B 已验证：`uefi-50984400316` + 补丁 `0006` + probe/hold `fastboot boot`）；
