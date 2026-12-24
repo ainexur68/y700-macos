@@ -1,5 +1,15 @@
 name: TB321FU B3 final candidate (host-only)
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/b3-final-candidate.yml"
+      - "inputs/b3/**"
+      - "scripts/prepare_b3_local_inputs.py"
+      - "scripts/verify_b3_input_bundle.py"
+      - "scripts/build_vendor_boot_b.py"
+      - "scripts/build_boot_payload_candidate.py"
+      - "port/tb321fu/tools/component_bundle.py"
   workflow_dispatch:
     inputs:
       component_cache_run_id:
@@ -62,7 +72,7 @@ jobs:
 
       - name: Validate component-cache selector
         env:
-          CACHE_RUN_ID: ${{ inputs.component_cache_run_id }}
+          CACHE_RUN_ID: ${{ inputs.component_cache_run_id || '51491458692' }}
         run: |
           set -euo pipefail
           [[ "$CACHE_RUN_ID" =~ ^[0-9]+$ ]]
@@ -70,10 +80,10 @@ jobs:
       - name: Download verified base component cache
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ${{ inputs.component_cache_artifact_name }}
+          name: ${{ inputs.component_cache_artifact_name || 'tb321fu-b3-component-cache-51491458692' }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ inputs.component_cache_run_id }}
+          run-id: ${{ inputs.component_cache_run_id || '51491458692' }}
           path: .work/components
 
       - name: Assemble input bundle from pinned repository copies
