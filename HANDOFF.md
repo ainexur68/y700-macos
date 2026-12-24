@@ -6,7 +6,7 @@
 
 - `AGENTS.md`：新增“独立恢复与观测通道”强制规则。目标固件内 PSCI/EfiResetCold 只能作为第一层自恢复，不能替代主机控制、独立于正常启动链的恢复方式；ADB/Fastboot/CDC/Android recovery/pstore/ramoops 不得单独满足恢复门槛。
 - `docs/RECOVERY.md`：修正旧文档中“PSCI 自动回 Android 即可满足无人值守恢复”的过时要求；ramoops/Android 回收仅作为补充证据通道。
-- `artifacts/tb321fu-s4/monitor_cdc.ps1`：每轮 PnP/CDC 采样增加异常隔离、心跳、采样计数、明确 stop/exit 状态；采样异常、快照不足或提前结束时返回失败。Qualcomm `05C6:9008` 只记录为未确认候选，并记录实例指纹，绝不直接认定为 TB321FU 或 EDL 成功；修正 COM 端口正则。
+- `artifacts/tb321fu-s4/monitor_cdc.ps1`：每轮 PnP/CDC 采样增加异常隔离、心跳、采样计数、明确 stop/exit 状态；采样异常、快照不足或提前结束时返回失败。记录设备与父设备的 VID/PID 和实例指纹；Qualcomm `05C6:9008` 只记录为未确认候选，绝不直接认定为 TB321FU 或 EDL 成功；修正 COM 端口正则。
 - `scripts/verify_independent_recovery.py`：新增 fail-closed 恢复证明校验器。仅接受外部电源控制、硬件复位、Qualcomm BootROM EDL 或 UART/JTAG；要求设备身份、主机控制、独立于正常启动链、只读自检及证据文件 SHA-256 全部可核验。
 - `artifacts/tb321fu-s4/stage2_preflight.sh` 与 `stage4_boot.sh`：在任何设备动作/`fastboot boot` 前强制验证 `independent-recovery-preflight.json`；缺失或无效即 BLOCKED。S4 启动前先启动 PnP/CDC 监测器，父脚本检查其存活和 start 记录；监测器覆盖窗口比 ADB/Fastboot 轮询多 120 秒，结束时必须核对其自身完整覆盖状态。ADB/Fastboot 观测时间不能替代 PnP/CDC 覆盖。
 - `.github/workflows/preflight.yml`：加入独立恢复门禁单元测试。
@@ -21,7 +21,7 @@
 ## 当前验证与设备边界
 
 - 本轮仅通过 GitHub Contents API 修改源码、测试、工作流和文档；没有连接设备、执行 ADB/Fastboot、重启、刷写、擦除、切槽或写入分区。
-- 新增测试 `tests/test_independent_recovery_gate.py` 覆盖有效 EDL BootROM 通道、ADB 误用、身份未验证、证据缺失和哈希不匹配；待 Preflight CI 执行。
+- 新增测试 `tests/test_independent_recovery_gate.py` 覆盖有效 EDL BootROM 通道、ADB 误用、身份未验证、证据缺失和哈希不匹配；Preflight run `51522472134` 对 commit `1e090df` 已 SUCCESS。Preflight run `51522553112` 对 commit `2dd0e2f` 已 SUCCESS，包含 stage2/stage4 Bash 语法检查。后续 PnP 父设备指纹提交 `615a84e` 的 run `51522612886` 当时 QUEUED，尚未计入 PASS。
 - 新候选 SHA-256 仍为 `76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759`（40,943,616 B）；stage4 脚本已改为固定校验该哈希。该候选未再次上机。
 - 当前阶段：B3 host candidate 已构建；S2/S3/S4 仍 NOT VERIFIED；设备 USB 离线，原 Android 路径未确认。
 - **唯一下一步**：先建立并实测独立于 Android/XNU 正常启动的主机控制恢复通道，生成真实的 `independent-recovery-preflight.json` 及对应证据；在此之前禁止再次执行无人值守 `fastboot boot`。
