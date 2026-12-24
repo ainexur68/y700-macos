@@ -63,7 +63,9 @@ jobs:
           LLD_PREFIX="$(brew --prefix lld@20 2>/dev/null || true)"
           if [[ -z "$LLD_PREFIX" || ! -x "$LLD_PREFIX/bin/ld.lld" ]]; then
             echo "Installing the separately packaged LLVM 20 LLD linker"
-            brew install lld@20
+            # Intel macOS 26 has no current cmake bottle; skip the build-only
+            # cmake bootstrap and install the cached lld@20 bottle directly.
+            brew install --ignore-dependencies lld@20
             LLD_PREFIX="$(brew --prefix lld@20)"
           fi
           test -x "$LLD_PREFIX/bin/ld.lld"

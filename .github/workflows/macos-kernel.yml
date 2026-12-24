@@ -82,7 +82,10 @@ jobs:
             test -x "$LLVM_PREFIX/bin/llvm-objcopy"
             LLD_PREFIX="$(brew --prefix lld@20 2>/dev/null || true)"
             if [[ -z "$LLD_PREFIX" || ! -x "$LLD_PREFIX/bin/ld.lld" ]]; then
-              brew install lld@20
+              # Intel macOS 26 has no current bottles for cmake, so Homebrew
+              # would otherwise try to bootstrap cmake from source as a
+              # build-only dependency even though the lld@20 bottle is cached.
+              brew install --ignore-dependencies lld@20
               LLD_PREFIX="$(brew --prefix lld@20)"
             fi
             test -x "$LLD_PREFIX/bin/ld.lld"
