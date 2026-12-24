@@ -1,3 +1,27 @@
+# 最新执行更新（2026-12-24 15:35 +0800）— stage2/stage4 恢复门禁顺序回归
+
+> 本节优先于下方历史快照。本轮仅新增静态回归测试，没有执行设备命令。
+
+## 本轮审计与变更
+
+- 复核 `artifacts/tb321fu-s4/stage2_preflight.sh`：独立恢复 proof 校验发生在第一条 ADB 命令之前。
+- 复核 `artifacts/tb321fu-s4/stage4_boot.sh`：独立恢复 proof 校验发生在 Fastboot 枚举和唯一 `fastboot boot` 之前；缺失/无效 proof 会 BLOCKED 并退出。
+- 新增两项 `tests/test_s4_monitor_launcher.py` 回归测试，锁定 stage2 与 stage4 的门禁顺序，防止未来改动把 proof 检查移到设备命令之后。
+- PR #7 已合并：`f49e091d29312eca6f07fece31cf7183ca922ee2`。PR head `e2bf9d622c25017bb88b48a2b69ccf961fb08caa` 的 Preflight run `51534262338` SUCCESS，Ubuntu Preflight 与 Windows PowerShell parser 均通过。
+
+## 当前事实状态
+
+- Python trace validator、C host safety core、stage2/stage4 proof-gate 顺序测试均已接入 Preflight。
+- C safety core 仍只在 fake HAL 上测试；没有真实控制器、实体按键执行器、USB VBUS 隔离电路或独立硬件单稳态。
+- S2/S3/S4 仍 NOT VERIFIED；真实独立恢复通道只读预检未完成前，stage2/stage4 必须 BLOCKED。
+- 未连接设备、未运行 ADB/Fastboot、未执行 fastboot boot、未进行任何分区写入/擦除/切槽。
+
+## 唯一下一步
+
+继续做硬件方案的公开资料与失效模式审查，优先确定具备 USB-C VBUS 安全隔离、独立按键脉冲限时和控制器身份的可实现方案；未完成电气审查前不编写绑定特定 MCU 的实体驱动。
+
+---
+
 # 最新执行更新（2026-12-24 15:25 +0800）— 可移植恢复夹具安全状态机
 
 > 本节优先于下方历史快照。本轮只新增可移植 C 状态机、host fake HAL 测试、CI 和设计说明；未接实体控制器、未连接 TB321FU、未执行设备命令或分区写入。
