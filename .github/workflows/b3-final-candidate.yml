@@ -1,5 +1,14 @@
 name: TB321FU B3 final candidate (host-only)
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/b3-final-candidate.yml"
+      - "inputs/b3/**"
+      - "scripts/prepare_b3_local_inputs.py"
+      - "scripts/verify_b3_input_bundle.py"
+      - "scripts/build_vendor_boot_b.py"
+      - "scripts/build_boot_payload_candidate.py"
   workflow_run:
     workflows: ["TB321FU B3 verified component cache"]
     types: [completed]
@@ -7,8 +16,8 @@ on:
   workflow_dispatch:
     inputs:
       component_cache_run_id:
-        description: Successful reusable component-cache run ID
-        required: true
+        description: Optional exact successful component-cache run ID; otherwise latest successful main run is selected
+        required: false
         type: string
 
 permissions:
@@ -21,7 +30,7 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
+    if: ${{ (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'push' || (!contains(join(github.event.head_commit.modified, ','), 'port/tb321fu/') && !contains(join(github.event.head_commit.modified, ','), '.github/workflows/uefi.yml'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -46,6 +55,47 @@ jobs:
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: '3.13'
+
+      - name: Resolve exact successful component-cache artifact
+        id: resolve_cache
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_CACHE_RUN_ID: ${{ github.event.workflow_run.id }}
+          TRIGGER_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          INPUT_CACHE_RUN_ID: ${{ steps.resolve_cache.outputs.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_run" && "$TRIGGER_CONCLUSION" != "success" ]]; then
+            echo "Component-cache workflow did not succeed: $TRIGGER_CONCLUSION" >&2
+            exit 1
+          fi
+          if [[ -n "$TRIGGER_CACHE_RUN_ID" ]]; then
+            ids="$TRIGGER_CACHE_RUN_ID"
+          elif [[ -n "$INPUT_CACHE_RUN_ID" ]]; then
+            ids="$INPUT_CACHE_RUN_ID"
+          else
+            ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/b3-component-cache.yml/runs?branch=main&status=success&per_page=50" --jq '.workflow_runs[].id')"
+          fi
+          for id in $ids; do
+            [[ "$id" =~ ^[0-9]+$ ]] || continue
+            run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}")"
+            [[ "$(jq -r '.conclusion // empty' <<<"$run_json")" == "success" ]] || continue
+            [[ "$(jq -r '.head_branch // empty' <<<"$run_json")" == "main" ]] || continue
+            [[ "$(jq -r '.path // empty' <<<"$run_json")" == ".github/workflows/b3-component-cache.yml" ]] || continue
+            name="tb321fu-b3-component-cache-$id"
+            artifact_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/artifacts" | jq -r --arg name "$name" '.artifacts[] | select(.name == $name and .expired == false) | .id' | head -n1)"
+            if [[ -n "$artifact_id" ]]; then
+              {
+                echo "run_id=$id"
+                echo "artifact_name=$name"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "No successful, non-expired component-cache artifact found" >&2
+          exit 1
 
       - name: Install deterministic host build tools
         run: |
