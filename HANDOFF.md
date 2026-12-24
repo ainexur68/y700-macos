@@ -44,8 +44,6 @@ Prelink 报告 `runtime_qualified=false`、`loadable=false`、`missing_address_s
 2. 现有 `docs/B3_FINAL_CANDIDATE.md`、S4 历史 verifier/artifact 描述旧 candidate 语义，保留为历史；新 S5 candidate 的独立校验脚本/docs 尚未编写。
 3. 主工作树存在本轮之前的未跟踪 artifacts/logs 与 symlink 状态；未清理、未提交，不视为本轮产物。
 
-## 下一步（唯一最小任务）
+## 当前执行规格
 
-1. 本集成提交已推送至 `origin/main`；确认 GitHub Actions Preflight 结果。push 会触发 UEFI/early-minimal/component-cache 链；在未重建含 0032 的 prelink 前，b3-final 会在 kernel source binding 处 fail-closed（预期），不得把该状态当作 S5 候选。
-2. 检查预编译缓存与可用磁盘空间后，对当前 HEAD 手动触发；若缓存未命中，按 AGENTS.md 自主获取必要的公开构建资产 `TB321FU macOS 27 kernel`（prelink），使 `tb321fu-b3-component-cache` 以新 prelink artifact 重新触发 `b3-final-candidate`，核验新 S5 manifest（`s5-early-init-progression-candidate`、无 early-reset、kernel source_commit 匹配、0032 位于 kernel patch/series）。
-3. 随后仍须另行授权 + 现场真人监督，才可做一次零写入 `fastboot boot` 并回收 armini/bsdini 帧；不得自动上机或重试。
+当前唯一活跃主线及其需求、设计、任务、验收标准见 [S5-XNU-EARLY-INIT.md](docs/specs/active/S5-XNU-EARLY-INIT.md)。本文件只记录实际状态和证据；不重复维护执行步骤。
