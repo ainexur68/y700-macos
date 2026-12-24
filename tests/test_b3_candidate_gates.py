@@ -166,6 +166,44 @@ class B3CandidateGateTests(unittest.TestCase):
                     argparse.Namespace(live_fdt=str(b1), live_fdt_2=str(b2))
                 )
 
+    def test_prelink_report_is_bound_to_exact_kernel_and_complete_map(self) -> None:
+        kernel = _kernel_blob(filetype=12, include_markers=True)
+        valid = {
+            "candidate_bytes": len(kernel),
+            "candidate_sha256": candidate_builder.sha256(kernel),
+            "mapping_complete": True,
+            "missing": {},
+            "stubbed": {},
+            "stub_symbol": None,
+            "runtime_qualified": False,
+            "loadable": False,
+        }
+        result = candidate_builder.verify_prelink_report(kernel, valid, "a" * 64)
+        self.assertEqual(result["kernel_sha256"], candidate_builder.sha256(kernel))
+        self.assertTrue(result["mapping_complete"])
+        self.assertFalse(result["runtime_qualified"])
+        self.assertFalse(result["loadable"])
+
+        bad = dict(valid, candidate_sha256="0" * 64)
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_prelink_report(kernel, bad)
+        self.assertIn("SHA-256 differs", str(ctx.exception))
+
+        bad = dict(valid, mapping_complete=False)
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_prelink_report(kernel, bad)
+        self.assertIn("complete address mappings", str(ctx.exception))
+
+        bad = dict(valid, stubbed={"_unsafe_symbol": "fallback"})
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_prelink_report(kernel, bad)
+        self.assertIn("stubbed symbols", str(ctx.exception))
+
+        bad = dict(valid, loadable=True)
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_prelink_report(kernel, bad)
+        self.assertIn("loadability state changed", str(ctx.exception))
+
     def test_final_b3_gates_enforce_prelink_markers_and_a2(self) -> None:
         valid_report = {
             "boot_args": "serial=3 disable-watchdogd=1 tb321fu-early-reset=2",
