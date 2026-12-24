@@ -38,6 +38,7 @@ P_POSTVM = PATCH_DIR / '0028-tb321fu-xnu-postvm-log-marker.patch'
 P_RESET = PATCH_DIR / '0029-tb321fu-early-sflags-and-trap-reset.patch'
 P_STAGE = PATCH_DIR / '0030-tb321fu-xnu-stage-markers.patch'
 P_LOSSLESS = PATCH_DIR / '0031-tb321fu-xnu-lossless-early-log.patch'
+P_S5 = PATCH_DIR / '0032-tb321fu-xnu-lossless-s5-stages.patch'
 UEFI_PATCH = ROOT / 'port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch'
 DEFCONFIG = ROOT / 'port/tb321fu/configs/tb321fu_macos_defconfig'
 SERIES = PATCH_DIR / 'series'
@@ -164,6 +165,13 @@ def test_series_and_defconfig() -> None:
     check(P_STAGE.name in series, 'core series missing the ARM/BSD stage marker patch')
     check(series.index(P_STAGE.name) == series.index(P_RESET.name) + 1,
           'stage marker patch must follow the reset/checkpoint patch')
+    check(P_LOSSLESS.name in series, 'core series missing the lossless early-log patch')
+    check(series.index(P_LOSSLESS.name) == series.index(P_STAGE.name) + 1,
+          'lossless early-log patch must follow the stage marker patch')
+    check(P_S5.is_file(), '0032 s5 lossless stages patch missing')
+    check(P_S5.name in series, 'core series missing the s5 lossless stages patch')
+    check(series.index(P_S5.name) == series.index(P_LOSSLESS.name) + 1,
+          's5 lossless stages patch must follow the 0031 lossless patch')
     flags = DEFCONFIG.read_text(encoding='utf-8')
     check('-DXNU_TB710FU_EARLY_LOG=1' in flags,
           'board defconfig must opt into XNU_TB710FU_EARLY_LOG')
@@ -193,6 +201,40 @@ def test_stage_markers() -> None:
           'BSD init marker must precede BSD failure-injection stage')
     check('tb710fu_early_log_seq = 3' in stage,
           'post-VM C marker sequence must continue at sequence 03')
+
+
+def test_s5_lossless_stages() -> None:
+    text = P_S5.read_text(encoding='utf-8')
+    body = added(P_S5)
+    check('tb321fu_early_log_lossless("armini", 5);' in body,
+          '0032 armini seq=5 lossless hook missing')
+    check('tb321fu_early_log_lossless("bsdini", 6);' in body,
+          '0032 bsdini seq=6 lossless hook missing')
+    check('extern void tb321fu_early_log_lossless(const char *stage, unsigned int seq);' in body,
+          '0032 bsd_init.c extern declaration for lossless writer missing')
+    check('+++ b/osfmk/arm/arm_init.c' in text and '+++ b/bsd/kern/bsd_init.c' in text,
+          '0032 must touch only arm_init.c and bsd_init.c')
+    diff_start = text.index('--- a/osfmk/arm/arm_init.c')
+    difftext = text[diff_start:]
+    armini_marker = difftext.index('tb710fu_early_log_marker("armini")')
+    armini_lossless = difftext.index('tb321fu_early_log_lossless("armini", 5)')
+    startup = difftext.index('machine_startup(args);')
+    check(armini_marker < armini_lossless < startup,
+          '0032 armini lossless hook must follow plaintext marker and precede machine_startup')
+    bsd_marker = difftext.index('tb710fu_early_log_marker("bsdini")')
+    bsd_lossless = difftext.index('tb321fu_early_log_lossless("bsdini", 6)')
+    fail_inject = difftext.index('#if HAS_UPSI_FAILURE_INJECTION')
+    check(bsd_marker < bsd_lossless < fail_inject,
+          '0032 bsdini lossless hook must follow plaintext marker and precede failure injection')
+    # Both hooks stay inside the existing XNU_TB710FU_EARLY_LOG guard.
+    guard_arm = difftext.index('#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG',
+                               max(0, armini_marker - 200))
+    check(guard_arm < armini_lossless < difftext.index('#endif', armini_lossless),
+          '0032 armini hook must remain inside the early-log guard')
+    guard_bsd = difftext.index('#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG',
+                               max(0, bsd_marker - 200))
+    check(guard_bsd < bsd_lossless < difftext.index('#endif', bsd_lossless),
+          '0032 bsdini hook must remain inside the early-log guard')
 
 
 def test_psci_reset_callers() -> None:
@@ -498,7 +540,7 @@ def test_apply_against_pinned() -> None:
             target = tree / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(source, target)
-        for patch_path in (P_ENTRY, P_POSTVM, P_RESET, P_STAGE, P_LOSSLESS):
+        for patch_path in (P_ENTRY, P_POSTVM, P_RESET, P_STAGE, P_LOSSLESS, P_S5):
             run = subprocess.run(
                 ['patch', '--batch', '--forward', '-p1', '-i', str(patch_path)],
                 cwd=str(tree), capture_output=True, text=True)
@@ -512,6 +554,7 @@ def main() -> int:
     test_series_and_defconfig()
     test_postvm_marker()
     test_stage_markers()
+    test_s5_lossless_stages()
     test_psci_reset_callers()
     test_apply_against_pinned()
     for note in SKIP_NOTES:

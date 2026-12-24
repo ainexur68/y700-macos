@@ -3,11 +3,16 @@
 
 Checks:
 * the C encoder embedded in patch 0031 compiles on the host and produces
-  byte-for-byte identical frames to the reference Python encoder;
+  byte-for-byte identical frames to the reference Python encoder for all
+  6 ordered stages (entry/mmupre/postvm/kprint/armini/bsdini);
+* Python encode/decode round-trips all 6 stages and fails closed on
+  stage/sequence mispairing (e.g. stage=kprint seq=5);
 * decode succeeds after calibrated channel-noise injection and fails closed
   on tampered or truncated evidence;
-* the patch hooks postvm/kprint under XNU_TB710FU_EARLY_LOG before the
-  diagnostic early-reset checkpoints and is listed in the core series.
+* the 0031 hooks postvm/kprint and the stacked 0032 hooks armini/bsdini are
+  guarded by XNU_TB710FU_EARLY_LOG before the diagnostic early-reset
+  checkpoints / machine_startup / failure injection, and both patches are
+  listed in the core series in order.
 """
 from __future__ import annotations
 
@@ -24,6 +29,7 @@ sys.path.insert(0, str(ROOT / "port/tb321fu/scripts"))
 import xnu_lossless_log as x  # noqa: E402
 
 PATCH = ROOT / "port/tb321fu/patches/xnu/core/0031-tb321fu-xnu-lossless-early-log.patch"
+PATCH_S5 = ROOT / "port/tb321fu/patches/xnu/core/0032-tb321fu-xnu-lossless-s5-stages.patch"
 SERIES = ROOT / "port/tb321fu/patches/xnu/core/series"
 COMPILER = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
 PASS_COUNT = 0
@@ -80,8 +86,30 @@ int main(void) {
 
 
 def main() -> None:
+    stages = tuple((stage, seq) for seq, stage in enumerate(x.STAGE_ORDER, 1))
+    check(stages == (("entry", 1), ("mmupre", 2), ("postvm", 3),
+                     ("kprint", 4), ("armini", 5), ("bsdini", 6)),
+          "stage order drifted")
+
+    for stage, seq in stages:
+        frame = x.encode_frame(stage, seq)
+        result = x.recover_frame(frame)
+        check(result["frame_valid"] and result["stage"] == stage
+              and result["sequence"] == seq,
+              f"Python encode/recover round-trip failed for {stage} seq={seq}")
+
+    # Frames whose stage/sequence pairing is semantically wrong must fail
+    # closed at recover time even though the coded transport decodes cleanly.
+    for stage, seq in (("kprint", 5), ("armini", 4), ("bsdini", 5),
+                       ("postvm", 6), ("entry", 6)):
+        bad = x.encode_frame(stage, seq)
+        bres = x.recover_frame(bad)
+        check(not bres["frame_valid"]
+              and bres["verdict"] == "payload_semantic_invalid",
+              f"mispairing stage={stage} seq={seq} must fail closed")
+
     if COMPILER is not None:
-        for stage, seq in (("postvm", 3), ("kprint", 4)):
+        for stage, seq in stages:
             py_frame = x.encode_frame(stage, seq)
             c_frame = compile_and_run_c(stage, seq)
             if c_frame != py_frame:
@@ -153,8 +181,33 @@ def main() -> None:
     check(text.count("tb321fu_early_log_lossless(") >= 3, "missing C definition or hooks")
     check("0031-tb321fu-xnu-lossless-early-log.patch" in SERIES.read_text(encoding="utf-8"),
           "patch 0031 not in core series")
+    s5 = PATCH_S5.read_text(encoding="utf-8")
+    check('+\ttb321fu_early_log_lossless("armini", 5);' in s5,
+          "0032 missing armini seq=5 lossless hook")
+    check('+\ttb321fu_early_log_lossless("bsdini", 6);' in s5,
+          "0032 missing bsdini seq=6 lossless hook")
+    check('+\textern void tb321fu_early_log_lossless(const char *stage, unsigned int seq);' in s5,
+          "0032 missing bsd_init.c extern declaration for the lossless writer")
+    s5_diff = s5[s5.index('--- a/osfmk/arm/arm_init.c'):]
+    check(' \ttb710fu_early_log_marker("armini");' in s5_diff
+          and '+\ttb321fu_early_log_lossless("armini", 5);' in s5_diff
+          and s5_diff.index(' \ttb710fu_early_log_marker("armini");')
+          < s5_diff.index('+\ttb321fu_early_log_lossless("armini", 5);')
+          < s5_diff.index(' \tmachine_startup(args);'),
+          "0032 armini lossless hook must follow plaintext armini and precede machine_startup")
+    check(s5_diff.index('+\ttb321fu_early_log_lossless("bsdini", 6);')
+          < s5_diff.index(' #if HAS_UPSI_FAILURE_INJECTION'),
+          "0032 bsdini lossless hook must precede failure-injection stage")
+    series = SERIES.read_text(encoding="utf-8")
+    check("0032-tb321fu-xnu-lossless-s5-stages.patch" in series,
+          "patch 0032 not in core series")
+    series_lines = series.splitlines()
+    check(series_lines.index("0032-tb321fu-xnu-lossless-s5-stages.patch")
+          == series_lines.index("0031-tb321fu-xnu-lossless-early-log.patch") + 1,
+          "patch 0032 must directly follow 0031 in core series")
     parity_note = "C/Python parity, " if COMPILER is not None else ""
-    print(f"PASS: {PASS_COUNT} checks (Y7XNULOG1 {parity_note}noise, fail-closed, hooks)")
+    print(f"PASS: {PASS_COUNT} checks (Y7XNULOG1 {parity_note}6-stage round-trip, "
+          "mispair fail-closed, noise, fail-closed, hooks)")
 
 
 if __name__ == "__main__":
