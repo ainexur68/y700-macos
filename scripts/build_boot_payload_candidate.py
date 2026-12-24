@@ -52,7 +52,7 @@ SEED_SHA256 = 'f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467'
 UEFI_BOOT = ROOT / 'inputs/ci/uefi-51007488053/tb321fu-uefi-lzma-boot.img'
 UEFI_BOOT_SHA256 = '2e5afcbe471ef29e0591cf2bd80f1973db150cedb9be4e7e5496babc4b5095d8'
 UPSTREAM_LOCK_PATH = ROOT / 'port/tb321fu/upstream.lock.json'
-AUTO_RECOVERY_SOURCES = (
+EARLY_RESET_SOURCES = (
     ROOT / 'port/tb321fu/firmware/overlay/Platforms/Lenovo/tb321fuPkg/Library/Tb321fuResetSystemLib/Tb321fuResetSystemLib.c',
     ROOT / 'port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch',
     ROOT / 'port/tb321fu/firmware/patches/0005-unixnu-skip-second-menu.patch',
@@ -375,9 +375,9 @@ def load_upstream_provenance() -> dict:
         'kernelcache_sha256': lock.get('kernelcache_sha256'),
         'xnu_prelink_commit': (lock.get('xnu_prelink') or {}).get('commit'),
         'darwin_boot_commit': (lock.get('darwin_boot') or {}).get('commit'),
-        'auto_recovery_sources_sha256': {
+        'early_reset_sources_sha256': {
             str(path.relative_to(ROOT)): sha256_file(path)
-            for path in AUTO_RECOVERY_SOURCES
+            for path in EARLY_RESET_SOURCES
             if path.is_file()
         },
     }
@@ -463,19 +463,19 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -
     require(adt_verify['passed'],
             'final candidate ADT contract failed (A2): ' + '; '.join(adt_verify['failures']))
 
-    missing_recovery = [str(p.relative_to(ROOT)) for p in AUTO_RECOVERY_SOURCES if not p.is_file()]
-    require(not missing_recovery,
-            'final candidate missing auto-recovery source contracts: ' + ', '.join(missing_recovery))
+    missing_reset_sources = [str(p.relative_to(ROOT)) for p in EARLY_RESET_SOURCES if not p.is_file()]
+    require(not missing_reset_sources,
+            'final candidate missing early-reset source contracts: ' + ', '.join(missing_reset_sources))
 
-    # Source-level PSCI reset handlers only help if a trap/panic/checkpoint is
-    # actually reached.  With disable-watchdogd=1 a silent UEFI/XNU hang has no
-    # bounded recovery, so the effective boot args must arm the existing
-    # tb321fu-early-reset checkpoint (1=postvm, 2=kprint).
+    # This is a deliberate diagnostic checkpoint, not a general recovery
+    # channel. Mode 2 calls PSCI SYSTEM_RESET immediately after the kprint
+    # marker; the candidate intentionally does NOT continue to launchd or
+    # macOS userspace. A hang before kprint is still a human-supervised failure.
     boot_args = report.get('boot_args') or ''
     tokens = boot_args.split()
     reset_values = [tok.split('=', 1)[1] for tok in tokens if tok.startswith('tb321fu-early-reset=')]
-    require(len(reset_values) == 1 and reset_values[0] in ('1', '2'),
-            'final candidate boot args must arm bounded PSCI reset via tb321fu-early-reset=1|2')
+    require(reset_values == ['2'],
+            'final early-entry diagnostic must use tb321fu-early-reset=2 (PSCI reset after kprint)')
     require(len(boot_args.encode()) < BOOT_ARGS_BUDGET,
             'final candidate boot args exceed DarwinBoot budget')
 
@@ -483,8 +483,10 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -
         'a2_live_fdt_adt': 'PASS',
         'b1_b2_xnu_markers': 'PASS',
         'prelinked_kernel': 'PASS',
-        'auto_recovery_contract': 'PASS',
-        'auto_recovery_boot_arg': 'tb321fu-early-reset=' + reset_values[0],
+        'early_reset_checkpoint_contract': 'PASS',
+        'early_reset_checkpoint_boot_arg': 'tb321fu-early-reset=2',
+        'early_reset_checkpoint_stage': 'after-kprint-marker',
+        'macos_userspace_boot_expected': False,
         'live_fdt_sha256': live_fdt['fdt_sha256'],
         'adt_sha256': adt_verify['sha256'],
         'dram_base': adt_verify.get('dram_base'),
@@ -604,13 +606,21 @@ def main() -> int:
         final_gates['prelink_report'] = prelink_validation
     manifest = {
         'schema_version': 1,
-        'stage': ('b3-final-host-verified-candidate'
+        'stage': ('b3-early-entry-diagnostic-candidate'
                   if args.stage == 'final'
                   else 'stage2c-r1-provisional-candidate'),
-        'candidate_class': ('host-verified-xnu-candidate'
+        'candidate_class': ('host-verified-early-entry-diagnostic-not-userspace-boot'
                             if args.stage == 'final'
                             else 'provisional-host-verified-not-for-device'),
         'provisional': args.stage != 'final',
+        'candidate_purpose': ('early-entry-diagnostic' if args.stage == 'final' else 'provisional-host-only'),
+        'macos_userspace_boot_expected': False if args.stage == 'final' else None,
+        'early_reset_checkpoint': ({
+            'boot_arg': 'tb321fu-early-reset=2',
+            'stage': 'immediately-after-kprint-marker',
+            'action': 'PSCI_SYSTEM_RESET',
+            'macos_userspace_boot_expected': False,
+        } if args.stage == 'final' else None),
         'provisional_blockers': ([] if args.stage == 'final' else list(PROVISIONAL_BLOCKERS)),
         'gates': final_gates,
         'upstream_provenance': load_upstream_provenance(),

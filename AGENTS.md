@@ -57,6 +57,7 @@ README、任务计划、历史交接、恢复手册和 CI 配置均不能自行�
 - 主机监测器仍须 fail-safe：进程崩溃、非零退出、超时、日志未闭合或采样缺口均须被记录为 FAIL/BLOCKED；不得把空日志解释为“没有事件”，不得把 ADB/Fastboot 轮询时长冒充 CDC/PnP 覆盖时长。关键观测应记录 start、heartbeat/snapshot、stop 和 exit-code。
 - USB VID/PID（包括 Qualcomm 05C6:9008）只能作为候选线索；必须结合完整 PnP 设备实例路径、接口/父子关系和时间线确认目标身份。不得仅凭 VID/PID 将其归因为 TB321FU、EDL 或恢复成功。
 - 自动复位路径必须继续进行源码审查和主机侧测试，但它不是无人值守运行许可。真机启动前必须有真人在场并明确确认；设备恢复失败时停止并报告，不得自动切换镜像或执行任何持久化恢复。
+- 当前诊断 boot arg `tb321fu-early-reset=2` 会在 XNU 到达 `kprint` marker 后请求 PSCI `SYSTEM_RESET`；该候选不会继续启动 launchd/macOS userspace。若在 kprint 前挂起，该 checkpoint 不会触发。不得把它描述成完整 macOS 启动或通用恢复通道；移除该参数的后续候选必须另行审查和人工监督。
 ### 必须对单次操作单独取得用户明确授权
 
 - 下载大型私有镜像、rootfs、KDK、IPSW 或其他显著消耗流量/存储的资产。

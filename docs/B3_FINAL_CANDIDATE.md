@@ -85,3 +85,43 @@ ADT 使用已校验 live-FDT + 配对 CNTFRQ 19.2 MHz 投影；报告标记 `ver
 ### 必须保留的限制
 
 候选 manifest 明确写入 `device_boot_allowed=false`、`device_operations=false`、`flash_performed=false`、`hardware_boot_verified=false`。预链接器 `kernel.json` 仍报告 `runtime_qualified=false` 与 `loadable=false`；B3 的 `prelinked_kernel=PASS` 是文件结构/类型和 marker 检查，不可解释为 XNU 已被证明可在设备加载或运行。真机 S2/S3/S4 仍未验证。
+
+
+## 6. 最新主机侧候选：早期入口诊断（2026-12-24，B3 run 51561158909）
+
+本节取代第 5 节作为当前产物记录。它是**早期入口诊断镜像**，不是尝试进入 macOS 桌面的候选。
+
+- B3 run：[`51561158909`](https://github.com/ainexur68/y700-macos/actions/runs/51561158909)，SUCCESS。
+- Artifact：`tb321fu-b3-final-51561158909`，ID `17757153538`，保留 90 天。
+- 组件来源：UEFI run `51560459278`；prelink run `51475435831`；Data seed run `50807925456`。组件缓存自动解析成功 run，并逐项验证 artifact、profile、来源 commit 与 SHA-256。
+
+| 项 | 值 |
+| --- | --- |
+| 嵌入式 boot v4 候选 | 40,943,616 B |
+| 候选 SHA-256 | `d80eae789b847669e143de874043ffc538d5350f47f42e9b9f0f516535378b0e` |
+| ABL 96 MiB 缓冲余量 | 59,719,680 B |
+| UEFI 输入 SHA-256 | `d23502d2fb4a72bc922e3784cc3c92407aaf4c2089109d8d14863f7211385f3c` |
+| prelinked kernel SHA-256 | `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f` |
+| prelink report SHA-256 | `0b3557882027b1cba02301a4b1644f4a92014b2b505f0ec77584700cf0fe51db` |
+| kernelcache SHA-256（与 upstream lock 一致） | `d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9` |
+| vendor_boot_b SHA-256 | `18346e0faaf1434568f3294be21d7334bc2149b052653326a5137addbee3d6df` |
+| ADT SHA-256 | `3ddaff81b27b03752d11341e58387501adb6aedd2ba43e595be5c00c2b457fd9` |
+| FAT payload SHA-256 | `618bc4aee612b91cacee0d1d00e5a2369cc9201c5af5174ea4bed9adfc224660` |
+| boot args | 1001 B，包含 `tb321fu-early-reset=2` |
+| 数据 ramdisk | `PackedRAMDisk`，逻辑 120 GiB、8 extents、21,635,232 B |
+| 主机侧门禁 | A2 live-FDT/ADT、B1/B2 marker、prelinked Mach-O、kernel-report、B3 封装：PASS |
+
+### 这个候选实际会做什么
+
+`tb321fu-early-reset=2` 的源码语义是：XNU 到达 `kprint` 早期日志 marker 后，调用 PSCI `SYSTEM_RESET`。因此它**有意在 kprint 后重启，不会继续启动 launchd 或进入 macOS 桌面**。如果设备在到达 kprint 前挂起，这个检查点不会触发，仍需要现场人员处理；它不是独立恢复硬件，也不是通用自动恢复通道。
+
+这轮的目标仅是验证 UEFI/XNU 是否到达早期入口、ramoops 是否留下对应 marker，以及 PSCI reset 是否按预期工作。只有这一步有证据后，才制作移除该诊断 reset、尝试继续启动 macOS 的下一版候选。
+
+### 证据边界
+
+prelink report 明确记录：
+- `mapping_complete=true`、无 missing imports、无 stubbed symbols；
+- `missing_address_space=output collection`、`reference_sha256=null`；
+- `runtime_qualified=false`、`loadable=false`。
+
+所以该内核仍未获得真机运行资格。候选 manifest 仍标记 `device_boot_allowed=false`、`device_operations=false`、`flash_performed=false`、`hardware_boot_verified=false`。当前没有 S2/S3/S4 真机成功证据，也没有永久分区写入。

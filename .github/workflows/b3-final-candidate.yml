@@ -1,14 +1,5 @@
 name: TB321FU B3 final candidate (host-only)
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/b3-final-candidate.yml"
-      - "inputs/b3/**"
-      - "scripts/prepare_b3_local_inputs.py"
-      - "scripts/verify_b3_input_bundle.py"
-      - "scripts/build_vendor_boot_b.py"
-      - "scripts/build_boot_payload_candidate.py"
   workflow_run:
     workflows: ["TB321FU B3 verified component cache"]
     types: [completed]
@@ -30,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    if: ${{ (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') && (github.event_name != 'push' || (!contains(join(github.event.head_commit.modified, ','), 'port/tb321fu/') && !contains(join(github.event.head_commit.modified, ','), '.github/workflows/uefi.yml'))) }}
+    if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:

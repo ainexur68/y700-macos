@@ -232,11 +232,13 @@ class B3CandidateGateTests(unittest.TestCase):
         self.assertEqual(gates["a2_live_fdt_adt"], "PASS")
         self.assertEqual(gates["b1_b2_xnu_markers"], "PASS")
         self.assertEqual(gates["prelinked_kernel"], "PASS")
-        self.assertEqual(gates["auto_recovery_contract"], "PASS")
-        self.assertEqual(gates["auto_recovery_boot_arg"], "tb321fu-early-reset=2")
+        self.assertEqual(gates["early_reset_checkpoint_contract"], "PASS")
+        self.assertEqual(gates["early_reset_checkpoint_boot_arg"], "tb321fu-early-reset=2")
+        self.assertEqual(gates["early_reset_checkpoint_stage"], "after-kprint-marker")
+        self.assertFalse(gates["macos_userspace_boot_expected"])
         provenance = candidate_builder.load_upstream_provenance()
         self.assertEqual(len(provenance["lockfile_sha256"]), 64)
-        self.assertEqual(len(provenance["auto_recovery_sources_sha256"]), 5)
+        self.assertEqual(len(provenance["early_reset_sources_sha256"]), 5)
 
         # Native-only kernel (MH_EXECUTE, filetype=2) must never pass as prelinked.
         with self.assertRaises(SystemExit) as ctx:
@@ -275,7 +277,7 @@ class B3CandidateGateTests(unittest.TestCase):
         self.assertIn("paired matching live-FDT provenance", str(ctx.exception))
 
         # A silent-hang candidate without the bounded PSCI reset arg must be refused.
-        for bad_args in ("serial=3 disable-watchdogd=1", "serial=3 tb321fu-early-reset=3"):
+        for bad_args in ("serial=3 disable-watchdogd=1", "serial=3 tb321fu-early-reset=1", "serial=3 tb321fu-early-reset=3"):
             bad_report = dict(valid_report, boot_args=bad_args)
             with self.assertRaises(SystemExit) as ctx:
                 candidate_builder.verify_final_b3_gates(
@@ -283,7 +285,7 @@ class B3CandidateGateTests(unittest.TestCase):
                     _valid_adt(),
                     bad_report,
                 )
-            self.assertIn("tb321fu-early-reset=1|2", str(ctx.exception))
+            self.assertIn("tb321fu-early-reset=2", str(ctx.exception))
 
     def test_generated_adt_from_fdt_passes_verify_adt_and_rejects_dup_mpidr(self) -> None:
         minimal_board = (
