@@ -1,35 +1,58 @@
-# 当前执行更新（2026-12-24 02:20 UTC / 10:20 +0800）
+# 当前执行更新（2026-12-24 02:25 UTC / 10:25 +0800）
 
-> 本节优先于下方历史快照。下方原有内容保留作历史记录，不代表当前最新状态。
+> 本节优先于下方历史快照。下方记录只作为历史证据，不覆盖当前状态。
 
-## 当前基线与已完成的非真机工作
+## 当前 Git 基线
 
-- 仓库：`main`，基线 `b50526c911fb89927323e46ab299d36e15ba4c10`。
-- 最新 XNU 工作流：run `51475435831`，head 与当前基线一致，**completed / success**；artifact `17724498991`（`tb321fu-prelink-51475435831`，39,130,059 B ZIP，artifact SHA-256 `efcd25f28b72cf3849687302c25feb5ba4fa93613f0c8e33f0ae7fc9cea9e7e1`）。
-- 已实际下载并解压该 artifact，主机侧独立核验：
-  - `kernel/kernel.macho`：143,278,080 B，SHA-256 `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f`；
-  - Mach-O：ARM64e（CPU subtype `0xc0000002`），`MH_FILESET`（filetype 12），95 个 load commands；
-  - `build-result.json`：`stage=prelinked`、`prelink_skipped=false`、`hardware_boot_verified=false`；
-  - `kernel/kernel.json` 记录 kernelcache SHA-256 `d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9`；
-  - entry / mmupre / postvm / kprint / armini / bsdini markers 均在实际内核二进制中；DarwinBoot parser 与 L2 GPU gate 报告均 PASS。
-- 最新可用 UEFI artifact：run `51394607425`（head `b242781585b0144f15c07f741d2662602abd749f`），artifact `17689047920`。其中 LZMA UEFI-only boot v4 镜像 `tb321fu-uefi-lzma-boot.img` 为 3,153,920 B，SHA-256 `d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b`；header version 4、ramdisk size 0。该 UEFI 构建的 `hardware_boot_verified=false`。对比 `b2427815..b50526c9`，其间仅修改 `.github/workflows/macos-kernel.yml`，UEFI 源文件未变，因此该 UEFI 源码基线与当前 main 的固件源码一致。
-- 可用 Data seed artifact：run `50807925456`，`data.dbr` 21,635,232 B，SHA-256 `f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467`，格式 `DBRDISK1`，120 GiB 逻辑容量。它与 UEFI artifact 的 `upstream.lock.json` 完全一致，profile 均为 `macos-27.3-26C5035r`。
-- 当前 B3 builder 已支持 `--components-manifest`，可自动解析并逐项验证六个组件（UEFI、vendor-boot、vendor-report、prelinked kernel、ADT、Data seed）；不需要重复下载 system-root，也不会触碰设备。
+- 仓库：`ainexur68/y700-macos`，分支 `main`。
+- 当前 HEAD：`85396b7e1f156a75634130ee8347b6fa8a0a42bb`（更新本交接文档前的代码基线）。
+- 该基线 Preflight：run `51490316491`，**completed / success**。B3 live-FDT/final gate、component cache、FDT/ADT、Data ramdisk、builder reproducibility 等检查均通过。
+- 最新 XNU 构建：run `51475435831`，**completed / success**，HEAD `b50526c9`；最新 kernel artifact `17724498991`。
+- UEFI run `51394607425` 的源码基线为 `b2427815`。对比 `b2427815..85396b7e`，只修改了 XNU workflow 和 HANDOFF，UEFI 源码及 UEFI workflow 未变化，因此该 UEFI artifact 与当前 UEFI 源码基线一致，但不是同一 HEAD 的新构建。
 
-## B3 当前阻塞（不属于真机验证）
+## 本轮实际下载与主机侧独立核验
 
-目前不能诚实地生成 `--stage final` 候选：本次可访问的仓库文件和 GitHub Actions artifacts 中没有找到以下构建输入：
+### XNU prelink
 
-1. 原始 stock `vendor_boot_b.img`（用于重建 vendor_boot payload）；
-2. A2 双份一致性实测 live-FDT capture 文件及其投影报告（当前 HANDOFF 的历史文字提到过本机 `inputs/livefdt/` 文件，但该文件未出现在本次可访问的仓库/CI artifact 中）；
-3. 由上述 live-FDT 生成、与该次 vendor_boot 报告配对的 ADT；
-4. 同一次 vendor_boot 构建生成的 `vendor_boot_b.json` 报告。
+- Artifact ZIP：`tb321fu-prelink-51475435831.zip`，38,? B（本机文件 SHA-256 `efcd25f28b72cf3849687302c25feb5ba4fa93613f0c8e33f0ae7fc9cea9e7e1`）。
+- 解压后 `kernel/kernel.macho`：143,278,080 B；SHA-256 `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f`。
+- Mach-O：magic `0xfeedfacf`，CPU `0x0100000c`，subtype `0xc0000002`（ARM64e），filetype `12`（`MH_FILESET`），95 个 load commands。
+- `build-result.json`：`stage=prelinked`、`prelink_skipped=false`、`hardware_boot_verified=false`、`usb_cdc_transport_linked=true`、`source_storage_linked=true`，**`live_log_linked=false`**。
+- 内核实际包含 entry、mmupre、postvm、kprint、armini、bsdini 标记；DarwinBoot parser 和 L2 GPU gate 报告均 PASS。
+- Kernelcache 输入 SHA-256：`d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9`。注意：标记存在和预链接成功不等于 XNU 已在目标设备执行；`live_log_linked=false` 也必须保留在交接记录中。
 
-这些不是可以从 UEFI DTB、普通源码或历史报告中安全推导的替代品。B3 的 A2 gate 明确要求 paired live-FDT provenance，且 vendor payload / report / ADT 必须同构建配对。不得用旧候选的哈希、合成 FDT、不同构建的报告或跳过 final gate 来填补缺项。
+### UEFI
 
-## 唯一下一步
+- Artifact：run `51394607425`，artifact `17689047920`；ZIP SHA-256 `3861bbc7c48dff45ee17b57a3fb9f2efc9cebecadf6cf455e62e1c1af465bf51`。
+- `tb321fu-uefi-lzma-boot.img`：3,153,920 B；SHA-256 `d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b`。
+- Android boot header v4、ramdisk size 0；镜像 metadata 的 `hardware_tested=false`。不得把它标记为本轮真机启动 PASS。
 
-在不执行任何设备命令的前提下，保留已验证的最新 prelink、UEFI 与 Data seed 作为可复用组件；待上述 stock vendor_boot 与真实 live-FDT 输入进入可访问构建环境后，按同一组件清单重建 vendor_boot + ADT，再执行 `build_boot_payload_candidate.py --stage final --components-manifest ...`，完成主机侧 B3 验收。S4 真机验证仍独立保持待执行状态。
+### Data seed
+
+- Artifact：run `50807925456`，artifact `17441657748`；ZIP SHA-256 `e26b689324c11eb0502c7c40dc5839de6f71f80b5e1e6b5ff8245a056e8d642d`。
+- `data.dbr`：21,635,232 B；SHA-256 `f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467`；格式 `DBRDISK1`，逻辑容量 120 GiB。
+- UEFI 与 Data seed 的 `upstream.lock.json` 完全一致：profile `macos-27.3-26C5035r`、XNU commit `ac9718fb1af618d5ce8678d0dc6e8a58f252216f`、kernelcache SHA-256 一致。
+
+## B3 阻塞与已找到的来源
+
+当前还不能生成可信的 B3 final 候选，缺少：
+
+1. stock `vendor_boot_b.img` 原始容器（不是已重建的 vendor_boot 输出）；
+2. A2 两份原始、匹配的 live-FDT capture 文件；
+3. 与这两份 capture 同次配对生成的 ADT 和 `vendor_boot_b.json` 报告。
+
+历史 HANDOFF 记录了设备 pstore 和 `inputs/livefdt/` 的路径、FDT 哈希及 ADT 哈希，但这些原始文件不在当前 Git tree、当前可见 Actions artifacts 或本轮可访问文件中。不能从历史摘要反向合成 FDT。
+
+已定位 Lenovo 官方 ZUXOS 1.5.10.184 CN Full OTA 地址：
+`https://ota-cdn.lenovo.com/firmware/202629135222236-2821.zip`。
+该来源可用于主机侧恢复 stock vendor_boot，但下载前仍须确认包体大小、payload 分区清单及版本/机型匹配；本轮未下载该大型 OTA，也未把未经验证的 OTA 产物登记为组件。若使用，payload dumper 固定为 `ssut/payload-dumper-go 2.1.0`（Linux amd64 release SHA-256 `bbbb53a71955c69272afdef7bc7e83a1bb1770f453d0c21dcaf61a3ba0463c11`）。
+
+## 当前状态与唯一下一步
+
+- **PASS（host）**：最新 prelinked MH_FILESET、UEFI boot-v4 容器解析、Data seed 格式/哈希、组件 profile 锁一致、Preflight 全量主机测试。
+- **NOT VERIFIED**：XNU 真机执行、最新 UEFI 真机执行、B3 final 产物、B3 final 候选兼容性。
+- **BLOCKED（非真机）**：缺 stock vendor_boot 原始容器及 A2 原始 live-FDT 文件。不能用模拟数据绕过 final gate。
+- 下一步先恢复并校验 stock vendor_boot，再恢复原始 A2 captures；两者齐备后用同一构建生成 vendor_boot、ADT、report，写入组件清单并执行 `--stage final`。在此之前不触碰设备。
 
 ---
 
