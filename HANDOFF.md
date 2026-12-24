@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- main 当前基线（PR #23 合并后）：`986e3686bbb3bfb2bdafed5f1b97370067ae82b7`。
+- main 当前基线（PR #25 合并后）：`949b9484bf661ca3610962ade3e52f6d16c18b85`。
 - 最新 B3 host build：[`51574798665`](https://github.com/ainexur68/y700-macos/actions/runs/51574798665)，SUCCESS（PR #19 新增的 ADT memory-contract verifier 已实际进入该次构建并通过）。
 - Component-cache run：`51574734251`，成功解析 UEFI `51560459278`、prelink `51475435831`、Data seed `50807925456`。
 - Artifact：`tb321fu-b3-final-51574798665`，ID `17763567633`，114,494,246 B。
@@ -61,17 +61,17 @@ boot args 包含 `tb321fu-early-reset=2`。源码语义是：XNU 到达 `kprint`
 
 ## 当前 S4 验证脚本状态（PR #23 已合并）
 
-PR #20 已修复 S4 运行隔离与人工门禁；PR #23 已将候选 pin 更新到新 ADT gate 后的候选：
+PR #20 已修复 S4 运行隔离与人工门禁；PR #23 已将候选 pin 更新到新 ADT gate 后的候选；PR #25 修正了验证报告的 boot-args 来源：
 - B3 run：`51574798665`；artifact ID：`17763567633`。
 - ZIP：114,494,246 B；SHA-256：`d0ff17912800e4d30cff4536b87ee42f54d1eaa5828584c791293d9ffb187398`。
 - image：40,943,616 B；SHA-256：`7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d`。
 - projected ADT SHA-256：`3e97da85d8eaa2447631ca3adcb4581845b7c0b3264cda0af812f771f0905766`。
-- `fetch_artifact.py` 下载精确 artifact；`verify_image.py` 校验 diagnostic manifest、boot v4 header、payload hash、early-reset checkpoint 和各 gate。
+- `fetch_artifact.py` 下载精确 artifact 并校验 ZIP size/SHA-256；`verify_image.py` 校验 diagnostic manifest、boot v4 header、payload hash、manifest boot args、early-reset checkpoint 和各 gate。它不再把 Android boot header 中的空字段误报为 command line。
 - `stage2_preflight.sh` 在人工确认后执行只读身份查询，并仅在 ADB 可读时快照启动前 `/sys/fs/pstore`；每轮证据写入唯一 `runs/<UTC timestamp>/`，不覆盖历史日志。
 - `stage4_boot.sh` 绑定该轮 pre-boot audit、image-verification SHA、实时 Fastboot product/model/slot/unlocked；每轮只允许一次 `fastboot boot`，并拒绝同一 run 再次执行。
 - stage4 只在新 pstore 内容中找到精确 `XNUMARK1 v2 stage=kprint` marker 时报告 kprint 已到达；普通 USB 断连、Fastboot 接受镜像或 pstore 非空均不能替代该证据。
 - PR #20 已合并（merge commit `fc8143afdf4d220e5007a559f29d83326e608929`）；PR #21 已合并（HANDOFF 基线）；PR #22 已合并（merge commit `c81cc021a3717a360a8a10ae5e148c5fe36a2ff0`）。PR #22 的 Preflight `51574572804` SUCCESS；合并后 Preflight `51574734113` SUCCESS；组件缓存 `51574734251` SUCCESS；新 B3 run `51574798665` SUCCESS。
-- PR #23 已合并（merge commit `986e3686bbb3bfb2bdafed5f1b97370067ae82b7`）；PR 检查 `51576137333` 的 Preflight 与 Windows PowerShell parser 均 SUCCESS。main 合并后 Preflight `51576294072` 仍在运行；在它通过且本地只读检查完成前，不执行 stage2/stage4。
+- PR #23 已合并（merge commit `986e3686bbb3bfb2bdafed5f1b97370067ae82b7`）；PR #24 已合并（HANDOFF 更新）；PR #25 已合并（merge commit `949b9484bf661ca3610962ade3e52f6d16c18b85`）。PR #25 检查与 main Preflight `51576723110` 的 Ubuntu preflight、Windows PowerShell parser 均 SUCCESS。仍需等待本地只读检查报告；在设备身份和连接状态确认前，不执行 stage2/stage4。
 - 用户本轮报告平板已重启，但当前会话尚未收到本地 ADB/Fastboot 查询结果，不能声称设备在线或身份已复核。
 - 已向本地 Agent 提供第一阶段**只读**检查 prompt。该阶段禁止 reboot、fastboot boot 和所有写入；完成后先交回脱敏报告。
 
@@ -87,7 +87,7 @@ PR #20 已修复 S4 运行隔离与人工门禁；PR #23 已将候选 pin 更新
 
 ## 下一步
 
-1. 等待 main 合并后的 Preflight `51576294072` 全部完成；若失败，先修复。
+1. 等待本地只读检查报告；确认 TB321FU 身份、ADB/Fastboot 连接、当前 slot/unlocked 和 pstore 状态。
 2. 收到本地只读检查报告后，核对 TB321FU 身份、ADB/Fastboot 状态、slot/unlocked 和 pstore baseline；设备未稳定可见时停止。
 3. 现场人员确认在设备旁后，按 stage2 的独立人工确认将设备切至 Fastboot；再由 stage4 在第二次独立人工确认后执行唯一一次零分区写入 `fastboot boot`，被动观察并收集新 ramoops/pstore 证据。该候选不会进入 macOS 桌面。
 4. 只有取得新的 `XNUMARK1 v2 stage=kprint` marker 且观察到 PSCI reset 行为后，才制作移除 `tb321fu-early-reset=2` 的下一版候选，尝试继续 macOS 启动流程。
