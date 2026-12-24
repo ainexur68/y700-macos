@@ -5,8 +5,8 @@
 ## 当前 Git 基线
 
 - 仓库：`ainexur68/y700-macos`，分支 `main`。
-- 当前 HEAD：`20b9f4806c62dbd5d5af5d01dd8e83f5396632b0`（本交接快照的代码基线）。
-- 该基线 Preflight：run `51491635940`，**completed / success**。B3 live-FDT/final gate、component cache、FDT/ADT、Data ramdisk、builder reproducibility、UEFI host sanitizer 等检查均通过。
+- 本轮核验开始时 `main` HEAD：`e3652468c71ae08486bf84971a65f3d1559fdb21`（相对 `20b9f480` 仅增加交接文档）。
+- 最新 Preflight：run `51491829578`（第 292 次），对应 `e3652468`，**completed / success**。已逐项核对 job steps：harness、component cache、B3 live-FDT/final gates、FDT/ADT、Data ramdisk、builder reproducibility、UEFI host sanitizer 等全部 PASS。
 - 最新 XNU 构建：run `51475435831`，**completed / success**，HEAD `b50526c9`；最新 kernel artifact `17724498991`。
 - UEFI run `51394607425` 的源码基线为 `b2427815`。对比 `b2427815..20b9f480`，修改涉及 XNU workflow、HANDOFF 和 B3 cache workflow，UEFI 源码及 UEFI workflow 未变化，因此该 UEFI artifact 与当前 UEFI 源码基线一致，但不是同一 HEAD 的新构建。
 
@@ -45,14 +45,14 @@
 当前还不能生成可信的 B3 final 候选，缺少：
 
 1. stock `vendor_boot_b.img` 原始容器（不是已重建的 vendor_boot 输出）；
-2. A2 两份原始、匹配的 live-FDT capture 文件；
-3. 与这两份 capture 同次配对生成的 ADT 和 `vendor_boot_b.json` 报告。
+2. 一份可访问的原始 Y7FDTDMP live-FDT capture，以及与其 FDT SHA-256 匹配的实测 `CNTFRQ_EL0` JSON；
+3. 由上述输入生成并通过校验的 ADT 和 `vendor_boot_b.json` 报告。
 
-历史 HANDOFF 记录了设备 pstore 和 `inputs/livefdt/` 的路径、FDT 哈希及 ADT 哈希，但这些原始文件不在当前 Git tree、当前可见 Actions artifacts 或本轮可访问文件中。不能从历史摘要反向合成 FDT。
+历史 HANDOFF 记录了设备 pstore 和 `inputs/livefdt/` 的路径、FDT 哈希及 ADT 哈希，但这些原始文件不在当前 Git tree、当前可见 Actions artifacts 或本轮可访问文件中。不能从历史摘要反向合成 FDT。实现上并非必须恢复两份 capture：`scripts/build_vendor_boot_b.py` 的 `--projected-adt-from` + `--cntfrq-json` 路径明确支持一份原始 live-FDT 与匹配 CNTFRQ；双 capture 是另一条校验路径。
 
 已定位两个来源：
 
-- 4PDA TB321FU 固件帖 #2114 明确列出原始镜像包 `image_ZUXOS_1.5.10.184.zip`，标称 22.78 MB，内容为 `boot.img`、`init_boot.img`、`vendor_boot.img`。这是优先恢复路径；当前可访问的索引只返回帖子文本，没有暴露附件直链，未取得包体，故不能登记为已验证组件。
+- 4PDA TB321FU 固件帖 #2114 明确列出原始镜像包 `image_ZUXOS_1.5.10.184.zip`，标称 22.78 MB，内容为 `boot.img`、`init_boot.img`、`vendor_boot.img`。本轮再次检索精确文件名及帖子，仍只有帖子文本，没有附件直链；4PDA 页面无法直接打开。Lolinet 的 TB321FU_CN 目录当前索引只列出旧版 `.032/.138/.308` 与 `.132`，未列出 `.184` 小包。故该路径尚未取得包体，不能登记为已验证组件。
 - Lenovo 官方 ZUXOS 1.5.10.184 CN Full OTA：`https://ota-cdn.lenovo.com/firmware/202629135222236-2821.zip`。可作为后备来源，但包体大小和 payload 分区清单仍需确认；本轮未下载该大型 OTA，也未把未经验证的 OTA 产物登记为组件。
 
 若使用完整 OTA，payload dumper 固定为 `ssut/payload-dumper-go 2.1.0`（Linux amd64 release SHA-256 `bbbb53a71955c69272afdef7bc7e83a1bb1770f453d0c21dcaf61a3ba0463c11`）。无论来源如何，提取后都必须检查 `VNDRBOOT` header/version、TB321FU build provenance、分区尺寸及 SHA-256，之后才可添加 `stock-vendor-boot` 组件。
@@ -61,7 +61,7 @@
 
 - **PASS（host）**：最新 prelinked MH_FILESET、UEFI boot-v4 容器解析、Data seed 格式/哈希、组件 profile 锁一致、Preflight 全量主机测试。
 - **NOT VERIFIED**：XNU 真机执行、最新 UEFI 真机执行、B3 final 产物、B3 final 候选兼容性。
-- **BLOCKED（非真机）**：缺 stock vendor_boot 原始容器及 A2 原始 live-FDT 文件。不能用模拟数据绕过 final gate。
+- **BLOCKED（非真机）**：缺 stock vendor_boot 原始容器及一份可访问的 A2 原始 live-FDT + 匹配 CNTFRQ JSON。已确认单 capture 投影路线可满足 ADT 生成，不需要强制恢复两份 capture。不能用模拟数据绕过 final gate。
 - 下一步先恢复并校验 stock vendor_boot，再恢复原始 A2 captures；两者齐备后用同一构建生成 vendor_boot、ADT、report，写入组件清单并执行 `--stage final`。在此之前不触碰设备。
 
 ---
