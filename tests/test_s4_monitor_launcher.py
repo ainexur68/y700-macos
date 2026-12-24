@@ -20,11 +20,35 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertIn('kill "$MONITOR_PID"', script)
         self.assertIn('wait "$MONITOR_PID"', script)
 
-    def test_stale_monitor_markers_are_removed_before_launch(self):
+    def test_monitor_uses_fresh_run_directory_without_overwriting_prior_evidence(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
-        cleanup = script.index('rm -f "$ROOT/usb-monitor.log"')
-        launch = script.index("powershell.exe -NoProfile")
-        self.assertLess(cleanup, launch)
+        self.assertIn('OUT_DIR="$RUN_DIR/stage4"', script)
+        self.assertIn('[ -e "$OUT_DIR" ]', script)
+        self.assertIn('grep -q \'monitor_start\' "$OUT_DIR/usb-monitor.log"', script)
+        self.assertNotIn('rm -f "$ROOT/usb-monitor.log"', script)
+
+    def test_stage2_and_stage4_are_bound_to_the_current_candidate(self):
+        expected = "72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee"
+        stage2 = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
+        stage4 = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
+        verifier = (ROOT / "artifacts/tb321fu-s4/verify_image.py").read_text(encoding="utf-8")
+        for script in (stage2, stage4, verifier):
+            self.assertIn(expected, script)
+
+    def test_stage4_requires_fresh_image_audit_and_pstore_baseline(self):
+        script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
+        self.assertIn('image-verification.json', script)
+        self.assertIn('image_sha256=$SHA', script)
+        self.assertIn('pstore-before/manifest.txt', script)
+        self.assertIn('XNUMARK1 v2 stage=kprint', script)
+        self.assertIn('XNU_KPRINT_MARKER=FOUND', script)
+
+    def test_stage2_preserves_immutable_per_run_evidence(self):
+        script = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
+        self.assertIn('RUN_DIR="$ROOT/runs/$RUN_TAG"', script)
+        self.assertIn('pstore-before/manifest.txt', script)
+        self.assertIn('current-run-dir.txt', script)
+        self.assertNotIn('rm -f "$ROOT"/*.raw', script)
 
     def test_monitor_starts_before_the_single_boot_command(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
