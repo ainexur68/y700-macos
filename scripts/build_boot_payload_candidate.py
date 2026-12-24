@@ -403,9 +403,13 @@ def verify_prelink_report(kernel_bytes: bytes, prelink_report: dict,
             'prelink report names a fallback stub symbol')
     inputs = prelink_report.get('inputs') or {}
     require(isinstance(inputs, dict), 'prelink report inputs must be an object')
-    if expected_kernelcache_sha256 is not None:
-        require(inputs.get('kernelcache_sha256') == expected_kernelcache_sha256,
-                'prelink report kernelcache SHA-256 differs from upstream lock')
+    require(isinstance(expected_kernelcache_sha256, str) and len(expected_kernelcache_sha256) == 64,
+            'upstream lock is missing a valid kernelcache SHA-256')
+    require(inputs.get('kernelcache_sha256') == expected_kernelcache_sha256,
+            'prelink report kernelcache SHA-256 differs from upstream lock')
+    native_sha256 = inputs.get('native_sha256')
+    require(isinstance(native_sha256, str) and len(native_sha256) == 64,
+            'prelink report is missing the native kernel SHA-256')
     require(prelink_report.get('missing_address_space') == 'output collection',
             'prelink address-space qualification state changed; review before final candidate')
     require(prelink_report.get('reference_sha256') is None,
