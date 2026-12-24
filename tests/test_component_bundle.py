@@ -70,6 +70,7 @@ class ComponentBundleTests(unittest.TestCase):
             ("vendor-boot", "packed-vendor-boot-b-v4"),
             ("vendor-report", "vendor-boot-report"),
             ("kernel", "prelinked"),
+            ("kernel-report", "prelink-report"),
             ("adt", "apple-device-tree"),
             ("data-seed", "DBRDISK1"),
         ):
@@ -83,13 +84,13 @@ class ComponentBundleTests(unittest.TestCase):
             MODULE.add_component(args)
         resolved = MODULE.resolve_components(
             self.manifest,
-            ("uefi", "vendor-boot", "vendor-report", "kernel", "adt", "data-seed"),
+            ("uefi", "vendor-boot", "vendor-report", "kernel", "kernel-report", "adt", "data-seed"),
             expected_board="tb321fu",
             expected_profile="macos-27.3-26C5035r",
             required_artifact_types={"kernel": "prelinked"},
         )
         self.assertEqual(set(resolved["components"]), {
-            "uefi", "vendor-boot", "vendor-report", "kernel", "adt", "data-seed"})
+            "uefi", "vendor-boot", "vendor-report", "kernel", "kernel-report", "adt", "data-seed"})
         self.assertEqual(resolved["components"]["kernel"]["metadata"]["artifact_type"], "prelinked")
         self.assertEqual(resolved["components"]["kernel"]["path"].read_bytes(), b"kernel\\n")
 
