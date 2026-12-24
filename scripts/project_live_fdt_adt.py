@@ -293,8 +293,25 @@ def build_projected_adt(
     if id_fails:
         raise ProjectionError("ADT identity verification failed: " + ", ".join(id_fails))
 
+    payload_adt = board["payload"]["adt"]
+    outside_reserved = []
+    for item in payload_adt.get("owned_memory_outside_reserved", []):
+        base, _, size = str(item).partition(":")
+        outside_reserved.append((int(base, 0), int(size, 0)))
+    expected_memory_contract = {
+        "dram_base": dram_base,
+        "dram_size": dram_size,
+        "darwinboot_memory_size": min_window,
+        "excluded_ranges_slots": int(str(payload_adt["owned_memory_excluded_ranges"]), 0),
+        "outside_ranges_slots": int(str(payload_adt["owned_memory_outside_ranges"]), 0),
+        "outside_reserved": outside_reserved,
+        "packed_data_ramdisk": bool(payload_adt.get("packed_data_ramdisk", False)),
+    }
     gic_report = inspect_verify_adt(
-        adt, require_model=expected_model, require_compatible="K114cAP"
+        adt,
+        require_model=expected_model,
+        require_compatible="K114cAP",
+        expected_memory_contract=expected_memory_contract,
     )
     if not gic_report["passed"]:
         raise ProjectionError("verify_adt failed: " + "; ".join(gic_report["failures"]))
