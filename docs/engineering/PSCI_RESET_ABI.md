@@ -34,6 +34,15 @@ Reference implementations:
 - `check-board.py` requires the platform DSC mapping and verifies the production library calls the tested helper.
 - Preflight and the UEFI build workflow compile the host ABI test with ASan/UBSan.
 
+## Diagnostic checkpoint semantics
+
+The XNU patch exposes the opt-in boot argument `tb321fu-early-reset=1|2`:
+
+- `1` requests PSCI SYSTEM_RESET immediately after the `postvm` marker.
+- `2` requests PSCI SYSTEM_RESET immediately after the `kprint` marker.
+
+Therefore the current B3 diagnostic candidate uses `tb321fu-early-reset=2` deliberately. If XNU reaches `kprint`, it requests a reset at that point; it does **not** continue to `launchd` or a macOS desktop. This is an early-entry/ramoops diagnostic, not a full macOS boot candidate and not a general recovery channel. A hang before the selected checkpoint still requires a person at the device; there is no automatic retry or external recovery controller.
+
 ## Evidence boundary
 
 Host tests prove the argument initializer's memory contract. Source review proves the intended caller wiring. UEFI build success is still required to prove integration/compilation. None of these results prove a physical device reset, PSCI firmware behavior, or Android recovery behavior.
