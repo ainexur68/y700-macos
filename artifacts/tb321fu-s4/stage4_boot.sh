@@ -210,7 +210,7 @@ capture_pstore_once() {
   done
   local total
   total=$(find "$PSTORE_DIR" -name "${tag}__*.raw" -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
-  if [ "$total" -gt 65 ]; then
+  if [ "$total" -gt 0 ]; then
     PSTORE_CAPTURED=1
     tl "pstore_captured tag=$tag total_bytes=$total"
     return 0
