@@ -1,3 +1,32 @@
+# 最新执行更新（2026-12-24 15:00 +0800）— 最终 S4 监测与独立恢复设计
+
+> 本节优先于下方历史快照。所有本轮主机侧 Preflight 检查已通过；设备操作仍 BLOCKED，未连接设备、未运行 ADB/Fastboot、未写入任何分区。
+
+## 最终修复与研究结果
+
+- `stage4_boot.sh` 修正 Windows 路径处理：`wslpath -w` 结果只删除 CR 字符，不再误删反斜杠和路径中的字母 `r`。新增测试覆盖三处 Windows 路径转换。
+- `stage4_boot.sh` 新增 EXIT trap，任何提前退出都会停止并 wait 回收 PowerShell PnP/CDC 监测子进程，避免留下孤儿监测进程。
+- `scripts/verify_independent_recovery.py` 现在要求结构化主机采集 JSON，并检查设备指纹、控制器 ID、触发/恢复时间、通道对应状态、设备关联、只读/无分区写入声明、路径边界和 SHA-256；8 项恢复门禁测试通过。
+- `AGENTS.md`、`docs/RECOVERY.md` 明确说明：proof 校验器只能校验结构/一致性/完整性，不能凭自述文件证明物理硬件通道真实可用；必须是真实主机控制器预检记录并经人工审阅。
+- 新增 `docs/S4_INDEPENDENT_RECOVERY_FIXTURE.md`，定义独立控制器、实体按键执行器、USB-C 供电/数据隔离、安全默认态、只读预检成功判据及失败条件。该文件是设计规格，不代表已有夹具或已经完成硬件测试。
+- 公开社区资料报告 TB321FU 关机后按住音量 + 并接 USB 可进入 EDL；这是人工按键操作，不能证明无人值守主机可触发。故 9008 只能作为线索，当前不能作为独立恢复通道 PASS。相关来源已列入 `docs/RECOVERY.md` §4.5。
+
+## CI 验证
+
+- Preflight `51530090666`（commit `b46d31d`）：SUCCESS，包含 Windows 路径回归测试。
+- Preflight `51530107663`（commit `936503a`）：SUCCESS。
+- Preflight `51530131139`（commit `87404fb`）：SUCCESS。
+- Preflight `51530207280`（commit `06db713`）：SUCCESS。
+- Preflight `51530274328`（commit `25ad135`）：SUCCESS；覆盖恢复证明 8 项测试、S4 启动器测试和 Windows PowerShell parser。早期测试失败 run `51530048487` 已由后续修正后的 run 取代，不再是当前 HEAD 状态。
+- 新增夹具规格文档提交 `bd0373d` 后的 Preflight 尚待检查；在该 run 完成前，不将它计入最终 CI 通过列表。
+
+## 当前结论与下一步
+
+- 软件侧 S4 启动器和 proof validator 的主机测试通过；尚无真实硬件控制器、按键执行器或外部电源控制设备的接入记录。
+- 设备此前 USB 离线，S2/S3/S4 仍 NOT VERIFIED；新候选 `76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759` 未再次上机。
+- **唯一下一步**：按 `docs/S4_INDEPENDENT_RECOVERY_FIXTURE.md` 实现/接入独立主机控制夹具并进行真实只读预检；生成并人工审阅结构化证据前，保持 stage2/stage4 BLOCKED，禁止再次 `fastboot boot`。
+
+---
 # 最新执行更新（2026-12-24 14:55 +0800）— S4 启动器复核与恢复证据强化
 
 > 本节优先于下方历史快照。继续保持设备操作 BLOCKED；本轮仅修复仓库脚本、测试与规则，没有连接设备，也没有执行任何 ADB/Fastboot 命令。
