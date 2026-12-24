@@ -17,7 +17,7 @@
 当前 boot args 包含 `tb321fu-early-reset=2`。源码语义是：XNU 到达 `kprint` 早期日志 marker 后，调用 PSCI `SYSTEM_RESET`。
 
 因此本候选是**早期入口诊断镜像**：
-- 若 XNU 到达 kprint，它会请求系统复位；它不会继续启动 launchd，也不会进入 macOS 桌面。
+- 若 XNU 到达 kprint，它会请求系统复位；若 SMC 返回，XNU 会停在非返回循环。它不会继续启动 launchd，也不会进入 macOS 桌面。
 - 若设备在到达 kprint 前挂起，这个检查点不会触发；仍需现场人员处理。
 - 这不是独立恢复硬件，不是通用恢复通道，也不执行自动重试。
 - 只有确认早期入口、ramoops marker 和 PSCI reset 后，才能制作移除该诊断 reset、尝试继续启动 macOS 的下一版候选。
