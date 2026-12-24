@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
-"""Fetch GitHub Actions artifact 17736846204 using local git credentials.
+"""Download the exact host-verified B3 early-entry diagnostic artifact.
 
-Never prints or persists the credential. Downloads only; no device operations.
+This script downloads and extracts a GitHub Actions artifact only. It performs
+no ADB, Fastboot, reboot, or device operation.
 """
 import json
 import os
 import subprocess
-import sys
 import urllib.request
 import zipfile
 
-ARTIFACT_ID = 17736846204
+RUN_ID = 51562344767
+ARTIFACT_ID = 17758965821
+ARTIFACT_NAME = "tb321fu-b3-final-51562344767"
+ZIP_NAME = "b3-final-51562344767.zip"
 OUT_DIR = os.path.dirname(os.path.abspath(__file__))
-ZIP_PATH = os.path.join(OUT_DIR, "tb321fu-b3-final-51507930134.zip")
+ZIP_PATH = os.path.join(OUT_DIR, ZIP_NAME)
 EXTRACT_DIR = os.path.join(OUT_DIR, "artifact-extract")
 API = f"https://api.github.com/repos/ainexur68/y700-macos/actions/artifacts/{ARTIFACT_ID}"
 
@@ -25,21 +28,20 @@ def get_token():
         capture_output=True,
         check=True,
     )
-    token = None
-    for line in proc.stdout.splitlines():
-        if line.startswith("password="):
-            token = line[len("password="):]
+    token = next((line[len("password="):] for line in proc.stdout.splitlines()
+                  if line.startswith("password=")), None)
     if not token:
         raise RuntimeError("no GitHub credential returned by git credential fill")
     return token
 
 
 class NoAuthOnRedirect(urllib.request.HTTPRedirectHandler):
-    """Strip the GitHub Authorization header on cross-host redirects to blob storage."""
+    """Strip GitHub Authorization on cross-host redirects to blob storage."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new_req is not None and urllib.request.urlsplit(newurl).netloc != urllib.request.urlsplit(req.full_url).netloc:
+        if (new_req is not None
+                and urllib.request.urlsplit(newurl).netloc != urllib.request.urlsplit(req.full_url).netloc):
             new_req.headers.pop("Authorization", None)
         return new_req
 
@@ -55,11 +57,16 @@ def main():
     req = urllib.request.Request(API, headers=headers)
     with opener.open(req, timeout=30) as resp:
         meta = json.load(resp)
-    print("artifact:", meta["id"], meta["name"], meta["size_in_bytes"], "expired=", meta["expired"])
-    url = meta["archive_download_url"]
 
+    if meta.get("expired") or meta.get("name") != ARTIFACT_NAME:
+        raise RuntimeError(f"artifact identity/retention mismatch: {meta.get('name')!r}, expired={meta.get('expired')}")
+    workflow_run = meta.get("workflow_run") or {}
+    if workflow_run.get("id") not in (None, RUN_ID):
+        raise RuntimeError(f"artifact belongs to unexpected workflow run {workflow_run.get('id')}")
+
+    print("artifact:", meta["id"], meta["name"], meta["size_in_bytes"], "expired=", meta["expired"])
     if not (os.path.exists(ZIP_PATH) and os.path.getsize(ZIP_PATH) > 0):
-        req = urllib.request.Request(url, headers=headers)
+        req = urllib.request.Request(meta["archive_download_url"], headers=headers)
         tmp = ZIP_PATH + ".part"
         with opener.open(req, timeout=300) as resp, open(tmp, "wb") as out:
             total = 0
@@ -77,10 +84,17 @@ def main():
     os.makedirs(EXTRACT_DIR, exist_ok=True)
     with zipfile.ZipFile(ZIP_PATH) as zf:
         names = zf.namelist()
+        required = {
+            "candidate/manifest.json",
+            "candidate/tb321fu-boot-v4-embedded-payload.img",
+            "components/component-manifest.json",
+        }
+        missing = required.difference(names)
+        if missing:
+            raise RuntimeError(f"artifact is missing required files: {sorted(missing)}")
         print("zip entries:", len(names))
-        for n in names:
-            info = zf.getinfo(n)
-            print(" ", n, info.file_size)
+        for name in names:
+            print(" ", name, zf.getinfo(name).file_size)
         zf.extractall(EXTRACT_DIR)
     print("extracted to:", EXTRACT_DIR)
 

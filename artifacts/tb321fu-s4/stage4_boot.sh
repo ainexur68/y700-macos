@@ -3,16 +3,35 @@
 # and read-only evidence collection. Never runs flash/erase/set-active/GPT writes.
 # Never automatically reboots the device.
 set -uo pipefail
-ROOT=/home/k/01-code/y700-macos/artifacts/tb321fu-s4
-ADB=/mnt/g/dev-tools/platform-tools/adb.exe
-FB=/mnt/g/dev-tools/platform-tools/fastboot.exe
-LOGF="$ROOT/operations.log"
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+ADB="${ADB:-/mnt/g/dev-tools/platform-tools/adb.exe}"
+FB="${FB:-/mnt/g/dev-tools/platform-tools/fastboot.exe}"
+RUN_REL=$(cat "$ROOT/current-run-dir.txt" 2>/dev/null || true)
+case "$RUN_REL" in runs/*) ;; *) echo "BLOCKED: current-run-dir.txt missing or invalid" >&2; exit 10 ;; esac
+case "$RUN_REL" in *..*) echo "BLOCKED: invalid run directory" >&2; exit 10 ;; esac
+RUN_DIR="$ROOT/$RUN_REL"
+if [ ! -d "$RUN_DIR" ] || [ ! -s "$RUN_DIR/pre-boot-audit.txt" ]; then
+  echo "BLOCKED: matching stage2 run or pre-boot audit missing" >&2
+  exit 10
+fi
+if [ ! -f "$RUN_DIR/pstore-before/manifest.txt" ] || ! grep -Fxq "snapshot_status=complete" "$RUN_DIR/pstore-before/manifest.txt"; then
+  echo "BLOCKED: no pre-candidate pstore baseline; rerun supervised stage2 from Android ADB" >&2
+  exit 10
+fi
+OUT_DIR="$RUN_DIR/stage4"
+if [ -e "$OUT_DIR" ]; then
+  echo "BLOCKED: stage4 already attempted for this run; no automatic retry" >&2
+  exit 10
+fi
+mkdir -p "$OUT_DIR"
+LOGF="$OUT_DIR/operations.log"
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
-EXPECTED_SHA=76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759
+EXPECTED_SHA=72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee
 EXPECTED_SIZE=40943616
-TIMELINE="$ROOT/device-state-timeline.log"
-BOOTLOG="$ROOT/fastboot-boot.log"
-PSTORE_DIR="$ROOT/pstore"
+TIMELINE="$OUT_DIR/device-state-timeline.log"
+BOOTLOG="$OUT_DIR/fastboot-boot.log"
+PSTORE_DIR="$OUT_DIR/pstore-after"
+AUDIT="$RUN_DIR/pre-boot-audit.txt"
 RUN_SECONDS=${RUN_SECONDS:-900}
 
 now() { date -u +%FT%TZ; }
@@ -31,7 +50,7 @@ cleanup_monitor() {
 }
 trap cleanup_monitor EXIT
 
-cd "$ROOT"
+cd "$OUT_DIR"
 mkdir -p "$PSTORE_DIR"
 : > "$TIMELINE"
 : > "$BOOTLOG"
@@ -48,8 +67,27 @@ if [ "$SIZE" != "$EXPECTED_SIZE" ] || [ "$SHA" != "$EXPECTED_SHA" ]; then
   log "phase4 | ABORT: image integrity mismatch size=$SIZE sha=$SHA"
   exit 1
 fi
-if ! grep -q 'audit_result=PASS' pre-boot-audit.txt; then
-  log "phase4 | ABORT: pre-boot audit not PASS"
+if ! python3 - "$ROOT/image-verification.json" "$SHA" "$SIZE" <<'PY'
+import json, sys
+from pathlib import Path
+try:
+    d=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    ok=(d.get("all_pass") is True and d.get("actual_sha256")==sys.argv[2]
+        and int(d.get("actual_size",-1))==int(sys.argv[3])
+        and d.get("candidate_purpose")=="early-entry-diagnostic"
+        and d.get("macos_userspace_boot_expected") is False)
+    raise SystemExit(0 if ok else 1)
+except Exception:
+    raise SystemExit(1)
+PY
+then
+  log "phase4 | ABORT: current candidate independent image-verification.json missing, stale, or failed"
+  exit 1
+fi
+if ! grep -q '^audit_result=PASS' "$AUDIT" \
+   || ! grep -Fxq "image_sha256=$SHA" "$AUDIT" \
+   || ! grep -Fxq "image_size_bytes=$SIZE" "$AUDIT"; then
+  log "phase4 | ABORT: pre-boot audit missing PASS or bound to a different image"
   exit 1
 fi
 fb_now=$("$FB" devices 2>/dev/null | clean)
@@ -59,22 +97,48 @@ if [ "$fb_count" -ne 1 ]; then
   exit 2
 fi
 SERIAL=$(printf '%s\n' "$fb_now" | awk 'NF>=2 {print $1; exit}')
+FB_ALL=$("$FB" -s "$SERIAL" getvar all 2>&1 || true)
+fb_getvar() {
+  local key="$1"
+  printf '%s\n' "$FB_ALL" | awk -v key="$key" '
+    tolower($0) ~ tolower(key) ":" {
+      sub(/^.*:[[:space:]]*/, "")
+      print
+      exit
+    }' | clean
+}
+PRODUCT=$(fb_getvar product)
+MODELNAME=$(fb_getvar modelname)
+SLOT_RAW=$(fb_getvar current-slot)
+UNLOCKED=$(fb_getvar unlocked)
+SLOT_NORM=$(printf '%s' "$SLOT_RAW" | sed 's/^_//')
+if [ "$PRODUCT" != "kirby" ] || [ "$MODELNAME" != "TB321FU" ] || [ "$UNLOCKED" != "yes" ] \
+   || [[ "$SLOT_NORM" != "a" && "$SLOT_NORM" != "b" ]]; then
+  log "phase4 | ABORT: live Fastboot identity/state invalid product=$PRODUCT model=$MODELNAME slot=$SLOT_NORM unlocked=$UNLOCKED"
+  exit 2
+fi
+for expected in "product=$PRODUCT" "modelname=$MODELNAME" "unlocked=$UNLOCKED" "current_slot=$SLOT_NORM"; do
+  if ! grep -Fxq "$expected" "$AUDIT"; then
+    log "phase4 | ABORT: pre-boot audit does not match current Fastboot state ($expected)"
+    exit 2
+  fi
+done
 # Start the host-side PnP/CDC monitor before the one permitted boot command.
-WIN_ROOT=$(wslpath -w "$ROOT" | tr -d '\r')
+WIN_OUT_DIR=$(wslpath -w "$OUT_DIR" | tr -d '\r')
 WIN_MONITOR=$(wslpath -w "$ROOT/monitor_cdc.ps1" | tr -d '\r')
 MONITOR_SECONDS=$((RUN_SECONDS + 120))
 # Remove stale evidence so monitor_start can only come from this run.
-rm -f "$ROOT/usb-monitor.log" "$ROOT/cdc-meta.json" "$ROOT/cdc.log" "$ROOT/monitor-process.log"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$MONITOR_SECONDS" -OutDir "$WIN_ROOT" > "$ROOT/monitor-process.log" 2>&1 &
+
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$MONITOR_SECONDS" -OutDir "$WIN_OUT_DIR" > "$OUT_DIR/monitor-process.log" 2>&1 &
 MONITOR_PID=$!
 MONITOR_READY=0
 for _ in $(seq 1 30); do
   if ! kill -0 "$MONITOR_PID" 2>/dev/null; then
     log "phase4 | BLOCKED: CDC/PnP monitor exited before boot; no device command issued"
-    cat "$ROOT/monitor-process.log" >> "$LOGF" 2>/dev/null || true
+    cat "$OUT_DIR/monitor-process.log" >> "$LOGF" 2>/dev/null || true
     exit 11
   fi
-  if grep -q 'monitor_start' "$ROOT/usb-monitor.log" 2>/dev/null; then
+  if grep -q 'monitor_start' "$OUT_DIR/usb-monitor.log" 2>/dev/null; then
     MONITOR_READY=1
     break
   fi
@@ -100,7 +164,7 @@ if [ "$OPERATOR_CONFIRM" != "YES" ]; then
   exit 10
 fi
 log "phase4 | human operator confirmed physical presence and recovery readiness"
-tl "pre_boot slot=_a sha256=$SHA size=$SIZE state=fastboot"
+tl "pre_boot slot=$SLOT_NORM sha256=$SHA size=$SIZE state=fastboot"
 
 # --- THE SINGLE AUTHORIZED BOOT COMMAND -----------------------------------
 CMD="fastboot boot $WIN_IMAGE"
@@ -137,7 +201,12 @@ capture_pstore_once() {
     "$ADB" -s "$SERIAL" exec-out "cat /sys/fs/pstore/$e" > "$out" 2>/dev/null || true
     local sz
     sz=$(wc -c < "$out" | tr -d ' ')
-    if [ "$sz" -eq 0 ]; then rm -f "$out"; fi
+    if [ "$sz" -eq 0 ]; then
+      rm -f "$out"
+    elif [ -f "$RUN_DIR/pstore-before/$e" ] && cmp -s "$RUN_DIR/pstore-before/$e" "$out"; then
+      # Identical pre-boot pstore content is stale evidence, not a post-candidate marker.
+      rm -f "$out"
+    fi
   done
   local total
   total=$(find "$PSTORE_DIR" -name "${tag}__*.raw" -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
@@ -218,8 +287,15 @@ fi
 if [ ! -s fastboot-after.txt ] && [ "$FB_RESEEN" -eq 1 ]; then
   "$FB" -s "$SERIAL" getvar all 2>&1 | redact > fastboot-after.txt
 fi
+XNU_KPRINT_MARKER=NOT_FOUND
+if find "$PSTORE_DIR" -type f -name '*.raw' -size +0c \
+   -exec grep -aFq 'XNUMARK1 v2 stage=kprint' {} \; -print -quit | grep -q .; then
+  XNU_KPRINT_MARKER=FOUND
+fi
 {
   echo "# $(now) stage4 summary"
+  echo "candidate_purpose=early-entry-diagnostic"
+  echo "macos_userspace_boot_expected=false"
   echo "image_sha256=$SHA"
   echo "image_size_bytes=$SIZE"
   echo "fastboot_boot_rc=$RC"
@@ -227,6 +303,7 @@ fi
   echo "fastboot_reseen=$FB_RESEEN"
   echo "android_boot_completed=$BOOT_COMPLETED"
   echo "pstore_captured=$PSTORE_CAPTURED"
+  echo "xnu_kprint_marker=$XNU_KPRINT_MARKER"
   echo "slot_after=$SLOT_AFTER"
   echo "device_operations=fastboot boot only; no flash/erase/set-active/partition writes"
 } > stage4-summary.txt
@@ -234,7 +311,7 @@ fi
 # polling is not a substitute for PnP/CDC coverage.
 wait "$MONITOR_PID"
 MONITOR_RC=$?
-MONITOR_OK=$(python3 - "$ROOT/cdc-meta.json" "$MONITOR_SECONDS" <<'PY'
+MONITOR_OK=$(python3 - "$OUT_DIR/cdc-meta.json" "$MONITOR_SECONDS" <<'PY'
 import json, sys
 from pathlib import Path
 p=Path(sys.argv[1])
@@ -255,6 +332,6 @@ else
   MONITOR_STATUS=PASS
 fi
 echo "cdc_pnp_monitor=$MONITOR_STATUS" >> stage4-summary.txt
-log "phase4 | done rc=$RC adb_seen=$ADB_SEEN fb_reseen=$FB_RESEEN boot_completed=$BOOT_COMPLETED pstore=$PSTORE_CAPTURED slot_after=$SLOT_AFTER cdc_pnp_monitor=$MONITOR_STATUS"
+log "phase4 | done rc=$RC adb_seen=$ADB_SEEN fb_reseen=$FB_RESEEN boot_completed=$BOOT_COMPLETED pstore=$PSTORE_CAPTURED kprint=$XNU_KPRINT_MARKER slot_after=$SLOT_AFTER cdc_pnp_monitor=$MONITOR_STATUS"
 cat stage4-summary.txt
-[ "$MONITOR_STATUS" = "PASS" ]
+[ "$MONITOR_STATUS" = "PASS" ] && [ "$XNU_KPRINT_MARKER" = "FOUND" ]

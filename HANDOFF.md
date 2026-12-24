@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- main 当前基线：`afee0247b9e59da15eac4f5fe73b3cde5a60ba75`。
+- main 当前基线（PR #19 合并后）：`39559afdf37c2faebb3ed57b442fe78eb22f3acf`。
 - 最新 B3 host build：[`51562344767`](https://github.com/ainexur68/y700-macos/actions/runs/51562344767)，SUCCESS。
 - Artifact：`tb321fu-b3-final-51562344767`，ID `17758965821`，114,492,480 B。
 - 嵌入式 boot v4 候选：40,943,616 B，SHA-256 `72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee`。
@@ -50,10 +50,24 @@ boot args 包含 `tb321fu-early-reset=2`。源码语义是：XNU 到达 `kprint`
 - PR #13：缓存加入独立 `kernel-report`，B3 final 要求报告 SHA 与精确 kernel bytes 绑定。
 - PR #14：组件缓存动态解析成功且未过期的 UEFI、prelink、Data seed artifact；UEFI 成功构建后自动触发组件缓存，缓存成功后自动触发 B3 final。
 - PR #15：将 `tb321fu-early-reset=2` 明确标记为 kprint 后的诊断 reset，而非通用恢复；manifest 明确表示不预期进入 macOS userspace。
-- 当前后续文档/测试增补在 PR #17 中：PSCI SMC 返回时的非返回循环、threshold-2 必须位于 kprint marker 之后。
+- PR #18 已合并：PSCI SMC 返回时的非返回循环、threshold-2 必须位于 kprint marker 之后；PR #17 为重复整理分支，已关闭未合并。
+- PR #19 已合并：生成后的 ADT 必须逐项符合 live-FDT 与 board.toml 的 DarwinBoot 内存契约，校验 DRAM base/size、5 GiB owned window、excluded/outside 表长度与清零状态、outside-kept 精确范围、256-byte random seed 和 PackedRAMDisk handoff。
 - UEFI workflow 的路径触发已收窄，避免仅修改 component bundle 工具就重复构建固件。
 - 组件 manifest 记录各 artifact run ID、source commit、字节数、SHA-256；不再依赖长期硬编码的 UEFI run ID。
 - 锁定的 UniXNU device-tree generator 使用 `os.urandom(256)` 生成 ADT `random-seed`，因此 ADT/FAT/最终候选哈希会随构建变化；每个 artifact 必须按自身 manifest 与 SHA-256 校验。
+
+
+## 当前 S4 验证脚本状态（PR #20）
+
+旧 S4 工具仍引用更早的 B3 artifact，不能直接运行。PR #20 将它们统一到当前候选：
+- B3 run：`51562344767`；artifact ID：`17758965821`。
+- image：40,943,616 B；SHA-256：`72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee`。
+- `fetch_artifact.py` 下载精确 artifact；`verify_image.py` 校验 diagnostic manifest、boot v4 header、payload hash、early-reset checkpoint 和各 gate。
+- `stage2_preflight.sh` 在人工确认后执行只读身份查询，并仅在 ADB 可读时快照启动前 `/sys/fs/pstore`；每轮证据写入唯一 `runs/<UTC timestamp>/`，不覆盖历史日志。
+- `stage4_boot.sh` 绑定该轮 pre-boot audit、image-verification SHA、实时 Fastboot product/model/slot/unlocked；每轮只允许一次 `fastboot boot`，并拒绝同一 run 再次执行。
+- stage4 只在新 pstore 内容中找到精确 `XNUMARK1 v2 stage=kprint` marker 时报告 kprint 已到达；普通 USB 断连、Fastboot 接受镜像或 pstore 非空均不能替代该证据。
+- PR #20 未合并且 CI 验证中。用户本轮报告平板已重启，但当前会话尚未收到本地 ADB/Fastboot 查询结果，不能声称设备在线或身份已复核。
+- 已向本地 Agent 提供第一阶段**只读**检查 prompt。该阶段禁止 reboot、fastboot boot 和所有写入；完成后先交回脱敏报告。
 
 ## 真机历史与安全边界
 
@@ -67,9 +81,9 @@ boot args 包含 `tb321fu-early-reset=2`。源码语义是：XNU 到达 `kprint`
 
 ## 下一步
 
-1. 合并并验证 PR #16/#17 中的 PSCI reset 顺序测试与文档增补。
-2. 主机侧继续审查 ADT CPU/GIC/timebase、DRAM/reserved-memory contract 与 DarwinBoot handoff；不得把已有 live-FDT 投影说成新采集的真机证据。
-3. 只有在现场人员准备好后，才对当前早期入口诊断候选执行一次**零分区写入、人工监督**的临时 `fastboot boot`，收集屏幕与 ramoops 证据。此操作不会进入 macOS 桌面；它只验证是否到达 kprint 并按预期复位。
-4. 该诊断证据成立后，再制作移除 `tb321fu-early-reset=2` 的下一版候选，目标才是继续进入 macOS 启动流程。
+1. 完成 PR #20 的 CI 审核与合并，确保本地 S4 脚本使用当前候选哈希、保存不可覆盖的逐轮证据并要求新 kprint marker。
+2. 收到本地只读检查报告后，核对 TB321FU 身份、ADB/Fastboot 状态、slot/unlocked 和 pstore baseline；设备未稳定可见时停止。
+3. 现场人员确认在设备旁后，按 stage2 的独立人工确认将设备切至 Fastboot；再由 stage4 在第二次独立人工确认后执行唯一一次零分区写入 `fastboot boot`，被动观察并收集新 ramoops/pstore 证据。该候选不会进入 macOS 桌面。
+4. 只有取得新的 `XNUMARK1 v2 stage=kprint` marker 且观察到 PSCI reset 行为后，才制作移除 `tb321fu-early-reset=2` 的下一版候选，尝试继续 macOS 启动流程。
 
 任何时候都不得自动执行设备操作。

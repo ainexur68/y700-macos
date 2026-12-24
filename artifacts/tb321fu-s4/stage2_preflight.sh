@@ -3,10 +3,9 @@
 # Permitted device commands only: adb devices, adb shell read-only, adb reboot bootloader,
 # fastboot devices, fastboot getvar all/product/current-slot/unlocked.
 set -euo pipefail
-ROOT=/home/k/01-code/y700-macos/artifacts/tb321fu-s4
-ADB=/mnt/g/dev-tools/platform-tools/adb.exe
-FB=/mnt/g/dev-tools/platform-tools/fastboot.exe
-LOGF="$ROOT/operations.log"
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+ADB="${ADB:-/mnt/g/dev-tools/platform-tools/adb.exe}"
+FB="${FB:-/mnt/g/dev-tools/platform-tools/fastboot.exe}"
 REDDOT='<REDACTED_SERIAL>'
 
 now() { date -u +%FT%TZ; }
@@ -14,7 +13,38 @@ log() { printf '%s | %s\n' "$(now)" "$*" >> "$LOGF"; }
 redact() { sed -E "s/[A-Za-z0-9]{8,16}([[:space:]]*(device|fastboot|recovery|sideload|unknown))/$REDDOT\1/g; s/(serialno|pserialno)[: ]+[^[:space:]]+/\1: $REDDOT/Ig"; }
 clean() { tr -d '\r' | sed -e 's/[[:space:]]*$//'; }
 
-cd "$ROOT"
+RUN_TAG=$(date -u +%Y%m%dT%H%M%SZ)
+# Invalidate any previous successful-run pointer before beginning a new attempt.
+printf 'PREFLIGHT_IN_PROGRESS %s\\n' "$RUN_TAG" > "$ROOT/current-run-dir.txt"
+RUN_DIR="$ROOT/runs/$RUN_TAG"
+mkdir -p "$ROOT/runs"
+mkdir "$RUN_DIR" || { echo "BLOCKED: run directory already exists" >&2; exit 10; }
+LOGF="$RUN_DIR/operations.log"
+cd "$RUN_DIR"
+IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
+EXPECTED_SHA=72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee
+EXPECTED_SIZE=40943616
+if [ ! -s "$IMAGE" ] || [ "$(wc -c < "$IMAGE" | tr -d ' ')" != "$EXPECTED_SIZE" ] \
+   || [ "$(sha256sum "$IMAGE" | awk '{print $1}')" != "$EXPECTED_SHA" ]; then
+  log "phase2 | BLOCKED: current diagnostic image missing or hash/size mismatch"
+  exit 1
+fi
+if ! python3 - "$ROOT/image-verification.json" "$EXPECTED_SHA" "$EXPECTED_SIZE" <<'PY'
+import json, sys
+from pathlib import Path
+try:
+    d=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    ok=(d.get("all_pass") is True and d.get("actual_sha256")==sys.argv[2]
+        and int(d.get("actual_size",-1))==int(sys.argv[3])
+        and d.get("candidate_purpose")=="early-entry-diagnostic")
+    raise SystemExit(0 if ok else 1)
+except Exception:
+    raise SystemExit(1)
+PY
+then
+  log "phase2 | BLOCKED: independent current-candidate verification missing/stale/failed"
+  exit 1
+fi
 # Human operator must remain at the device for the entire state-changing sequence.
 if [ ! -t 0 ]; then
   log "phase2 | BLOCKED: interactive operator confirmation required"
@@ -69,6 +99,27 @@ if [ "$dev_count" -eq 1 ]; then
     log "phase2 | ABORT: device identity mismatch model=$MODEL device=$DEVICE"
     exit 3
   fi
+  # Preserve pre-candidate pstore for stale-versus-new marker comparison.
+  PSTORE_BEFORE="$RUN_DIR/pstore-before"
+  mkdir -p "$PSTORE_BEFORE"
+  printf 'snapshot_status=complete\n' > "$PSTORE_BEFORE/manifest.txt"
+  if ! "$ADB" -s "$SERIAL" shell 'ls -1 /sys/fs/pstore' > "$PSTORE_BEFORE/list.raw" 2>&1; then
+    log "phase2 | ABORT: cannot snapshot pre-candidate /sys/fs/pstore; device remains on Android"
+    exit 6
+  fi
+  PSTORE_ENTRIES=$(clean < "$PSTORE_BEFORE/list.raw")
+  for entry in $PSTORE_ENTRIES; do
+    safe=$(printf '%s' "$entry" | sed 's/[^A-Za-z0-9._-]/_/g')
+    "$ADB" -s "$SERIAL" exec-out "cat /sys/fs/pstore/$entry" > "$PSTORE_BEFORE/$safe" 2>/dev/null || true
+    if [ -s "$PSTORE_BEFORE/$safe" ]; then
+      bytes=$(wc -c < "$PSTORE_BEFORE/$safe" | tr -d ' ')
+      digest=$(sha256sum "$PSTORE_BEFORE/$safe" | awk '{print $1}')
+      printf '%s bytes=%s sha256=%s\n' "$safe" "$bytes" "$digest" >> "$PSTORE_BEFORE/manifest.txt"
+    else
+      rm -f "$PSTORE_BEFORE/$safe"
+    fi
+  done
+  log "phase2 | preserved pre-candidate pstore entries=$(wc -l < "$PSTORE_BEFORE/manifest.txt" | tr -d ' ')"
   log "phase2 | action: adb -s <REDACTED_SERIAL> reboot bootloader"
   "$ADB" -s "$SERIAL" reboot bootloader
   log "phase2 | adb reboot bootloader returned 0"
@@ -142,7 +193,7 @@ BUILD_ID=$(getvar build.display.id)
 BATTERY_SOC_OK=$(getvar battery-soc-ok)
 BATTERY_VOLTAGE=$(getvar battery-voltage)
 KERNEL_TYPE=$(getvar kernel)
-case "$SLOT" in a|_a) SLOT_NORM=_a ;; b|_b) SLOT_NORM=_b ;; *) SLOT_NORM=unknown ;; esac
+case "$SLOT" in a|_a) SLOT_NORM=a ;; b|_b) SLOT_NORM=b ;; *) SLOT_NORM=unknown ;; esac
 log "phase2 | fastboot product=$PRODUCT modelname=$MODELNAME current-slot=$SLOT ($SLOT_NORM) unlocked=$UNLOCKED battery_soc_ok=$BATTERY_SOC_OK voltage=${BATTERY_VOLTAGE}mV kernel=$KERNEL_TYPE"
 
 if [ "$PRODUCT" != "kirby" ] && [[ "$PRODUCT" != *TB321FU* ]]; then
@@ -203,5 +254,5 @@ BOOT_CMD="fastboot boot $WIN_IMAGE"
   echo "audit_result=PASS (single authorized zero-write temp boot only)"
 } > pre-boot-audit.txt
 log "phase3 | safety audit PASS; image=$SHA size=$SIZE slot=$SLOT_NORM product=$PRODUCT unlocked=$UNLOCKED"
-rm -f "$ROOT"/*.raw "$ROOT"/*.clean
-echo "STAGE2_3_PASS slot=$SLOT_NORM product=$PRODUCT model=$MODELNAME unlocked=$UNLOCKED sha256=$SHA size=$SIZE"
+printf 'runs/%s\n' "$RUN_TAG" > "$ROOT/current-run-dir.txt"
+echo "STAGE2_3_PASS slot=$SLOT_NORM product=$PRODUCT model=$MODELNAME unlocked=$UNLOCKED sha256=$SHA size=$SIZE run_dir=runs/$RUN_TAG"
