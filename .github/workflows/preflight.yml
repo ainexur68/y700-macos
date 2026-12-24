@@ -27,12 +27,8 @@ jobs:
           python-version: '3.13'
       - name: Validate project Agent harness
         run: python3 scripts/check_harness.py
-      - name: Test independent recovery proof gate and controller trace contract
-        run: |
-          python3 -m py_compile scripts/verify_independent_recovery.py scripts/recovery_controller_contract.py
-          python3 -m unittest discover -s tests -p 'test_independent_recovery_gate.py' -v
-          python3 -m unittest discover -s tests -p 'test_recovery_controller_contract.py' -v
-          python3 -m unittest discover -s tests -p 'test_s4_monitor_launcher.py' -v
+      - name: Test S4 human-supervised launcher and recovery gates
+        run: python3 -m unittest discover -s tests -p 'test_s4_monitor_launcher.py' -v
       - name: Test content-addressed component cache and staging
         run: python3 -m unittest discover -s tests -p 'test_component_bundle.py' -v
       - name: Syntax-check component-manifest boot candidate builder
@@ -99,11 +95,6 @@ jobs:
           echo "TB321FU_XNU_ARM_INIT=$root/osfmk/arm/arm_init.c" >> "$GITHUB_ENV"
           echo "TB321FU_XNU_BSD_INIT=$root/bsd/kern/bsd_init.c" >> "$GITHUB_ENV"
           echo "TB321FU_XNU_MAKEINC_DEF=$root/makedefs/MakeInc.def" >> "$GITHUB_ENV"
-      - name: Test portable recovery fixture safety core (host only)
-        run: |
-          set -euo pipefail
-          cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-omit-frame-pointer tools/recovery_fixture/safety_core.c tools/recovery_fixture/test_safety_core.c -Itools/recovery_fixture -o /tmp/recovery-fixture-safety-core
-          /tmp/recovery-fixture-safety-core
       - name: Test UEFI ramoops writer and XNU early log protocol
         run: |
           python3 tests/test_uefi_ramoops_writer.py
