@@ -1,6 +1,6 @@
 # S5 — XNU early-init progression candidate
 
-状态：IN PROGRESS  
+状态：HOST PASS（主机侧完成；设备验证 NOT RUN，待现场监督授权）  
 优先级：P0  
 目标：在当前仓库 HEAD 上生成并验收一个可用于现场监督验证的 S5 progression 候选。此 Spec 的主机侧完成不代表 S5 设备验证通过。
 
@@ -39,22 +39,22 @@
 
 ## 5. 实施任务
 
-- [ ] T1 核对最新 HEAD、工作树、patch series、workflow 和现有缓存。
-- [ ] T2 确保当前 HEAD 的 prelink kernel 构建成功，且 source commit 精确匹配。
-- [ ] T3 生成 S5 progression candidate，核对 manifest 和组件哈希。
-- [ ] T4 运行相关全量主机验收与 CI，保存 run、日志和 artifact 证据。
-- [ ] T5 审查候选及验收结果，更新 HANDOFF，并准备独立的现场监督验证步骤。
+- [x] T1 核对最新 HEAD、工作树、patch series、workflow 和现有缓存。
+- [x] T2 确保当前 HEAD 的 prelink kernel 构建成功，且 source commit 精确匹配。
+- [x] T3 生成 S5 progression candidate，核对 manifest 和组件哈希。
+- [x] T4 运行相关全量主机验收与 CI，保存 run、日志和 artifact 证据。
+- [x] T5 审查候选及验收结果，更新 HANDOFF，并准备独立的现场监督验证步骤。
 
 ## 6. 验收标准
 
-- [ ] XNU patch stack 在精确 pinned source 上完整 apply。
-- [ ] prelink 构建成功，kernel source commit 等于候选仓库 HEAD。
-- [ ] candidate builder 输出 S5 progression 语义，且不存在 tb321fu-early-reset=*。
-- [ ] manifest 的 marker、监督要求、userspace 预期和设备操作字段全部符合需求。
-- [ ] 所有相关测试/CI 实际通过；测试清单、退出码、workflow run 和产物 SHA-256 已记录。
-- [ ] 不存在旧 S4 artifact/prelink 被误用的路径。
+- [x] XNU patch stack 在精确 pinned source 上完整 apply。
+- [x] prelink 构建成功，kernel source commit 等于候选仓库 HEAD。
+- [x] candidate builder 输出 S5 progression 语义，且不存在 tb321fu-early-reset=*。
+- [x] manifest 的 marker、监督要求、userspace 预期和设备操作字段全部符合需求。
+- [x] 所有相关测试/CI 实际通过；测试清单、退出码、workflow run 和产物 SHA-256 已记录。
+- [x] 不存在旧 S4 artifact/prelink 被误用的路径。
 
-主机验收通过后，本 Spec 可标记 HOST PASS；只有取得 TB321FU 原始设备日志并复核 armini/bsdini marker，才能将设备验证标记 S5 PASS。
+主机验收记录：候选源码 commit `bf834c9a59ef7a8348df4fb170c694db90d5b0c6`；prelink run `51642802418`；component-cache run `51645979944`；B3 final run `51646065620`；镜像 40,976,384 B / SHA-256 `272003013e7e9980af3929a4bfccbc9da5011d25bb93cac8fa7cd961186cb562`；详见 [`docs/validation/s5-host-candidate-51646065620.md`](../../validation/s5-host-candidate-51646065620.md)。设备验证仍为 NOT RUN，S5 设备等级未升级。
 
 ## 7. 停止条件
 
