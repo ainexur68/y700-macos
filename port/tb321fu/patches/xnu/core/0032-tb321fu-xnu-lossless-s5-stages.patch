@@ -1,0 +1,52 @@
+From: TB321FU board bring-up (agent, 2026-12-25)
+Subject: [PATCH] tb321fu: extend lossless Y7XNULG1 frames to armini (05) and bsdini (06)
+
+Base: pinned XNU xnu-12377.121.6 (ac9718fb1af618d5ce8678d0dc6e8a58f252216f),
+after patches 0027-0031.
+
+Reason:
+Patch 0031 only appends coded Y7XNULG1 frames at the post-VM (seq 3) and
+kprint (seq 4) stages, while the plaintext XNUMARK1 sequence continues
+through armini (seq 5) and bsdini (seq 6) from patch 0030. On the noisy
+TB321FU ramoops channel those final two plaintext records cannot be
+verified, leaving S5 without a lossless evidence frame.
+
+This stacked patch adds the stage 5/6 lossless frames without changing the
+0031 C/Python frame format, magic, sequence validation, or existing 0031
+hooks:
+* osfmk/arm/arm_init.c: after tb710fu_early_log_marker("armini") and inside
+  the same XNU_TB710FU_EARLY_LOG guard, append
+  tb321fu_early_log_lossless("armini", 5), before machine_startup().
+* bsd/kern/bsd_init.c: in the same guard as the bsdini plaintext marker,
+  declare tb321fu_early_log_lossless and append
+  tb321fu_early_log_lossless("bsdini", 6) after the plaintext marker,
+  before the failure-injection stage check.
+
+Verification: pinned-file patch stack apply (0027..0032), host-side
+tests/test_xnu_lossless_log.py and tests/test_xnu_early_log_marker.py;
+native CI kernel prelink build is still required before any device use
+(S5 hardware evidence remains future work).
+
+---
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -1099,6 +1099,7 @@
+ 	__stack_chk_guard &= ~(0xFFULL << 8);
+ #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
+ 	tb710fu_early_log_marker("armini");
++	tb321fu_early_log_lossless("armini", 5);
+ #endif
+ 	machine_startup(args);
+ }
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -496,7 +496,9 @@
+ 
+ #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
+ 	extern void tb710fu_early_log_marker(const char *stage);
++	extern void tb321fu_early_log_lossless(const char *stage, unsigned int seq);
+ 	tb710fu_early_log_marker("bsdini");
++	tb321fu_early_log_lossless("bsdini", 6);
+ #endif
+ 
+ #if HAS_UPSI_FAILURE_INJECTION

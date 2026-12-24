@@ -29,3 +29,4 @@
 0029-tb321fu-early-sflags-and-trap-reset.patch
 0030-tb321fu-xnu-stage-markers.patch
 0031-tb321fu-xnu-lossless-early-log.patch
+0032-tb321fu-xnu-lossless-s5-stages.patch
