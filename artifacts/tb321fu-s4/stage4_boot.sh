@@ -306,8 +306,8 @@ if find "$PSTORE_DIR" -type f -name '*.raw' -size +0c \
 fi
 # Lossless Y7XNULOG1 frame: CRC32 header + RS/Golay + payload SHA-256 must all
 # verify. Only a verified stage=kprint frame upgrades S4; damaged evidence fails closed.
-LOSSLESS_JSON="$OUT_DIR/lossless-log-verdict.json"
-python3 - "$ROOT/../../port/tb321fu/scripts" "$PSTORE_DIR" "$LOSSLESS_JSON" > "$OUT_DIR/lossless-log-status.txt" 2>&1 <<'PY' || true
+LOSSLESS_JSON='lossless-log-verdict.json'
+python3 - "../../../../../port/tb321fu/scripts" "$PSTORE_DIR" "$LOSSLESS_JSON" > lossless-log-status.txt 2>&1 <<'PY' || true
 import json, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
