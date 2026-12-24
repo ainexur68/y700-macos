@@ -56,3 +56,32 @@ B3 初始产物 `r1-final`（`fb291c3c…b8d`）为 `host-verified-xnu-candidate
 - `r1-diag`（UEFI `51091908227` `fed48ada…68766` + `0004` 5 色条带，SHA-256 `bc74fbdd…2f6b`）：实拍 `e3b3febe…1f1f.jpg` 显示屏幕顶部 1/16 **亮白横条**，证实 DarwinBoot 完成 `ExitBootServices()` 与 `DarwinEnter` 收尾并准备 `br x1` 跳转。
 - `r1-auto`（Kernel `51116968945` `823d8b65…740b3` + `0029` PSCI 早段自动复位，SHA-256 `b25a2ba6…9a533`）：`17:23:29Z` `fastboot boot` 后 **55 秒无人值守自动热复位回到 Android `HA25G8YB`**（`slot=_a`、`boot_completed=1`），但 `/sys/fs/pstore/console-ramoops-0` 不存在（`last_size=65`）。
 - **`77b0dd5` 已补全 `0014`/`0029` 的 PSCI `x1-x3=0` 并修正 `0027` 偏移 `x11 -> x12`**；待 CI `51124564023`（`queued`）完成后重建下一候选验证 `console-ramoops-0` 与 `XNUMARK1 v2`（`entry`/`mmupre`/`postvm`/`kprint`）文本证据。
+
+
+## 5. 最新候选（2026-12-24，B3 run 51556144940）
+
+本节取代上文旧版 run 的“当前候选”状态；上文保留为历史记录。
+
+- PR #9 合并后，组件缓存从旧 UEFI run `51394607425` 更新到 `51515626104`。新 UEFI LZMA boot v4：3,153,920 B，SHA-256 `09e871ae0b36a3a5114828fe2d45761bb9bdd16ef7c5b442590e30c7ad4a0e55`。其 JSON 报告为 header v4、`kernel_compression=none`、`hardware_tested=false`；上游 UEFI/framework commits 与锁定版本一致。
+- 新缓存 run `51555953363` SUCCESS，manifest 包含 UEFI、prelinked XNU、Data seed 三项，均已从 Actions artifact 下载复核。
+- PR #10 合并后，B3 final run `51556144940` 自动使用该新缓存，所有构建步骤 SUCCESS。Artifact：`tb321fu-b3-final-51556144940`，ID `17756386089`，保留至 2027-03-24。
+
+### 最新候选与门禁
+
+| 项 | 值 |
+| --- | --- |
+| 嵌入式 boot v4 候选 | 40,943,616 B |
+| SHA-256 | `23ab1d9681cf9dd0bb7614a9854368c7c28a1ea6050e629551bbb8aedb374c44` |
+| ABL 96 MiB 缓冲余量 | 59,719,680 B |
+| UEFI 输入 SHA-256 | `09e871ae0b36a3a5114828fe2d45761bb9bdd16ef7c5b442590e30c7ad4a0e55` |
+| prelinked kernel SHA-256 | `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f` |
+| rebuilt vendor_boot_b SHA-256 | `742ee64d347218f5aec5027a598305fd4df36626a60bf65137fe7b2c20cae06b` |
+| ADT SHA-256 | `d5e3df206e69513daba391654d2e6f19c5701052e5cbb02832b78de470676a9f` |
+| boot args | 1001 B，含 `tb321fu-early-reset=2`；`gpu-metal=0 dpu-scanout=0 wifi=0 bt=0` |
+| 门禁 | A2 live-FDT/ADT、B1/B2 early markers、prelinked Mach-O/fileset、auto-recovery contract：PASS |
+
+ADT 使用已校验 live-FDT + 配对 CNTFRQ 19.2 MHz 投影；报告标记 `verified_hardware_projection=true`，投影 DRAM window 为 base `0x8c0000000`、size `0x240000000`。此为既有真机来源 capture 的主机侧投影，不代表本轮重新采集设备。
+
+### 必须保留的限制
+
+候选 manifest 明确写入 `device_boot_allowed=false`、`device_operations=false`、`flash_performed=false`、`hardware_boot_verified=false`。预链接器 `kernel.json` 仍报告 `runtime_qualified=false` 与 `loadable=false`；B3 的 `prelinked_kernel=PASS` 是文件结构/类型和 marker 检查，不可解释为 XNU 已被证明可在设备加载或运行。真机 S2/S3/S4 仍未验证。
