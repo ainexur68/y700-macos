@@ -4,16 +4,30 @@ on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/b3-component-cache.yml'
       - 'port/tb321fu/tools/component_bundle.py'
-      - 'port/tb321fu/tools/ci_firmware.py'
       - 'scripts/build_boot_payload_candidate.py'
       - 'scripts/build_vendor_boot_b.py'
       - 'scripts/prepare_b3_local_inputs.py'
       - 'scripts/verify_b3_input_bundle.py'
       - 'inputs/b3/**'
-      - 'port/tb321fu/board.toml'
+  workflow_run:
+    workflows: ["TB321FU UEFI Build"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      uefi_run_id:
+        description: Optional exact successful UEFI run ID; otherwise latest successful main run is selected
+        required: false
+        type: string
+      prelink_run_id:
+        description: Optional exact successful prelink run ID; otherwise latest successful prelink artifact is selected
+        required: false
+        type: string
+      data_seed_run_id:
+        description: Optional exact successful Data seed run ID; otherwise latest successful Data seed artifact is selected
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -35,119 +49,244 @@ jobs:
         with:
           python-version: '3.13'
 
-      - name: Download the exact successful upstream artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: tb321fu-prelink-51475435831
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: 51475435831
-          path: .work/components/prelink
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: tb321fu-uefi-51557165421
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: 51557165421
-          path: .work/components/uefi
-
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: tb321fu-data-seed-50807925456
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: 50807925456
-          path: .work/components/seed
-
-      - name: Verify artifact bytes before cache registration
+      - name: Resolve exact successful component artifacts
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          TRIGGER_UEFI_RUN_ID: ${{ github.event.workflow_run.id }}
+          INPUT_UEFI_RUN_ID: ${{ inputs.uefi_run_id }}
+          INPUT_PRELINK_RUN_ID: ${{ inputs.prelink_run_id }}
+          INPUT_DATA_SEED_RUN_ID: ${{ inputs.data_seed_run_id }}
         shell: bash
         run: |
           set -euo pipefail
-          KERNEL=.work/components/prelink/kernel/kernel.macho
-          UEFI=.work/components/uefi/tb321fu-uefi-lzma-boot.img
-          SEED=.work/components/seed/data.dbr
-          KERNEL_REPORT=.work/components/prelink/kernel/kernel.json
-          test -s "$KERNEL"
-          test -s "$UEFI"
-          test -s "$SEED"
-          test -s "$KERNEL_REPORT"
-          test "$(stat -c %s "$KERNEL")" = 143278080
-          test "$(stat -c %s "$UEFI")" = 3153920
-          test "$(stat -c %s "$SEED")" = 21635232
-          echo "d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f  $KERNEL" | sha256sum -c -
-          echo "d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b  $UEFI" | sha256sum -c -
-          echo "f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467  $SEED" | sha256sum -c -
+          if [[ "$EVENT_NAME" == "workflow_run" && "$TRIGGER_CONCLUSION" != "success" ]]; then
+            echo "Triggered UEFI build did not succeed: $TRIGGER_CONCLUSION" >&2
+            exit 1
+          fi
+
+          resolve_artifact() {
+            local workflow="$1" prefix="$2" override="$3" preferred="$4"
+            local ids id run_json branch path conclusion head_sha name artifact_id
+            if [[ -n "$preferred" ]]; then
+              ids="$preferred"
+            elif [[ -n "$override" ]]; then
+              ids="$override"
+            else
+              ids="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow}/runs?branch=main&status=success&per_page=50" --jq '.workflow_runs[].id')"
+            fi
+
+            for id in $ids; do
+              [[ "$id" =~ ^[0-9]+$ ]] || continue
+              run_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}")"
+              conclusion="$(jq -r '.conclusion // empty' <<<"$run_json")"
+              branch="$(jq -r '.head_branch // empty' <<<"$run_json")"
+              path="$(jq -r '.path // empty' <<<"$run_json")"
+              head_sha="$(jq -r '.head_sha // empty' <<<"$run_json")"
+              [[ "$conclusion" == "success" && "$branch" == "main" && "$path" == ".github/workflows/${workflow}" ]] || continue
+
+              name="${prefix}-${id}"
+              artifact_id="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${id}/artifacts" | jq -r --arg name "$name" '.artifacts[] | select(.name == $name and .expired == false) | .id' | head -n1)"
+              if [[ -n "$artifact_id" ]]; then
+                printf '%s|%s|%s|%s\n' "$id" "$name" "$artifact_id" "$head_sha"
+                return 0
+              fi
+            done
+            echo "No successful, non-expired artifact found: workflow=$workflow prefix=$prefix" >&2
+            return 1
+          }
+
+          uefi_preferred=""
+          if [[ "$EVENT_NAME" == "workflow_run" ]]; then
+            uefi_preferred="$TRIGGER_UEFI_RUN_ID"
+          fi
+          uefi="$(resolve_artifact uefi.yml tb321fu-uefi "$INPUT_UEFI_RUN_ID" "$uefi_preferred")"
+          prelink="$(resolve_artifact macos-kernel.yml tb321fu-prelink "$INPUT_PRELINK_RUN_ID" "")"
+          seed="$(resolve_artifact macos-userdata.yml tb321fu-data-seed "$INPUT_DATA_SEED_RUN_ID" "")"
+
+          IFS='|' read -r UEFI_RUN_ID UEFI_ARTIFACT_NAME UEFI_ARTIFACT_ID UEFI_SOURCE_COMMIT <<<"$uefi"
+          IFS='|' read -r PRELINK_RUN_ID PRELINK_ARTIFACT_NAME PRELINK_ARTIFACT_ID PRELINK_SOURCE_COMMIT <<<"$prelink"
+          IFS='|' read -r SEED_RUN_ID SEED_ARTIFACT_NAME SEED_ARTIFACT_ID SEED_SOURCE_COMMIT <<<"$seed"
+
+          {
+            echo "uefi_run_id=$UEFI_RUN_ID"
+            echo "uefi_artifact_name=$UEFI_ARTIFACT_NAME"
+            echo "uefi_source_commit=$UEFI_SOURCE_COMMIT"
+            echo "prelink_run_id=$PRELINK_RUN_ID"
+            echo "prelink_artifact_name=$PRELINK_ARTIFACT_NAME"
+            echo "prelink_source_commit=$PRELINK_SOURCE_COMMIT"
+            echo "data_seed_run_id=$SEED_RUN_ID"
+            echo "data_seed_artifact_name=$SEED_ARTIFACT_NAME"
+            echo "data_seed_source_commit=$SEED_SOURCE_COMMIT"
+          } >> "$GITHUB_OUTPUT"
+
           python3 - <<'PY'
-          import hashlib, json
-          from pathlib import Path
-          kernel = Path(".work/components/prelink/kernel/kernel.macho").read_bytes()
-          report = json.loads(Path(".work/components/prelink/kernel/kernel.json").read_text())
-          assert report["candidate_bytes"] == len(kernel)
-          assert report["candidate_sha256"] == hashlib.sha256(kernel).hexdigest()
-          assert report["mapping_complete"] is True
-          assert report["missing"] == {}
-          assert report["stubbed"] == {}
-          assert report["stub_symbol"] is None
-          assert report["runtime_qualified"] is False
-          assert report["loadable"] is False
-          print("prelink report SHA-bound to exact kernel; complete mapping, no missing imports or stubs; runtime qualification remains false")
+          import json, os
+          print(json.dumps({
+              "uefi": {"run_id": os.environ["UEFI_RUN_ID"], "artifact": os.environ["UEFI_ARTIFACT_NAME"], "source_commit": os.environ["UEFI_SOURCE_COMMIT"]},
+              "prelink": {"run_id": os.environ["PRELINK_RUN_ID"], "artifact": os.environ["PRELINK_ARTIFACT_NAME"], "source_commit": os.environ["PRELINK_SOURCE_COMMIT"]},
+              "data_seed": {"run_id": os.environ["SEED_RUN_ID"], "artifact": os.environ["SEED_ARTIFACT_NAME"], "source_commit": os.environ["SEED_SOURCE_COMMIT"]},
+          }, indent=2))
           PY
+
+      - name: Download exact prelinked XNU artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ steps.resolve.outputs.prelink_artifact_name }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.resolve.outputs.prelink_run_id }}
+          path: .work/components/prelink
+
+      - name: Download exact UEFI artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ steps.resolve.outputs.uefi_artifact_name }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.resolve.outputs.uefi_run_id }}
+          path: .work/components/uefi
+
+      - name: Download exact Data seed artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ steps.resolve.outputs.data_seed_artifact_name }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.resolve.outputs.data_seed_run_id }}
+          path: .work/components/seed
+
+      - name: Verify artifact bytes and cross-component provenance
+        env:
+          UEFI_SOURCE_COMMIT: ${{ steps.resolve.outputs.uefi_source_commit }}
+          PRELINK_SOURCE_COMMIT: ${{ steps.resolve.outputs.prelink_source_commit }}
+          DATA_SEED_SOURCE_COMMIT: ${{ steps.resolve.outputs.data_seed_source_commit }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s .work/components/prelink/kernel/kernel.macho
+          test -s .work/components/prelink/kernel/kernel.json
+          test -s .work/components/uefi/tb321fu-uefi-lzma-boot.img
+          test -s .work/components/seed/data.dbr
           python3 - <<'PY'
           import hashlib, json, struct
           from pathlib import Path
-          root = Path(".work/components/uefi")
-          image = root / "tb321fu-uefi-lzma-boot.img"
-          metadata = json.loads((root / "tb321fu-uefi-lzma-boot.json").read_text())
-          firmware = json.loads((root / "firmware-result.json").read_text())
-          image_bytes = image.read_bytes()
-          digest = hashlib.sha256(image_bytes).hexdigest()
-          kernel_size = struct.unpack_from("<I", image_bytes, 8)[0]
-          kernel = image_bytes[4096:4096 + kernel_size]
-          assert len(kernel) == kernel_size and kernel_size > 0
-          assert metadata["image_bytes"] == image.stat().st_size == 3153920
-          assert metadata["image_sha256"] == digest == "d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b"
-          assert metadata["kernel_sha256"] == hashlib.sha256(kernel).hexdigest()
-          assert metadata["fd_sha256"] == hashlib.sha256((root / "SILICIUM_UEFI_LZMA.fd").read_bytes()).hexdigest()
-          assert metadata["dtb_sha256"] == hashlib.sha256((root / "tb321fu-uefi-boot.dtb").read_bytes()).hexdigest()
-          assert metadata["header_version"] == 4
-          assert metadata["kernel_compression"] == "none"
-          assert metadata["hardware_tested"] is False
-          assert firmware["uefi_source_commit"] == "66421cb7bb5694843aec8de1ca3d1de4c20cca38"
-          assert firmware["framework_commit"] == "0c1bac3d51a3009dca1708b15a5198f4b43d057a"
+
+          profile = "macos-27.3-26C5035r"
+          repo_lock = json.loads(Path("port/tb321fu/upstream.lock.json").read_text())
+          repo_lock_bytes = Path("port/tb321fu/upstream.lock.json").read_bytes()
+
+          # UEFI: validate the final v4 image, its uncompressed kernel, FD and DTB.
+          uefi_root = Path(".work/components/uefi")
+          image_path = uefi_root / "tb321fu-uefi-lzma-boot.img"
+          image = image_path.read_bytes()
+          uefi_meta = json.loads((uefi_root / "tb321fu-uefi-lzma-boot.json").read_text())
+          firmware = json.loads((uefi_root / "firmware-result.json").read_text())
+          kernel_size = struct.unpack_from("<I", image, 8)[0]
+          kernel = image[4096:4096 + kernel_size]
+          sha = lambda data: hashlib.sha256(data).hexdigest()
+          assert kernel_size > 0 and len(kernel) == kernel_size
+          assert uefi_meta["image_bytes"] == len(image)
+          assert uefi_meta["image_sha256"] == sha(image)
+          assert uefi_meta["kernel_sha256"] == sha(kernel)
+          assert uefi_meta["fd_sha256"] == sha((uefi_root / "SILICIUM_UEFI_LZMA.fd").read_bytes())
+          assert uefi_meta["dtb_sha256"] == sha((uefi_root / "tb321fu-uefi-boot.dtb").read_bytes())
+          assert uefi_meta["header_version"] == 4
+          assert uefi_meta["kernel_compression"] == "none"
+          assert uefi_meta["hardware_tested"] is False
+          assert firmware["uefi_source_commit"] == repo_lock["uefi"]["commit"]
+          assert firmware["framework_commit"] == repo_lock["unixnu"]["commit"]
           assert firmware["hardware_boot_verified"] is False
-          print("UEFI image, final kernel, FD, DTB and provenance metadata verified")
+
+          # Prelink: the report must describe this exact MH_FILESET and pinned IPSW kernelcache.
+          prelink_root = Path(".work/components/prelink")
+          kernel_path = prelink_root / "kernel/kernel.macho"
+          kernel_bytes = kernel_path.read_bytes()
+          prelink_report = json.loads((prelink_root / "kernel/kernel.json").read_text())
+          prelink_build = json.loads((prelink_root / "build-result.json").read_text())
+          native_input = json.loads((prelink_root / "native-input.json").read_text())
+          prelink_lock = json.loads((prelink_root / "upstream.lock.json").read_text())
+          assert prelink_build["stage"] == "prelinked"
+          assert prelink_build["profile"] == profile
+          assert prelink_build["bytes"] == len(kernel_bytes)
+          assert prelink_build["sha256"] == sha(kernel_bytes)
+          assert prelink_build["hardware_boot_verified"] is False
+          assert native_input["configuration_and_patches_match"] is True
+          assert prelink_lock["kernelcache_sha256"] == repo_lock["kernelcache_sha256"]
+          assert prelink_report["inputs"]["kernelcache_sha256"] == repo_lock["kernelcache_sha256"]
+          assert prelink_report["inputs"]["native_sha256"] == native_input["native_sha256"]
+          assert prelink_report["candidate_bytes"] == len(kernel_bytes)
+          assert prelink_report["candidate_sha256"] == sha(kernel_bytes)
+          assert prelink_report["mapping_complete"] is True
+          assert prelink_report["missing"] == {}
+          assert prelink_report["stubbed"] == {}
+          assert prelink_report["stub_symbol"] is None
+          assert prelink_report["missing_address_space"] == "output collection"
+          assert prelink_report["reference_sha256"] is None
+          assert prelink_report["runtime_qualified"] is False
+          assert prelink_report["loadable"] is False
+
+          # Data seed: verify its own manifest and the same locked OS/profile inputs.
+          seed_root = Path(".work/components/seed")
+          seed_path = seed_root / "data.dbr"
+          seed_bytes = seed_path.read_bytes()
+          seed_meta = json.loads((seed_root / "data-seed.json").read_text())
+          seed_lock = json.loads((seed_root / "upstream.lock.json").read_text())
+          assert seed_meta["seed_bytes"] == len(seed_bytes)
+          assert seed_meta["seed_sha256"] == sha(seed_bytes)
+          assert seed_meta["format"] == "DBRDISK1 packed"
+          assert seed_meta["data_gib"] == 120
+          assert seed_lock["os_profile"] == profile
+          assert seed_lock["kernelcache_sha256"] == repo_lock["kernelcache_sha256"]
+          assert seed_lock["unixnu"]["commit"] == repo_lock["unixnu"]["commit"]
+          assert seed_lock["uefi"]["commit"] == repo_lock["uefi"]["commit"]
+
+          print(json.dumps({
+              "profile": profile,
+              "uefi": {"bytes": len(image), "sha256": sha(image), "kernel_sha256": sha(kernel)},
+              "prelink": {"bytes": len(kernel_bytes), "sha256": sha(kernel_bytes), "report_sha256": sha((prelink_root / "kernel/kernel.json").read_bytes()), "mapping_complete": True, "runtime_qualified": False, "loadable": False},
+              "data_seed": {"bytes": len(seed_bytes), "sha256": sha(seed_bytes), "data_gib": seed_meta["data_gib"]},
+          }, indent=2))
           PY
 
       - name: Register verified components in the content-addressed cache
+        env:
+          TOOL: port/tb321fu/tools/component_bundle.py
+          MANIFEST: .work/components/component-manifest.json
+          UEFI_RUN_ID: ${{ steps.resolve.outputs.uefi_run_id }}
+          UEFI_SOURCE_COMMIT: ${{ steps.resolve.outputs.uefi_source_commit }}
+          PRELINK_RUN_ID: ${{ steps.resolve.outputs.prelink_run_id }}
+          PRELINK_SOURCE_COMMIT: ${{ steps.resolve.outputs.prelink_source_commit }}
+          DATA_SEED_RUN_ID: ${{ steps.resolve.outputs.data_seed_run_id }}
+          DATA_SEED_SOURCE_COMMIT: ${{ steps.resolve.outputs.data_seed_source_commit }}
         shell: bash
         run: |
           set -euo pipefail
-          TOOL=port/tb321fu/tools/component_bundle.py
-          MANIFEST=.work/components/component-manifest.json
           python3 "$TOOL" add --manifest "$MANIFEST" \
             --file .work/components/uefi/tb321fu-uefi-lzma-boot.img \
-            --name uefi --version run-51557165421 --board tb321fu \
+            --name uefi --version "run-$UEFI_RUN_ID" --board tb321fu \
             --profile macos-27.3-26C5035r \
-            --source-commit ca0727c49c5aa59dbbd13345bb1154d460778ef6 \
+            --source-commit "$UEFI_SOURCE_COMMIT" \
             --artifact-type uefi-boot-v4-lzma
           python3 "$TOOL" add --manifest "$MANIFEST" \
             --file .work/components/prelink/kernel/kernel.macho \
-            --name kernel --version run-51475435831 --board tb321fu \
+            --name kernel --version "run-$PRELINK_RUN_ID" --board tb321fu \
             --profile macos-27.3-26C5035r \
-            --source-commit b50526c911fb89927323e46ab299d36e15ba4c10 \
+            --source-commit "$PRELINK_SOURCE_COMMIT" \
             --artifact-type prelinked
           python3 "$TOOL" add --manifest "$MANIFEST" \
             --file .work/components/prelink/kernel/kernel.json \
-            --name kernel-report --version run-51475435831 --board tb321fu \
+            --name kernel-report --version "run-$PRELINK_RUN_ID" --board tb321fu \
             --profile macos-27.3-26C5035r \
-            --source-commit b50526c911fb89927323e46ab299d36e15ba4c10 \
+            --source-commit "$PRELINK_SOURCE_COMMIT" \
             --artifact-type prelink-report
           python3 "$TOOL" add --manifest "$MANIFEST" \
             --file .work/components/seed/data.dbr \
-            --name data-seed --version run-50807925456 --board tb321fu \
+            --name data-seed --version "run-$DATA_SEED_RUN_ID" --board tb321fu \
             --profile macos-27.3-26C5035r \
-            --source-commit d5b736ec170890368b10d083fb217bd49bc8ec54 \
+            --source-commit "$DATA_SEED_SOURCE_COMMIT" \
             --artifact-type packed-data-seed
           python3 "$TOOL" verify --manifest "$MANIFEST"
           rm -rf .work/components/prelink .work/components/uefi .work/components/seed
@@ -160,6 +299,7 @@ jobs:
               "profile": manifest["profile"],
               "components": {
                   name: {
+                      "version": item["version"],
                       "bytes": item["bytes"],
                       "sha256": item["sha256"],
                       "source_commit": item["source_commit"],
