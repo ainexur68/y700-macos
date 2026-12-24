@@ -117,10 +117,16 @@ class B3CandidateGateTests(unittest.TestCase):
             merged, ["gpu-metal=0 dpu-scanout=0 wifi=0 bt=0"]
         )
         tokens = args.split()
-        self.assertIn("tb321fu-early-reset=2", tokens)
+        board_tokens = list(merged["payload"]["kernel_args"])
+        # S5 progression candidate: the S4 bounded early-reset checkpoint is gone.
+        self.assertFalse([t for t in board_tokens if t.startswith("tb321fu-early-reset=")])
+        self.assertFalse([t for t in tokens
+                          if t == "tb321fu-early-reset" or t.startswith("tb321fu-early-reset=")])
+        self.assertIn("disable-watchdogd=1", board_tokens)
         self.assertIn("disable-watchdogd=1", tokens)
-        self.assertLess(len(args.encode()), 1020)
-        self.assertEqual(tokens.count("tb321fu-early-reset=2"), 1)
+        for token in candidate_builder.CONSERVATIVE_BOOT_ARGS:
+            self.assertIn(token, tokens)
+        self.assertLess(len(args.encode()), candidate_builder.BOOT_ARGS_BUDGET)
 
     def test_live_fdt_import_gates(self) -> None:
         with tempfile.TemporaryDirectory(prefix="tb321fu-livefdt-") as td:
@@ -215,7 +221,7 @@ class B3CandidateGateTests(unittest.TestCase):
 
     def test_final_b3_gates_enforce_prelink_markers_and_a2(self) -> None:
         valid_report = {
-            "boot_args": "serial=3 disable-watchdogd=1 tb321fu-early-reset=2",
+            "boot_args": "serial=3 disable-watchdogd=1",
             "adt": {
                 "live_fdt": {
                     "fdt_sha256": "a" * 64,
@@ -232,9 +238,17 @@ class B3CandidateGateTests(unittest.TestCase):
         self.assertEqual(gates["a2_live_fdt_adt"], "PASS")
         self.assertEqual(gates["b1_b2_xnu_markers"], "PASS")
         self.assertEqual(gates["prelinked_kernel"], "PASS")
-        self.assertEqual(gates["early_reset_checkpoint_contract"], "PASS")
-        self.assertEqual(gates["early_reset_checkpoint_boot_arg"], "tb321fu-early-reset=2")
-        self.assertEqual(gates["early_reset_checkpoint_stage"], "after-kprint-marker")
+        self.assertEqual(gates["early_reset_checkpoint_contract"], "PASS_DISABLED_SUPERVISED")
+        self.assertIsNone(gates["early_reset_checkpoint_boot_arg"])
+        self.assertEqual(gates["early_reset_checkpoint_stage"], "disabled-supervised")
+        self.assertIs(gates["supervised_manual_recovery_required"], True)
+        self.assertEqual(gates["progress_lossless_stages"], [
+            {"stage": "armini", "sequence": 5},
+            {"stage": "bsdini", "sequence": 6},
+        ])
+        self.assertEqual(gates["progress_lossless_stages"],
+                         candidate_builder.progression_lossless_stages())
+        self.assertEqual(candidate_builder.PROGRESSION_EVIDENCE_BANNER, "Y7XNULG1")
         self.assertFalse(gates["macos_userspace_boot_expected"])
         provenance = candidate_builder.load_upstream_provenance()
         self.assertEqual(len(provenance["lockfile_sha256"]), 64)
@@ -276,16 +290,54 @@ class B3CandidateGateTests(unittest.TestCase):
             )
         self.assertIn("paired matching live-FDT provenance", str(ctx.exception))
 
-        # A silent-hang candidate without the bounded PSCI reset arg must be refused.
-        for bad_args in ("serial=3 disable-watchdogd=1", "serial=3 tb321fu-early-reset=1", "serial=3 tb321fu-early-reset=3"):
-            bad_report = dict(valid_report, boot_args=bad_args)
+        # Any automatic early-reset boot arg is refused for the S5 progression candidate.
+        for reset_token in ("tb321fu-early-reset=0", "tb321fu-early-reset=1",
+                            "tb321fu-early-reset=2", "tb321fu-early-reset=3",
+                            "tb321fu-early-reset=99", "tb321fu-early-reset"):
+            bad_report = dict(valid_report, boot_args=f"serial=3 disable-watchdogd=1 {reset_token}")
             with self.assertRaises(SystemExit) as ctx:
                 candidate_builder.verify_final_b3_gates(
                     _kernel_blob(filetype=12, include_markers=True),
                     _valid_adt(),
                     bad_report,
                 )
-            self.assertIn("tb321fu-early-reset=2", str(ctx.exception))
+            message = str(ctx.exception)
+            self.assertIn("tb321fu-early-reset=*", message)
+            self.assertIn("supervised manual recovery required", message)
+            self.assertIn(reset_token, message)
+
+        # Boot-args budget gate must remain enforced.
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_b3_gates(
+                _kernel_blob(filetype=12, include_markers=True),
+                _valid_adt(),
+                dict(valid_report, boot_args="serial=3 " + "x" * 1100),
+            )
+        self.assertIn("exceed DarwinBoot budget", str(ctx.exception))
+
+    def test_s5_manifest_declarations_disable_early_reset_and_expect_progression(self) -> None:
+        declarations = candidate_builder.s5_progression_manifest_declarations()
+        self.assertEqual(declarations["stage"], "s5-early-init-progression-candidate")
+        self.assertEqual(declarations["stage"], candidate_builder.S5_CANDIDATE_STAGE)
+        self.assertNotIn("userspace-boot", declarations["candidate_class"].replace("-not-userspace-boot", ""))
+        self.assertTrue(declarations["candidate_class"].endswith("-not-userspace-boot"))
+        self.assertEqual(declarations["candidate_purpose"], "s5-early-init-progression")
+        self.assertIs(declarations["macos_userspace_boot_expected"], False)
+        self.assertIs(declarations["supervised_manual_recovery_required"], True)
+        checkpoint = declarations["early_reset_checkpoint"]
+        self.assertIsNone(checkpoint["boot_arg"])
+        self.assertEqual(checkpoint["stage"], "disabled-supervised")
+        self.assertIs(checkpoint["automatic_early_reset"], False)
+        self.assertIs(checkpoint["requires_supervised_manual_recovery"], True)
+        self.assertIs(checkpoint["macos_userspace_boot_expected"], False)
+        evidence = declarations["progression_evidence_expected"]
+        self.assertEqual(evidence["banner"], "Y7XNULG1")
+        self.assertEqual(evidence["stages"], [
+            {"stage": "armini", "sequence": 5},
+            {"stage": "bsdini", "sequence": 6},
+        ])
+        self.assertNotIn("tb321fu-early-reset=2", str(declarations))
+        self.assertNotIn("PSCI_SYSTEM_RESET", str(declarations))
 
     def test_generated_adt_from_fdt_passes_verify_adt_and_rejects_dup_mpidr(self) -> None:
         minimal_board = (

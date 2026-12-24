@@ -180,7 +180,7 @@ class ProjectLiveFdtAdtTests(unittest.TestCase):
                 + b"".join(candidate_builder.REQUIRED_B1_B2_KERNEL_MARKERS)
             )
             vendor_report = {
-                "boot_args": "serial=3 disable-watchdogd=1 tb321fu-early-reset=2",
+                "boot_args": "serial=3 disable-watchdogd=1",
                 "adt": {
                     "live_fdt": {
                         "verified_hardware_projection": True,
@@ -193,6 +193,9 @@ class ProjectLiveFdtAdtTests(unittest.TestCase):
             self.assertEqual(gates["a2_live_fdt_adt"], "PASS")
             self.assertEqual(gates["dram_base"], "0x8c0000000")
             self.assertEqual(gates["dram_size"], "0x240000000")
+            self.assertEqual(gates["early_reset_checkpoint_contract"], "PASS_DISABLED_SUPERVISED")
+            self.assertIsNone(gates["early_reset_checkpoint_boot_arg"])
+            self.assertIs(gates["supervised_manual_recovery_required"], True)
 
 
 if __name__ == "__main__":
