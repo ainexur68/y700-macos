@@ -16,7 +16,7 @@
 - prelinked kernel 的 source commit 必须等于生成候选时的仓库 HEAD；不得复用旧 S4 prelink。
 - 最终候选必须使用 s5-early-init-progression-candidate 语义，不包含任何 tb321fu-early-reset=*。
 - manifest 必须明确 macos_userspace_boot_expected=false、supervised_manual_recovery_required=true，并记录预期 progression marker：banner Y7XNULG1、armini 05、bsdini 06。
-- manifest 必须明确候选构建不等于设备操作或设备验证；device_operations=false、flash_performed=false、hardware_boot_verified=false。
+- manifest 必须明确 candidate_purpose=s5-early-init-progression、device_boot_allowed=false、device_operations=false、flash_performed=false、hardware_boot_verified=false。
 - 所有输入、工具版本、来源 commit、产物大小和 SHA-256 可追溯。
 
 ## 3. 当前依据
