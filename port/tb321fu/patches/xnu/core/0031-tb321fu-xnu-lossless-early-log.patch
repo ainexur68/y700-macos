@@ -31,7 +31,7 @@ prelink build before any device use.
 
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -455,6 +455,291 @@
+@@ -455,6 +455,293 @@
  	}
  }
  
@@ -253,6 +253,8 @@ prelink build before any device use.
 +	}
 +	for (uint32_t i = 0; i < 8U; i++) {
 +		payload[i] = magic[i];
++	}
++	for (uint32_t i = 0; i < 16U; i++) {
 +		payload[16U + i] = banner[i];
 +	}
 +	for (uint32_t i = 0; i < 6U; i++) {
@@ -323,7 +325,7 @@ prelink build before any device use.
  __startup_func
  void
  arm_init(
-@@ -684,6 +969,7 @@
+@@ -684,6 +971,7 @@
  
  #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
  	tb710fu_early_log_marker("postvm");
@@ -331,7 +333,7 @@ prelink build before any device use.
  	tb321fu_early_maybe_reset(1);
  #endif
  
-@@ -704,6 +990,7 @@
+@@ -704,6 +992,7 @@
  
  #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
  	tb710fu_early_log_marker("kprint");

@@ -84,8 +84,12 @@ def main() -> None:
         for stage, seq in (("postvm", 3), ("kprint", 4)):
             py_frame = x.encode_frame(stage, seq)
             c_frame = compile_and_run_c(stage, seq)
-            check(c_frame == py_frame,
-                  f"C/Python encoder mismatch for {stage}: {len(c_frame)} vs {len(py_frame)}")
+            if c_frame != py_frame:
+                first = next((i for i, (a, b) in enumerate(zip(c_frame, py_frame)) if a != b), -1)
+                raise AssertionError(
+                    f"C/Python encoder mismatch for {stage}: {len(c_frame)} vs {len(py_frame)} "
+                    f"first_diff={first} c={c_frame[first:first + 8].hex()} py={py_frame[first:first + 8].hex()}"
+                )
             check(x.recover_frame(c_frame)["stage"] == stage,
                   f"clean C frame failed to decode for {stage}")
     else:
