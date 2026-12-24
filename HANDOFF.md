@@ -1,3 +1,33 @@
+# 最新执行核对（2026-12-24 10:41 +0800）
+
+> 本节为本次 GitHub 远端核验结果；下方历史快照保留原样。
+
+## 远端基线与 CI
+
+- 当前 `main` HEAD：`97daffba753aafe2debe950ac1636b713d7854d8`（`docs(handoff): clarify minimal live-FDT recovery inputs`）。
+- 最新 Preflight：run `51493067957`（#293），对应 HEAD `97daffba`，`completed / success`。
+- 最新 XNU prelinked kernel：run `51475435831`（#17），HEAD `b50526c911fb89927323e46ab299d36e15ba4c10`，`completed / success`；artifact `17724498991`（`tb321fu-prelink-51475435831`）。
+- Kernel artifact ZIP：39,130,059 B，SHA-256 `efcd25f28b72cf3849687302c25feb5ba4fa93613f0c8e33f0ae7fc9cea9e7e1`。其中 `kernel/kernel.macho` 为 143,278,080 B，SHA-256 `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f`；`build-result.json` 明确 `stage=prelinked`、`prelink_skipped=false`、Mach-O `filetype=12 (MH_FILESET)`。`hardware_boot_verified=false`，因此这是主机侧预链接成功，不是真机 XNU 启动证据。
+- 本次下载并检查的 kernel artifact ZIP 不含 ADT/FDT、stock vendor_boot 或 vendor_boot report；不可将 kernel artifact 误当成完整 B3 输入集。
+
+## 可复用组件缓存
+
+- B3 cache run `51491458692`（#1）为 `completed / success`；artifact `17730170481`，`tb321fu-b3-component-cache-51491458692`，51,564,320 B。
+- 已下载并检查缓存 ZIP：包含 kernel、UEFI、Data seed 三个 SHA-256 寻址对象和 `component-manifest.json`；三项大小/哈希与上方独立验证一致。UEFI：3,153,920 B，SHA-256 `d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b`；Data seed：21,635,232 B，SHA-256 `f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467`。
+- 缓存仍明确缺少 `vendor-boot`、`vendor-report`、`adt`，所以 `ready_for_b3=false`；该状态未因 cache workflow 成功而改变。
+
+## 当前阻塞与执行边界
+
+- 生成最终 B3 仍需要经来源验证的原始 stock `vendor_boot_b.img`，以及一份可访问的原始 Y7FDTDMP live-FDT capture 和与其 FDT SHA-256 匹配的实测 `CNTFRQ_EL0` JSON；随后才能由同一构建生成并登记 `vendor-boot`、`vendor-report`、`adt`，执行 `build_boot_payload_candidate.py --stage final`。
+- 现有 HANDOFF 已记录的 4PDA 固件小包附件直链尚未取得；Lenovo 官方完整 OTA 是后备来源，但不能把未经验证的 OTA 或模拟 FDT 当作输入。本轮未下载该大型 OTA，也未从历史摘要伪造/重建 FDT。
+- 因最终候选门禁尚未通过，本轮不执行 S4 `fastboot boot`。既有授权仅覆盖 B3 全部验收通过后的零分区写入临时启动；不包含任何分区写入、刷写、擦除或切槽操作。
+
+## 唯一主线
+
+先从本地设备采集/备份工作区恢复原始 stock vendor_boot 与 live-FDT/CNTFRQ 文件，校验来源、分区头、板型、长度和 SHA-256；再将三项缺失组件加入现有缓存，完成 final B3 构建与全部 host gates。只有这些证据齐全后，才进入已授权的 S4 零写入启动验证。
+
+---
+
 # 当前执行更新（2026-12-24 02:25 UTC / 10:25 +0800）
 
 > 本节优先于下方历史快照。下方记录只作为历史证据，不覆盖当前状态。
