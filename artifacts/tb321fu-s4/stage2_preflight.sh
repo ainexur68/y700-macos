@@ -108,7 +108,7 @@ if [ "$dev_count" -eq 1 ]; then
     if [ -s "$PSTORE_BEFORE/$safe" ]; then
       bytes=$(wc -c < "$PSTORE_BEFORE/$safe" | tr -d ' ')
       digest=$(sha256sum "$PSTORE_BEFORE/$safe" | awk '{print $1}')
-      printf '%s bytes=%s sha256=%s\\n' "$safe" "$bytes" "$digest" >> "$PSTORE_BEFORE/manifest.txt"
+      printf '%s bytes=%s sha256=%s\n' "$safe" "$bytes" "$digest" >> "$PSTORE_BEFORE/manifest.txt"
     else
       rm -f "$PSTORE_BEFORE/$safe"
     fi
