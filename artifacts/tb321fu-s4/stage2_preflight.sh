@@ -100,8 +100,12 @@ if [ "$dev_count" -eq 1 ]; then
   # Preserve pre-candidate pstore for stale-versus-new marker comparison.
   PSTORE_BEFORE="$RUN_DIR/pstore-before"
   mkdir -p "$PSTORE_BEFORE"
-  : > "$PSTORE_BEFORE/manifest.txt"
-  PSTORE_ENTRIES=$("$ADB" -s "$SERIAL" shell 'ls -1 /sys/fs/pstore' 2>/dev/null | clean || true)
+  printf 'snapshot_status=complete\n' > "$PSTORE_BEFORE/manifest.txt"
+  if ! "$ADB" -s "$SERIAL" shell 'ls -1 /sys/fs/pstore' > "$PSTORE_BEFORE/list.raw" 2>&1; then
+    log "phase2 | ABORT: cannot snapshot pre-candidate /sys/fs/pstore; device remains on Android"
+    exit 6
+  fi
+  PSTORE_ENTRIES=$(clean < "$PSTORE_BEFORE/list.raw")
   for entry in $PSTORE_ENTRIES; do
     safe=$(printf '%s' "$entry" | sed 's/[^A-Za-z0-9._-]/_/g')
     "$ADB" -s "$SERIAL" exec-out "cat /sys/fs/pstore/$entry" > "$PSTORE_BEFORE/$safe" 2>/dev/null || true
