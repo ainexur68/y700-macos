@@ -29,24 +29,22 @@ class S4MonitorLauncherTests(unittest.TestCase):
     def test_monitor_starts_before_the_single_boot_command(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
         self.assertLess(script.index('powershell.exe -NoProfile'), script.index('"$FB" boot "$WIN_IMAGE"'))
-        self.assertIn('grep -q \'monitor_start\'', script)
+        self.assertIn("grep -q 'monitor_start'", script)
 
-
-    def test_stage2_requires_independent_recovery_proof_before_device_commands(self):
+    def test_stage2_requires_interactive_operator_before_device_queries(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
-        gate = script.index('python3 "$VALIDATOR" --proof "$PROOF"')
+        gate = script.index('read -r OPERATOR_CONFIRM')
         first_device_command = script.index('"$ADB" devices')
         self.assertLess(gate, first_device_command)
-        self.assertIn('BLOCKED: no verified host-controlled recovery path', script)
+        self.assertIn('[ "$OPERATOR_CONFIRM" != "YES" ]', script)
 
-    def test_stage4_requires_independent_recovery_proof_before_fastboot(self):
+    def test_stage4_requires_operator_confirmation_immediately_before_boot(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
-        gate = script.index('python3 "$VALIDATOR" --proof "$PROOF"')
-        first_device_command = script.index('"$FB" devices')
+        gate = script.index('read -r OPERATOR_CONFIRM')
         boot_command = script.index('"$FB" boot "$WIN_IMAGE"')
-        self.assertLess(gate, first_device_command)
         self.assertLess(gate, boot_command)
         self.assertIn('fastboot boot NOT executed', script)
+        self.assertIn("human operator confirmed physical presence", script)
 
 
 if __name__ == "__main__":

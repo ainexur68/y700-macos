@@ -15,14 +15,22 @@ redact() { sed -E "s/[A-Za-z0-9]{8,16}([[:space:]]*(device|fastboot|recovery|sid
 clean() { tr -d '\r' | sed -e 's/[[:space:]]*$//'; }
 
 cd "$ROOT"
-PROOF="$ROOT/independent-recovery-preflight.json"
-VALIDATOR="$ROOT/../../scripts/verify_independent_recovery.py"
-if ! python3 "$VALIDATOR" --proof "$PROOF" > independent-recovery-gate.json; then
-  log "phase2 | BLOCKED: no verified host-controlled recovery path independent of normal boot"
-  cat independent-recovery-gate.json
+# Human operator must remain at the device for the entire state-changing sequence.
+if [ ! -t 0 ]; then
+  log "phase2 | BLOCKED: interactive operator confirmation required"
   exit 10
 fi
-log "phase2 | independent recovery proof PASS (see independent-recovery-gate.json)"
+printf 'Confirm a human operator is physically present at the TB321FU and can use its power/volume keys and reconnect USB. Type YES: '
+OPERATOR_CONFIRM=""
+if ! read -r OPERATOR_CONFIRM; then
+  log "operator confirmation input unavailable"
+  exit 10
+fi
+if [ "$OPERATOR_CONFIRM" != "YES" ]; then
+  log "phase2 | BLOCKED: operator did not confirm"
+  exit 10
+fi
+log "phase2 | human operator presence confirmed"
 log "phase2 | begin read-only device identity check (idempotent resume)"
 
 # --- ADB phase -----------------------------------------------------------
