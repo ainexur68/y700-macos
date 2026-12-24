@@ -52,6 +52,7 @@ class RecoveryControllerContractTests(unittest.TestCase):
         data["events"][4], data["events"][6] = data["events"][6], data["events"][4]
         for index, event in enumerate(data["events"]):
             event["sequence"] = index
+            event["elapsed_ms"] = index * 100
         with self.assertRaisesRegex(ValueError, "while USB is isolated"):
             validate_trace(data)
 
