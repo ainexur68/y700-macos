@@ -47,6 +47,10 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p 'test_b3_candidate_gates.py' -v
           python3 -m unittest discover -s tests -p 'test_project_live_fdt_adt.py' -v
+      - name: Test S5 candidate verifier
+        run: |
+          python3 -m py_compile scripts/verify_s5_candidate.py
+          python3 -m unittest discover -s tests -p 'test_s5_candidate_verifier.py' -v
       - name: Test B3 raw input artifact validation
         run: |
           python3 -m py_compile scripts/verify_b3_input_bundle.py
