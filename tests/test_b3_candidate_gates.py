@@ -200,17 +200,17 @@ class B3CandidateGateTests(unittest.TestCase):
 
         bad = dict(valid, mapping_complete=False)
         with self.assertRaises(SystemExit) as ctx:
-            candidate_builder.verify_prelink_report(kernel, bad)
+            candidate_builder.verify_prelink_report(kernel, bad, expected_kernelcache_sha256="b" * 64)
         self.assertIn("complete address mappings", str(ctx.exception))
 
         bad = dict(valid, stubbed={"_unsafe_symbol": "fallback"})
         with self.assertRaises(SystemExit) as ctx:
-            candidate_builder.verify_prelink_report(kernel, bad)
+            candidate_builder.verify_prelink_report(kernel, bad, expected_kernelcache_sha256="b" * 64)
         self.assertIn("stubbed symbols", str(ctx.exception))
 
         bad = dict(valid, loadable=True)
         with self.assertRaises(SystemExit) as ctx:
-            candidate_builder.verify_prelink_report(kernel, bad)
+            candidate_builder.verify_prelink_report(kernel, bad, expected_kernelcache_sha256="b" * 64)
         self.assertIn("loadability state changed", str(ctx.exception))
 
     def test_final_b3_gates_enforce_prelink_markers_and_a2(self) -> None:
