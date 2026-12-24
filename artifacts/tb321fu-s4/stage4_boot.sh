@@ -56,8 +56,8 @@ if [ "$fb_count" -ne 1 ]; then
 fi
 SERIAL=$(printf '%s\n' "$fb_now" | awk 'NF>=2 {print $1; exit}')
 # Start the host-side PnP/CDC monitor before the one permitted boot command.
-WIN_ROOT=$(wslpath -w "$ROOT" | tr -d '\\r')
-WIN_MONITOR=$(wslpath -w "$ROOT/monitor_cdc.ps1" | tr -d '\\r')
+WIN_ROOT=$(wslpath -w "$ROOT" | tr -d '\r')
+WIN_MONITOR=$(wslpath -w "$ROOT/monitor_cdc.ps1" | tr -d '\r')
 MONITOR_SECONDS=$((RUN_SECONDS + 120))
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$MONITOR_SECONDS" -OutDir "$WIN_ROOT" > "$ROOT/monitor-process.log" 2>&1 &
 MONITOR_PID=$!
