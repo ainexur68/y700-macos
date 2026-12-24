@@ -41,7 +41,7 @@ The XNU patch exposes the opt-in boot argument `tb321fu-early-reset=1|2`:
 - `1` requests PSCI SYSTEM_RESET immediately after the `postvm` marker.
 - `2` requests PSCI SYSTEM_RESET immediately after the `kprint` marker.
 
-Therefore the current B3 diagnostic candidate uses `tb321fu-early-reset=2` deliberately. If XNU reaches `kprint`, it requests a reset at that point; it does **not** continue to `launchd` or a macOS desktop. This is an early-entry/ramoops diagnostic, not a full macOS boot candidate and not a general recovery channel. A hang before the selected checkpoint still requires a person at the device; there is no automatic retry or external recovery controller.
+Therefore the current B3 diagnostic candidate uses `tb321fu-early-reset=2` deliberately. If XNU reaches `kprint`, it requests a reset at that point; it does **not** continue to `launchd` or a macOS desktop. The inline sequence uses `dsb sy`, PSCI function ID `0x84000009`, zeroed x1-x3, `smc #0`, then a non-returning `b .` loop. If firmware accepts SYSTEM_RESET, the device should reset; if the SMC returns instead, XNU remains in that loop. This is an early-entry/ramoops diagnostic, not a full macOS boot candidate and not a general recovery channel. A hang before the selected checkpoint, or a reset call that does not reset, still requires a person at the device; there is no automatic retry or external recovery controller.
 
 ## Evidence boundary
 
