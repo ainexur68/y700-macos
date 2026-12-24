@@ -1,3 +1,14 @@
+# 最新执行更新（2026-12-24 12:12 +0800）
+
+> 本节优先于下方历史快照。经用户明确授权，三项原厂输入的副本已提交到 GitHub（`inputs/b3/`）。
+
+- 起始基线：`main` HEAD `057b2d6d3f33dde7ecb1d0b06795ed1706b13b7c`（其 Preflight run `51506055095` 已 `completed / success`）。
+- 新增 Git 跟踪副本（原本地文件保留不动，仅复制）：`inputs/b3/stock-vendor_boot_b.img`（100,663,296 B，`90139c39…`）、`inputs/b3/tb321fu-live-r1.y7fdt`（1,023,761 B，`6d507a2e…`）、`inputs/b3/tb321fu-cntfrq-r1.json`（197 B，`d2cefdb0…`）；三项 SHA-256 与 9008 EDL 备份及 live-FDT/CNTFRQ 配对完全一致。
+- `inputs/` 与 `*.img` 仍在 `.gitignore` 中，本次仅对这三项显式 force-add；二进制进入 Git 是用户本次明确授权，原厂固件为厂商专有资产，仓库为公开仓库，需注意分发边界。
+- 下一步：让 B3 final workflow 直接从仓库 `inputs/b3/` 读取这三项（或由该内容生成 `tb321fu-b3-inputs` artifact），再执行 host-only 最终候选构建。
+
+---
+
 # 最新执行更新（2026-12-24 12:05 +0800）
 
 > 本节优先于下方历史快照。B3 final 所需的三项原厂输入已从本机找回并完成主机侧 fail-closed 校验。

@@ -8,7 +8,7 @@ B3 final 所需的三项原始输入已从本机设备备份与零写入 pstore 
 2. 原厂 live-FDT capture：`Y7FDTDMP v1` 封装，解包后 14 个启用 memory bank、8 核 MPIDR 拓扑有效。
 3. 与该 capture 严格配对的实测 `CNTFRQ_EL0=19200000` JSON：`fdt_sha256` 等于解包后 FDT 的 SHA-256。
 
-三项二进制输入均按仓库策略保留在 `.gitignore` 目录中，不提交进 Git；本提交记录其可复现来源、哈希配对与校验工具。
+三项二进制输入原按仓库策略保留在 `.gitignore` 目录中；经用户 2026-12-24 明确授权，其副本已复制并提交到 GitHub 的 `inputs/b3/`（文件名与 B3 artifact 契约一致，哈希与上表完全相同），本地原始文件保留不动。
 
 ## 找回的输入
 
@@ -42,4 +42,4 @@ python3 scripts/prepare_b3_local_inputs.py \
 
 ## 尚未完成
 
-GitHub Actions 的 `tb321fu-b3-inputs` artifact 仍需从包含上述三项文件的 workflow run 上传；随后才能以该 run ID 触发 `TB321FU B3 final candidate (host-only)`。不得把大型原厂固件二进制公开发布或提交进 Git。
+`inputs/b3/` 的仓库副本已可用于 Actions checkout，但当前 `TB321FU B3 final candidate (host-only)` 仍要求名为 `tb321fu-b3-inputs` 的 Actions artifact；需将 workflow 输入改为直接读取 `inputs/b3/`，或由包含上述三项的 run 上传该 artifact，随后才能触发最终候选构建。

@@ -1,0 +1,5 @@
+{
+  "cntfrq_el0_hz": 19200000,
+  "fdt_sha256": "92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7",
+  "source_pstore": "logs/livefdt-v2-r1-pstore-20261223T165546Z-43976-11608.raw"
+}
