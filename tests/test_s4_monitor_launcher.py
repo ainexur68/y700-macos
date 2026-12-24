@@ -29,7 +29,7 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertNotIn('rm -f "$ROOT/usb-monitor.log"', script)
 
     def test_stage2_and_stage4_are_bound_to_the_current_candidate(self):
-        expected = "72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee"
+        expected = "7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d"
         stage2 = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
         stage4 = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
         verifier = (ROOT / "artifacts/tb321fu-s4/verify_image.py").read_text(encoding="utf-8")
