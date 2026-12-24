@@ -67,7 +67,8 @@ jobs:
           command -v mcopy
           command -v mdir
           command -v mtype
-          make -C .work/edk2/BaseTools/Source/C -j"$(nproc)"
+          make -C .work/edk2/BaseTools/Source/C/Common -j"$(nproc)"
+          make -C .work/edk2/BaseTools/Source/C/TianoCompress -j"$(nproc)"
           test -x .work/edk2/BaseTools/Source/C/bin/TianoCompress
 
       - name: Validate component-cache selector
