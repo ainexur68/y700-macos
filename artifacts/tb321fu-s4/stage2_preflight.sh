@@ -21,7 +21,11 @@ if [ ! -t 0 ]; then
   exit 10
 fi
 printf 'Confirm a human operator is physically present at the TB321FU and can use its power/volume keys and reconnect USB. Type YES: '
-read -r OPERATOR_CONFIRM
+OPERATOR_CONFIRM=""
+if ! read -r OPERATOR_CONFIRM; then
+  log "operator confirmation input unavailable"
+  exit 10
+fi
 if [ "$OPERATOR_CONFIRM" != "YES" ]; then
   log "phase2 | BLOCKED: operator did not confirm"
   exit 10
