@@ -1,3 +1,31 @@
+# 最新执行更新（2026-12-24 14:55 +0800）— S4 启动器复核与恢复证据强化
+
+> 本节优先于下方历史快照。继续保持设备操作 BLOCKED；本轮仅修复仓库脚本、测试与规则，没有连接设备，也没有执行任何 ADB/Fastboot 命令。
+
+## 本轮新发现与修复
+
+- **Windows 路径破坏（已修复）**：`stage4_boot.sh` 原先对 `wslpath -w` 输出使用 `tr -d '\\\\r'`，会删除反斜杠和字母 `r`，破坏 Windows 路径，可能令 PowerShell 监测器无法启动。现统一改为只删除 CR 字符 `tr -d '\\r'`。
+- **监测器生命周期（已修复）**：S4 脚本新增 EXIT trap；若 fastboot 启动前后发生任何提前退出，会终止并 wait 回收监测器子进程，避免留下孤儿 PowerShell 进程。
+- **恢复证明结构（已强化）**：`scripts/verify_independent_recovery.py` 不再接受任意文本证据；要求主机采集 JSON，字段包括控制器 ID、TB321FU 设备实例 SHA-256 指纹、独立通道、触发方式、UTC 触发/恢复时间、通道对应的恢复状态、设备关联、实际触发/恢复观察和无分区写入确认；校验 proof 与 evidence 一致性、时间顺序、路径约束和 SHA-256。
+- **证据真实性边界（已写入 AGENTS.md 与 docs/RECOVERY.md）**：结构/哈希校验不能单独证明物理硬件通道真实存在。证据必须来自实际主机控制器预检并人工审阅，禁止编造 PASS JSON。当前没有可验证的独立通道实测记录，因此仍不能生成 PASS proof。
+- 新增 `tests/test_s4_monitor_launcher.py` 覆盖 Windows 路径转义、监测器提前退出清理、监测器先于唯一 fastboot boot 命令启动；恢复证明测试扩充至 8 项。
+
+## CI 记录
+
+- 旧版 Windows 路径转义测试首次运行失败（run `51530048487`）；定位为测试断言自身转义层级错误，不是 PowerShell parser 错误。已修正断言，提交 `b46d31d`。
+- 路径修复提交 `a0dcfb8` 的 Preflight run `51529919575`：SUCCESS。
+- 监测器生命周期提交 `20efa0f` 的 Preflight run `51530011163`：SUCCESS。
+- 结构化恢复证据提交 `fbf06f3` 的 run `51529946121` 失败，原因为当时尚未修正的路径测试断言；不是恢复校验器 8 项测试失败。新一轮 run `51530090666` 对 `b46d31d` 正在执行；后续 docs/harness 提交分别触发 `51530107663`、`51530131139`，当时排队。
+- Windows PowerShell parser 在上述 Preflight runs 中均成功。等待新一轮 Ubuntu Preflight 和 Windows parser 对最终 HEAD 完成后再认定本轮 CI 全绿。
+
+## 当前门槛与唯一下一步
+
+- `AGENTS.md` 明确规定：不得把设备自身启动后的 ADB/Fastboot/CDC/Android recovery/pstore/ramoops 当作唯一恢复通道；独立通道必须可由主机控制、实测、关联到目标设备并只读验证。
+- 当前恢复证明 validator 仅做结构和完整性校验，不能替代物理通道实测或人工证据审阅。
+- 新候选镜像仍未再次上机；S2/S3/S4 仍 NOT VERIFIED；设备 USB 离线状态未改变。
+- **唯一下一步**：继续完善主机侧恢复通道证据采集与静态验证；没有真实、可审阅的独立恢复通道证据之前，stage2/stage4 必须 BLOCKED，不得执行 `fastboot boot`。
+
+---
 # 最新执行更新（2026-12-24 14:00 +0800）— 无人值守恢复链整改
 
 > 本节优先于历史快照。已将独立恢复通道升级为仓库强制门槛，并修复主机侧 S4 监测脚本；**当前仍禁止再次无人值守上机**，因为尚无经验证的独立恢复通道证明文件，且目标设备 USB 离线状态未改变。
