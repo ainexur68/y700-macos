@@ -10,7 +10,7 @@ RUN_REL=$(cat "$ROOT/current-run-dir.txt" 2>/dev/null || true)
 case "$RUN_REL" in runs/*) ;; *) echo "BLOCKED: current-run-dir.txt missing or invalid" >&2; exit 10 ;; esac
 case "$RUN_REL" in *..*) echo "BLOCKED: invalid run directory" >&2; exit 10 ;; esac
 RUN_DIR="$ROOT/$RUN_REL"
-if [ ! -d "$RUN_DIR" ] || [ ! -s "$RUN_DIR/"$AUDIT"" ]; then
+if [ ! -d "$RUN_DIR" ] || [ ! -s "$RUN_DIR/pre-boot-audit.txt" ]; then
   echo "BLOCKED: matching stage2 run or pre-boot audit missing" >&2
   exit 10
 fi
@@ -27,7 +27,7 @@ EXPECTED_SIZE=40943616
 TIMELINE="$OUT_DIR/device-state-timeline.log"
 BOOTLOG="$OUT_DIR/fastboot-boot.log"
 PSTORE_DIR="$OUT_DIR/pstore-after"
-AUDIT="$RUN_DIR/"$AUDIT""
+AUDIT="$RUN_DIR/pre-boot-audit.txt"
 RUN_SECONDS=${RUN_SECONDS:-900}
 
 now() { date -u +%FT%TZ; }
@@ -131,7 +131,7 @@ MONITOR_READY=0
 for _ in $(seq 1 30); do
   if ! kill -0 "$MONITOR_PID" 2>/dev/null; then
     log "phase4 | BLOCKED: CDC/PnP monitor exited before boot; no device command issued"
-    cat "$ROOT/monitor-process.log" >> "$LOGF" 2>/dev/null || true
+    cat "$OUT_DIR/monitor-process.log" >> "$LOGF" 2>/dev/null || true
     exit 11
   fi
   if grep -q 'monitor_start' "$ROOT/usb-monitor.log" 2>/dev/null; then
