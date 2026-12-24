@@ -16,12 +16,12 @@ on:
       component_cache_run_id:
         description: Successful reusable component-cache run
         required: true
-        default: "51491458692"
+        default: "51555953363"
         type: string
       component_cache_artifact_name:
         description: Reusable UEFI, prelinked XNU and Data seed cache artifact
         required: true
-        default: tb321fu-b3-component-cache-51491458692
+        default: tb321fu-b3-component-cache-51555953363
         type: string
 
 permissions:
@@ -74,7 +74,7 @@ jobs:
 
       - name: Validate component-cache selector
         env:
-          CACHE_RUN_ID: ${{ inputs.component_cache_run_id || '51491458692' }}
+          CACHE_RUN_ID: ${{ inputs.component_cache_run_id || '51555953363' }}
         run: |
           set -euo pipefail
           [[ "$CACHE_RUN_ID" =~ ^[0-9]+$ ]]
@@ -82,10 +82,10 @@ jobs:
       - name: Download verified base component cache
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          name: ${{ inputs.component_cache_artifact_name || 'tb321fu-b3-component-cache-51491458692' }}
+          name: ${{ inputs.component_cache_artifact_name || 'tb321fu-b3-component-cache-51555953363' }}
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
-          run-id: ${{ inputs.component_cache_run_id || '51491458692' }}
+          run-id: ${{ inputs.component_cache_run_id || '51555953363' }}
           path: .work/components
 
       - name: Assemble input bundle from pinned repository copies
