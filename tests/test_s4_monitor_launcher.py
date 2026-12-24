@@ -1,3 +1,4 @@
+import ast
 import subprocess
 import unittest
 from pathlib import Path
@@ -67,6 +68,15 @@ class S4MonitorLauncherTests(unittest.TestCase):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
         self.assertLess(script.index('powershell.exe -NoProfile'), script.index('"$FB" boot "$WIN_IMAGE"'))
         self.assertIn("grep -q 'monitor_start'", script)
+
+    def test_s4_python_scripts_parse(self):
+        for relative in (
+            "artifacts/tb321fu-s4/fetch_artifact.py",
+            "artifacts/tb321fu-s4/verify_image.py",
+            "artifacts/tb321fu-s4/verify_next_candidate.py",
+        ):
+            source = (ROOT / relative).read_text(encoding="utf-8")
+            ast.parse(source, filename=relative)
 
     def test_stage2_and_stage4_shell_syntax(self):
         for relative in (
