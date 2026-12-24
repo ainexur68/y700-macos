@@ -3,12 +3,12 @@
 # and read-only evidence collection. Never runs flash/erase/set-active/GPT writes.
 # Never automatically reboots the device.
 set -uo pipefail
-ROOT=/home/k/01-code/y700-macos/artifacts/tb321fu-s4
-ADB=/mnt/g/dev-tools/platform-tools/adb.exe
-FB=/mnt/g/dev-tools/platform-tools/fastboot.exe
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+ADB="${ADB:-/mnt/g/dev-tools/platform-tools/adb.exe}"
+FB="${FB:-/mnt/g/dev-tools/platform-tools/fastboot.exe}"
 LOGF="$ROOT/operations.log"
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
-EXPECTED_SHA=76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759
+EXPECTED_SHA=72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee
 EXPECTED_SIZE=40943616
 TIMELINE="$ROOT/device-state-timeline.log"
 BOOTLOG="$ROOT/fastboot-boot.log"
@@ -48,8 +48,27 @@ if [ "$SIZE" != "$EXPECTED_SIZE" ] || [ "$SHA" != "$EXPECTED_SHA" ]; then
   log "phase4 | ABORT: image integrity mismatch size=$SIZE sha=$SHA"
   exit 1
 fi
-if ! grep -q 'audit_result=PASS' pre-boot-audit.txt; then
-  log "phase4 | ABORT: pre-boot audit not PASS"
+if ! python3 - "$ROOT/image-verification.json" "$SHA" "$SIZE" <<'PY'
+import json, sys
+from pathlib import Path
+try:
+    d=json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    ok=(d.get("all_pass") is True and d.get("actual_sha256")==sys.argv[2]
+        and int(d.get("actual_size",-1))==int(sys.argv[3])
+        and d.get("candidate_purpose")=="early-entry-diagnostic"
+        and d.get("macos_userspace_boot_expected") is False)
+    raise SystemExit(0 if ok else 1)
+except Exception:
+    raise SystemExit(1)
+PY
+then
+  log "phase4 | ABORT: current candidate independent image-verification.json missing, stale, or failed"
+  exit 1
+fi
+if ! grep -q '^audit_result=PASS' pre-boot-audit.txt \
+   || ! grep -Fxq "image_sha256=$SHA" pre-boot-audit.txt \
+   || ! grep -Fxq "image_size_bytes=$SIZE" pre-boot-audit.txt; then
+  log "phase4 | ABORT: pre-boot audit missing PASS or bound to a different image"
   exit 1
 fi
 fb_now=$("$FB" devices 2>/dev/null | clean)
@@ -59,6 +78,32 @@ if [ "$fb_count" -ne 1 ]; then
   exit 2
 fi
 SERIAL=$(printf '%s\n' "$fb_now" | awk 'NF>=2 {print $1; exit}')
+FB_ALL=$("$FB" -s "$SERIAL" getvar all 2>&1 || true)
+fb_getvar() {
+  local key="$1"
+  printf '%s\n' "$FB_ALL" | awk -v key="$key" '
+    tolower($0) ~ tolower(key) ":" {
+      sub(/^.*:[[:space:]]*/, "")
+      print
+      exit
+    }' | clean
+}
+PRODUCT=$(fb_getvar product)
+MODELNAME=$(fb_getvar modelname)
+SLOT_RAW=$(fb_getvar current-slot)
+UNLOCKED=$(fb_getvar unlocked)
+SLOT_NORM=$(printf '%s' "$SLOT_RAW" | sed 's/^_//')
+if [ "$PRODUCT" != "kirby" ] || [ "$MODELNAME" != "TB321FU" ] || [ "$UNLOCKED" != "yes" ] \
+   || [[ "$SLOT_NORM" != "a" && "$SLOT_NORM" != "b" ]]; then
+  log "phase4 | ABORT: live Fastboot identity/state invalid product=$PRODUCT model=$MODELNAME slot=$SLOT_NORM unlocked=$UNLOCKED"
+  exit 2
+fi
+for expected in "product=$PRODUCT" "modelname=$MODELNAME" "unlocked=$UNLOCKED" "current_slot=$SLOT_NORM"; do
+  if ! grep -Fxq "$expected" pre-boot-audit.txt; then
+    log "phase4 | ABORT: pre-boot audit does not match current Fastboot state ($expected)"
+    exit 2
+  fi
+done
 # Start the host-side PnP/CDC monitor before the one permitted boot command.
 WIN_ROOT=$(wslpath -w "$ROOT" | tr -d '\r')
 WIN_MONITOR=$(wslpath -w "$ROOT/monitor_cdc.ps1" | tr -d '\r')
@@ -137,7 +182,12 @@ capture_pstore_once() {
     "$ADB" -s "$SERIAL" exec-out "cat /sys/fs/pstore/$e" > "$out" 2>/dev/null || true
     local sz
     sz=$(wc -c < "$out" | tr -d ' ')
-    if [ "$sz" -eq 0 ]; then rm -f "$out"; fi
+    if [ "$sz" -eq 0 ]; then
+      rm -f "$out"
+    elif [ -f "$ROOT/pstore-before/$e" ] && cmp -s "$ROOT/pstore-before/$e" "$out"; then
+      # Identical pre-boot pstore content is stale evidence, not a post-candidate marker.
+      rm -f "$out"
+    fi
   done
   local total
   total=$(find "$PSTORE_DIR" -name "${tag}__*.raw" -printf '%s\n' 2>/dev/null | awk '{s+=$1} END {print s+0}')
@@ -218,8 +268,15 @@ fi
 if [ ! -s fastboot-after.txt ] && [ "$FB_RESEEN" -eq 1 ]; then
   "$FB" -s "$SERIAL" getvar all 2>&1 | redact > fastboot-after.txt
 fi
+XNU_KPRINT_MARKER=NOT_FOUND
+if find "$PSTORE_DIR" -type f -name '*.raw' -size +0c \
+   -exec grep -aFq 'XNUMARK1 v2 stage=kprint' {} \; -print -quit | grep -q .; then
+  XNU_KPRINT_MARKER=FOUND
+fi
 {
   echo "# $(now) stage4 summary"
+  echo "candidate_purpose=early-entry-diagnostic"
+  echo "macos_userspace_boot_expected=false"
   echo "image_sha256=$SHA"
   echo "image_size_bytes=$SIZE"
   echo "fastboot_boot_rc=$RC"
@@ -227,6 +284,7 @@ fi
   echo "fastboot_reseen=$FB_RESEEN"
   echo "android_boot_completed=$BOOT_COMPLETED"
   echo "pstore_captured=$PSTORE_CAPTURED"
+  echo "xnu_kprint_marker=$XNU_KPRINT_MARKER"
   echo "slot_after=$SLOT_AFTER"
   echo "device_operations=fastboot boot only; no flash/erase/set-active/partition writes"
 } > stage4-summary.txt
@@ -255,6 +313,6 @@ else
   MONITOR_STATUS=PASS
 fi
 echo "cdc_pnp_monitor=$MONITOR_STATUS" >> stage4-summary.txt
-log "phase4 | done rc=$RC adb_seen=$ADB_SEEN fb_reseen=$FB_RESEEN boot_completed=$BOOT_COMPLETED pstore=$PSTORE_CAPTURED slot_after=$SLOT_AFTER cdc_pnp_monitor=$MONITOR_STATUS"
+log "phase4 | done rc=$RC adb_seen=$ADB_SEEN fb_reseen=$FB_RESEEN boot_completed=$BOOT_COMPLETED pstore=$PSTORE_CAPTURED kprint=$XNU_KPRINT_MARKER slot_after=$SLOT_AFTER cdc_pnp_monitor=$MONITOR_STATUS"
 cat stage4-summary.txt
-[ "$MONITOR_STATUS" = "PASS" ]
+[ "$MONITOR_STATUS" = "PASS" ] && [ "$XNU_KPRINT_MARKER" = "FOUND" ]
