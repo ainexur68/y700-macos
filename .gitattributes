@@ -1,5 +1,8 @@
 * text=auto
 
+# Verified B3 inputs must remain byte-exact on every checkout platform
+inputs/b3/* -text
+
 *.sh text eol=lf
 *.bash text eol=lf
 *.py text eol=lf
