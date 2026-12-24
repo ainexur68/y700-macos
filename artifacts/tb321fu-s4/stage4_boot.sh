@@ -40,7 +40,8 @@ log "phase4 | independent recovery proof PASS"
 # Start the host-side PnP/CDC monitor before the one permitted boot command.
 WIN_ROOT=$(wslpath -w "$ROOT" | tr -d '\\r')
 WIN_MONITOR=$(wslpath -w "$ROOT/monitor_cdc.ps1" | tr -d '\\r')
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$RUN_SECONDS" -OutDir "$WIN_ROOT" > "$ROOT/monitor-process.log" 2>&1 &
+MONITOR_SECONDS=$((RUN_SECONDS + 120))
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$MONITOR_SECONDS" -OutDir "$WIN_ROOT" > "$ROOT/monitor-process.log" 2>&1 &
 MONITOR_PID=$!
 MONITOR_READY=0
 for _ in $(seq 1 30); do
@@ -215,7 +216,7 @@ fi
 # polling is not a substitute for PnP/CDC coverage.
 wait "$MONITOR_PID"
 MONITOR_RC=$?
-MONITOR_OK=$(python3 - "$ROOT/cdc-meta.json" "$RUN_SECONDS" <<'PY'
+MONITOR_OK=$(python3 - "$ROOT/cdc-meta.json" "$MONITOR_SECONDS" <<'PY'
 import json, sys
 from pathlib import Path
 p=Path(sys.argv[1])
