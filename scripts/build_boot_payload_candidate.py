@@ -478,6 +478,38 @@ def verify_prelink_report(kernel_bytes: bytes, prelink_report: dict,
     }
 
 
+def repo_head_commit() -> str | None:
+    """Return the repository commit being built, or None when unavailable."""
+    env = os.environ.get('GITHUB_SHA', '').strip().lower()
+    if len(env) == 40 and all(c in '0123456789abcdef' for c in env):
+        return env
+    try:
+        out = subprocess.check_output(
+            ['git', '-C', str(ROOT), 'rev-parse', 'HEAD'],
+            text=True, stderr=subprocess.DEVNULL).strip().lower()
+    except Exception:
+        return None
+    return out if len(out) == 40 and all(c in '0123456789abcdef' for c in out) else None
+
+
+def verify_final_kernel_source(bundle_components: dict, current_source: str | None) -> dict:
+    """Bind the final candidate kernel provenance to the current repository commit."""
+    require(isinstance(current_source, str) and len(current_source) == 40,
+            'final candidate cannot determine the current repository commit for kernel provenance')
+    metadata = (bundle_components.get('kernel') or {}).get('metadata') or {}
+    kernel_source = str(metadata.get('source_commit') or '').strip().lower()
+    require(bool(kernel_source),
+            'final candidate kernel component is missing source_commit provenance')
+    require(kernel_source == current_source,
+            f'final candidate kernel source_commit {kernel_source} is stale relative to current '
+            f'repository commit {current_source}; rebuild the prelink kernel at the current commit first')
+    return {
+        'kernel_source_commit': kernel_source,
+        'current_source_commit': current_source,
+        'kernel_source_matches_repo': True,
+    }
+
+
 def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict) -> dict:
     """Enforce A2, B1/B2, and prelinked-kernel gates before emitting a B3 final candidate."""
     if len(kernel_bytes) < 32:
@@ -652,10 +684,12 @@ def main() -> int:
                              args.expected_adt_sha256, expected_seed_sha256)
     final_gates = None
     if args.stage == 'final':
-        require(prelink_validation is not None,
+        require(prelink_validation is not None and bundle is not None,
                 'final B3 stage requires the SHA-bound kernel-report component')
         final_gates = verify_final_b3_gates(args.kernel.read_bytes(), args.adt.read_bytes(), report)
         final_gates['prelink_report'] = prelink_validation
+        final_gates['kernel_source_binding'] = verify_final_kernel_source(
+            bundle_components, repo_head_commit())
     manifest = {
         'schema_version': 1,
         'stage': 'stage2c-r1-provisional-candidate',

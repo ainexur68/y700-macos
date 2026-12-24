@@ -315,6 +315,28 @@ class B3CandidateGateTests(unittest.TestCase):
             )
         self.assertIn("exceed DarwinBoot budget", str(ctx.exception))
 
+    def test_final_kernel_source_commit_must_match_current_repo_commit(self) -> None:
+        current = "a" * 40
+        components = {"kernel": {"metadata": {"source_commit": current}}}
+        result = candidate_builder.verify_final_kernel_source(components, current)
+        self.assertEqual(result["kernel_source_commit"], current)
+        self.assertEqual(result["current_source_commit"], current)
+        self.assertIs(result["kernel_source_matches_repo"], True)
+
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_kernel_source(components, "b" * 40)
+        self.assertIn("stale relative to current repository commit", str(ctx.exception))
+
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_kernel_source({"kernel": {"metadata": {}}}, current)
+        self.assertIn("missing source_commit provenance", str(ctx.exception))
+
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_kernel_source(components, None)
+        self.assertIn("cannot determine the current repository commit", str(ctx.exception))
+
+        self.assertEqual(len(candidate_builder.repo_head_commit() or ""), 40)
+
     def test_s5_manifest_declarations_disable_early_reset_and_expect_progression(self) -> None:
         declarations = candidate_builder.s5_progression_manifest_declarations()
         self.assertEqual(declarations["stage"], "s5-early-init-progression-candidate")
