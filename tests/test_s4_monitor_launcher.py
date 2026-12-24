@@ -54,6 +54,7 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertIn('"$RUN_DIR/pstore-before/$e"', script)
         self.assertIn('XNUMARK1 v2 stage=kprint', script)
         self.assertIn('XNU_KPRINT_MARKER=FOUND', script)
+        self.assertIn('if [ "$total" -gt 0 ]; then', script)
 
     def test_stage2_preserves_immutable_per_run_evidence(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
