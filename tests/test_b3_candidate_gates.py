@@ -195,7 +195,7 @@ class B3CandidateGateTests(unittest.TestCase):
 
         bad = dict(valid, candidate_sha256="0" * 64)
         with self.assertRaises(SystemExit) as ctx:
-            candidate_builder.verify_prelink_report(kernel, bad)
+            candidate_builder.verify_prelink_report(kernel, bad, expected_kernelcache_sha256="b" * 64)
         self.assertIn("SHA-256 differs", str(ctx.exception))
 
         bad = dict(valid, mapping_complete=False)
