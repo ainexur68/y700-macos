@@ -69,6 +69,8 @@ SERIAL=$(printf '%s\n' "$fb_now" | awk 'NF>=2 {print $1; exit}')
 WIN_ROOT=$(wslpath -w "$ROOT" | tr -d '\r')
 WIN_MONITOR=$(wslpath -w "$ROOT/monitor_cdc.ps1" | tr -d '\r')
 MONITOR_SECONDS=$((RUN_SECONDS + 120))
+# Remove stale evidence so monitor_start can only come from this run.
+rm -f "$ROOT/usb-monitor.log" "$ROOT/cdc-meta.json" "$ROOT/cdc.log" "$ROOT/monitor-process.log"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$MONITOR_SECONDS" -OutDir "$WIN_ROOT" > "$ROOT/monitor-process.log" 2>&1 &
 MONITOR_PID=$!
 MONITOR_READY=0
