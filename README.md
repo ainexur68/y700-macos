@@ -8,7 +8,7 @@
 
 - **启动链路**：设备固件/UEFI → UniXNU 启动环境 → DarwinBoot → XNU。
 - **平台适配**：围绕 SM8650、Adreno 750、TB321FU 设备树、内存布局、显示、输入、存储与电源管理开展板级适配。
-- **阶段目标**：先取得 DarwinBoot 执行、XNU 入口和 early-init 的可复核证据，再逐步推进 GPU、显示、触控、无线、音频及其他外设。
+- **阶段目标**：先取得 DarwinBoot 执行、XNU 入口和 early-init 的可复核证据，再逐步推进 macOS 用户空间与硬件支持。
 - **系统策略**：以可回退的 Android/macOS 双系统为长期方向；不把启动成功等同于完整硬件支持。
 
 ## 技术来源
@@ -21,31 +21,22 @@
 - [tb321fu-linux](https://github.com/GUF296/tb321fu-linux) — TB321FU Linux 设备资料。
 - [armada-tb321fu](https://github.com/enij90/armada-tb321fu) — TB321FU 设备树及外设资料。
 
-## 开发状态
-
-项目阶段进度、实机证据、已完成事项与阻塞项均属于动态信息，统一维护在 [HANDOFF.md](HANDOFF.md)；本 README 只介绍项目本身，不作为当前执行状态或任务分配依据。
-
 ## 文档导航
 
 | 文档 | 内容 |
 |---|---|
-| [HANDOFF.md](HANDOFF.md) | 当前状态快照、证据边界、交接信息 |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | 项目阶段目标与验收门槛 |
-| [docs/ARCHITECTURE_REVIEW_2026-12-23.md](docs/ARCHITECTURE_REVIEW_2026-12-23.md) | 三层研究横向评审、架构裁决与 P0 风险 |
-| [docs/engineering/IMPLEMENTATION_BACKLOG.md](docs/engineering/IMPLEMENTATION_BACKLOG.md) | 任务清单、依赖、验收与停止条件 |
-| [docs/engineering/FDT_CAPTURE.md](docs/engineering/FDT_CAPTURE.md) | 无损 live-FDT 采集、完整性校验与内存图谱解析 |
-| [docs/engineering/PSCI_RESET_ABI.md](docs/engineering/PSCI_RESET_ABI.md) | UEFI / BootShim / XNU reset SMC 参数与持久化屏障审计 |
-| [port/tb321fu/profiles/xnu-early-minimal/README.md](port/tb321fu/profiles/xnu-early-minimal/README.md) | 首次 XNU 进入的 headless 最小内核配置 |
-| [docs/engineering/XNU_EARLY_BOOT_INVENTORY.md](docs/engineering/XNU_EARLY_BOOT_INVENTORY.md) | XNU patch group、早期标记覆盖与构建证据边界 |
-| [docs/AGENT_EXECUTION_PLAN.md](docs/AGENT_EXECUTION_PLAN.md) | 当前技术任务与执行顺序 |
-| [docs/XNU_EARLY_TEST_PLAN.md](docs/XNU_EARLY_TEST_PLAN.md) | DarwinBoot/XNU 早期启动验证方案 |
-| [docs/REFERENCE_PROJECT_COMPARISON.md](docs/REFERENCE_PROJECT_COMPARISON.md) | 参考项目技术差异与可复用性审查 |
-| [docs/RECOVERY.md](docs/RECOVERY.md) | 设备备份、回退和救砖资料 |
-| [docs/COMPONENT_ARTIFACTS.md](docs/COMPONENT_ARTIFACTS.md) | UEFI/XNU/macOS 组件分离、哈希清单、本地缓存与 staging |
-| [AGENTS.md](AGENTS.md) | 自动化 Agent 的强制工作规则 |
+| [HANDOFF.md](HANDOFF.md) | 当前已证实状态、证据、阻塞与最近下一步 |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | 项目阶段目标与里程碑 |
+| [docs/specs/](docs/specs/) | Spec 驱动任务：需求、设计、任务与验收 |
+| [docs/VALIDATION_MATRIX.md](docs/VALIDATION_MATRIX.md) | S0–S5 证据等级 |
+| [docs/DEVELOPMENT_PRINCIPLES.md](docs/DEVELOPMENT_PRINCIPLES.md) | 平台架构与开发技术原则 |
+| [docs/ARCHITECTURE_REVIEW_2026-12-23.md](docs/ARCHITECTURE_REVIEW_2026-12-23.md) | 架构评审与 P0 风险 |
+| [docs/engineering/](docs/engineering/) | 硬件与工程专题资料 |
+| [docs/RECOVERY.md](docs/RECOVERY.md) | 设备恢复资料 |
+| [AGENTS.md](AGENTS.md) | Agent 执行与安全规则 |
 
 ## 项目边界
 
 - 只将 TB321FU 的直接实机日志作为 TB321FU 设备行为证据；上游代码、参考设备和 CI 结果不能替代实机验证。
-- 当前默认保持零分区写入。设备探测、重启、临时启动及任何写入均受独立授权约束，详见 [AGENTS.md](AGENTS.md) 与 [docs/RECOVERY.md](docs/RECOVERY.md)。
+- 当前默认保持零分区写入。设备状态改变必须遵守 [AGENTS.md](AGENTS.md) 的授权与现场监督要求。
 - 不在仓库提交设备唯一标识、凭证、私有备份或大型私有固件资产。
