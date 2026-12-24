@@ -7,6 +7,7 @@ on:
       - '.github/workflows/b3-component-cache.yml'
       - 'port/tb321fu/tools/component_bundle.py'
       - 'port/tb321fu/tools/ci_firmware.py'
+      - 'scripts/build_boot_payload_candidate.py'
   workflow_dispatch:
 
 permissions:
