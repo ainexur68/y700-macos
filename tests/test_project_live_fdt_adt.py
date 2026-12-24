@@ -108,6 +108,29 @@ class ProjectLiveFdtAdtTests(unittest.TestCase):
             )
             self.assertGreater(len(adt), 4096)
             self.assertTrue(report["verify_adt"]["passed"])
+            memory_contract = report["verify_adt"]["memory_contract"]
+            self.assertTrue(memory_contract["passed"])
+            self.assertEqual(memory_contract["dram_base"], "0x8c0000000")
+            self.assertEqual(memory_contract["dram_size"], "0x240000000")
+            self.assertEqual(memory_contract["darwinboot_memory_size"], "0x140000000")
+            self.assertEqual(memory_contract["excluded_ranges_slots_bytes"], 64 * 16)
+            self.assertEqual(memory_contract["outside_ranges_slots_bytes"], 64 * 16)
+            self.assertEqual(memory_contract["outside_reserved_count"], 2)
+            self.assertTrue(memory_contract["packed_data_ramdisk"])
+            wrong_memory = projector.inspect_verify_adt(
+                adt,
+                expected_memory_contract={
+                    "dram_base": 0x8C0000000,
+                    "dram_size": 0x240000000,
+                    "darwinboot_memory_size": 0x20000000,
+                    "excluded_ranges_slots": 64,
+                    "outside_ranges_slots": 64,
+                    "outside_reserved": [(0xA6100000, 0xF00000), (0xD0000000, 0x10000)],
+                    "packed_data_ramdisk": True,
+                },
+            )
+            self.assertFalse(wrong_memory["passed"])
+            self.assertTrue(any("darwinboot-memory-size" in failure for failure in wrong_memory["failures"]))
             self.assertEqual(report["projected_dram_window"]["dram_base"], "0x8c0000000")
             self.assertEqual(report["projected_dram_window"]["dram_size"], "0x240000000")
             self.assertEqual(len(report["coalesced_contiguous_spans"]), 3)
