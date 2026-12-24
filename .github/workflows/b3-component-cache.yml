@@ -109,6 +109,9 @@ jobs:
           IFS='|' read -r UEFI_RUN_ID UEFI_ARTIFACT_NAME UEFI_ARTIFACT_ID UEFI_SOURCE_COMMIT <<<"$uefi"
           IFS='|' read -r PRELINK_RUN_ID PRELINK_ARTIFACT_NAME PRELINK_ARTIFACT_ID PRELINK_SOURCE_COMMIT <<<"$prelink"
           IFS='|' read -r SEED_RUN_ID SEED_ARTIFACT_NAME SEED_ARTIFACT_ID SEED_SOURCE_COMMIT <<<"$seed"
+          export UEFI_RUN_ID UEFI_ARTIFACT_NAME UEFI_SOURCE_COMMIT
+          export PRELINK_RUN_ID PRELINK_ARTIFACT_NAME PRELINK_SOURCE_COMMIT
+          export SEED_RUN_ID SEED_ARTIFACT_NAME SEED_SOURCE_COMMIT
 
           {
             echo "uefi_run_id=$UEFI_RUN_ID"
@@ -209,6 +212,8 @@ jobs:
           native_input = json.loads((prelink_root / "native-input.json").read_text())
           prelink_lock = json.loads((prelink_root / "upstream.lock.json").read_text())
           assert prelink_build["stage"] == "prelinked"
+          assert prelink_build["source_commit"] == repo_lock["unixnu"]["commit"]
+          assert prelink_lock == repo_lock
           assert prelink_build["profile"] == profile
           assert prelink_build["bytes"] == len(kernel_bytes)
           assert prelink_build["sha256"] == sha(kernel_bytes)
@@ -238,6 +243,7 @@ jobs:
           assert seed_meta["seed_sha256"] == sha(seed_bytes)
           assert seed_meta["format"] == "DBRDISK1 packed"
           assert seed_meta["data_gib"] == 120
+          assert seed_lock == repo_lock
           assert seed_lock["os_profile"] == profile
           assert seed_lock["kernelcache_sha256"] == repo_lock["kernelcache_sha256"]
           assert seed_lock["unixnu"]["commit"] == repo_lock["unixnu"]["commit"]
