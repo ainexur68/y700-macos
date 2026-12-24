@@ -14,6 +14,8 @@ redact() { sed -E "s/[A-Za-z0-9]{8,16}([[:space:]]*(device|fastboot|recovery|sid
 clean() { tr -d '\r' | sed -e 's/[[:space:]]*$//'; }
 
 RUN_TAG=$(date -u +%Y%m%dT%H%M%SZ)
+# Invalidate any previous successful-run pointer before beginning a new attempt.
+printf 'PREFLIGHT_IN_PROGRESS %s\\n' "$RUN_TAG" > "$ROOT/current-run-dir.txt"
 RUN_DIR="$ROOT/runs/$RUN_TAG"
 mkdir -p "$ROOT/runs"
 mkdir "$RUN_DIR" || { echo "BLOCKED: run directory already exists" >&2; exit 10; }
