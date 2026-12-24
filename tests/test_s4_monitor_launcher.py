@@ -11,8 +11,8 @@ class S4MonitorLauncherTests(unittest.TestCase):
         lines = [line for line in script.splitlines() if "wslpath -w" in line]
         self.assertEqual(len(lines), 3)
         for line in lines:
-            self.assertIn(r"tr -d '\\r'", line)
-            self.assertNotIn(r"tr -d '\\\\r'", line)
+            self.assertIn(r"tr -d '\r'", line)
+            self.assertNotIn(r"tr -d '\\r'", line)
 
     def test_monitor_is_reaped_on_early_exit(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
