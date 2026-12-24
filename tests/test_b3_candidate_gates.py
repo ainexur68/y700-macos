@@ -177,12 +177,21 @@ class B3CandidateGateTests(unittest.TestCase):
             "stub_symbol": None,
             "runtime_qualified": False,
             "loadable": False,
+            "missing_address_space": "output collection",
+            "reference_sha256": None,
+            "inputs": {"kernelcache_sha256": "b" * 64, "native_sha256": "c" * 64},
         }
-        result = candidate_builder.verify_prelink_report(kernel, valid, "a" * 64)
+        result = candidate_builder.verify_prelink_report(kernel, valid, "a" * 64, "b" * 64)
         self.assertEqual(result["kernel_sha256"], candidate_builder.sha256(kernel))
         self.assertTrue(result["mapping_complete"])
         self.assertFalse(result["runtime_qualified"])
         self.assertFalse(result["loadable"])
+        self.assertEqual(result["kernelcache_sha256"], "b" * 64)
+        self.assertEqual(result["missing_address_space"], "output collection")
+
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_prelink_report(kernel, valid, "a" * 64, "d" * 64)
+        self.assertIn("kernelcache SHA-256", str(ctx.exception))
 
         bad = dict(valid, candidate_sha256="0" * 64)
         with self.assertRaises(SystemExit) as ctx:
