@@ -42,7 +42,7 @@
 /mnt/g/dev-tools/platform-tools/fastboot.exe boot <test-boot.img> < /dev/null
 ```
 
-- **无人值守测试限制（以 AGENTS.md 最新 §4 为准）**：长按电源键是人工紧急恢复手段；目标固件内有界 PSCI SYSTEM_RESET 只是第一层自恢复。两者都不能替代独立于目标正常启动链的主机控制恢复通道。执行无人值守 `fastboot boot` 前，必须提供并通过 `artifacts/tb321fu-s4/independent-recovery-preflight.json`，证明已验证的外部电源/硬件复位、Qualcomm BootROM EDL 或 UART/JTAG 等独立通道确实可控、设备身份已确认且只读。ADB、Fastboot、USB CDC、Android recovery、pstore/ramoops 不满足独立恢复门槛；证明缺失或无效时必须 BLOCKED。
+- **无人值守测试限制（以 AGENTS.md 最新 §4 为准）**：长按电源键是人工紧急恢复手段；目标固件内有界 PSCI SYSTEM_RESET 只是第一层自恢复。两者都不能替代独立于目标正常启动链的主机控制恢复通道。执行无人值守 `fastboot boot` 前，必须提供并通过 `artifacts/tb321fu-s4/independent-recovery-preflight.json`，并附带同目录下由主机控制器实际采集的结构化 JSON 证据。证据必须记录控制器 ID、设备实例 SHA-256 指纹、触发方式、UTC 触发/恢复时间、与 TB321FU 的设备关联、实际恢复状态，以及明确的无分区写入确认；证据内容必须与 proof 字段逐项一致并通过 SHA-256 校验。校验器只验证证据结构、一致性和完整性，**不能仅凭自述 JSON 证明物理硬件通道真实可用**；必须先完成真实只读预检并人工审阅原始主机记录，严禁伪造 PASS。ADB、Fastboot、USB CDC、Android recovery、pstore/ramoops 不满足独立恢复门槛；证明缺失或无效时必须 BLOCKED。
 
 ### 第二层：A/B 双槽位隔离回退
 如果要进行需要写入分区的测试，**只操作一个备用槽位（例如先保留 `a` 槽位为完整原厂 Android，仅在 `b` 槽位做实验）**：
