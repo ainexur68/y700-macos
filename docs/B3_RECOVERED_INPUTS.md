@@ -40,6 +40,6 @@ python3 scripts/prepare_b3_local_inputs.py \
 
 `prepare_b3_local_inputs.py` 会校验 EDL 备份条目、v4/4096 头、live-FDT 拓扑与 CNTFRQ 配对，复制生成 `input-manifest.json`，并调用 `scripts/verify_b3_input_bundle.py` 输出完整校验报告。生成的 `.work/b3-inputs/` 即 `docs/B3_FINAL_INPUT_ARTIFACT.md` 定义的 `tb321fu-b3-inputs` artifact 内容。
 
-## 尚未完成
+## 后续构建状态（2026-12-24）
 
-`inputs/b3/` 的仓库副本已可用于 Actions checkout，但当前 `TB321FU B3 final candidate (host-only)` 仍要求名为 `tb321fu-b3-inputs` 的 Actions artifact；需将 workflow 输入改为直接读取 `inputs/b3/`，或由包含上述三项的 run 上传该 artifact，随后才能触发最终候选构建。
+上述三项输入已由当前 B3 workflow 直接从仓库 `inputs/b3/` 读取，不再依赖单独上传 `tb321fu-b3-inputs` artifact。B3 final run `51556144940` 已完成，所有主机侧门禁通过，产物及哈希见 [B3_FINAL_CANDIDATE.md](B3_FINAL_CANDIDATE.md)。该结果仍不是设备启动证据；`hardware_boot_verified=false`，真机验证须由现场人员监督并遵守根目录 `AGENTS.md`。
