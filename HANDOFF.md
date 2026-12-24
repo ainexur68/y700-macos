@@ -4,7 +4,7 @@
 
 ## 当前状态
 
-- main 当前基线（PR #25 合并后）：`949b9484bf661ca3610962ade3e52f6d16c18b85`。
+- main 当前基线：`c9c14992561010a0675c3823ca2920a8ad5f0fae`（首次受监督 S4 真机验证报告）+ 本轮主机侧日志通道修复提交。
 - 最新 B3 host build：[`51574798665`](https://github.com/ainexur68/y700-macos/actions/runs/51574798665)，SUCCESS（PR #19 新增的 ADT memory-contract verifier 已实际进入该次构建并通过）。
 - Component-cache run：`51574734251`，成功解析 UEFI `51560459278`、prelink `51475435831`、Data seed `50807925456`。
 - Artifact：`tb321fu-b3-final-51574798665`，ID `17763567633`，114,494,246 B。
@@ -77,7 +77,9 @@ PR #20 已修复 S4 运行隔离与人工门禁；PR #23 已将候选 pin 更新
 
 ## 真机历史与安全边界
 
-- 历史上唯一一次临时 `fastboot boot` 被 Bootloader 接受后 USB 断连；没有取得 UEFI/XNU/ramoops/panic 证据。S2/S3/S4 仍未验证。
+- 2026-12-24 首次受监督零写入 `fastboot boot`（run `51574798665` / artifact `17763567633` / 镜像 SHA `7666d946...`）已取得完整 Fastboot 输出与启动后 `console-ramoops-0`；S0/S1/S2 PASS，S3 UNKNOWN，S4 NOT PROVEN，S5/S6 NOT TESTED。报告见 `docs/validation/s4-first-device-boot.md`（commit `c9c1499`）。
+- 主机侧定量诊断证明 `console-ramoops-0` 为全通道级噪声：启动前 Android 基线控制字节比例 0.09066、启动后 0.10435，均 `channel_wide_noise=true`，无精确且校验通过的 `XNUMARK1 v2`。因此位错误是 ramoops/控制台读取通道固有特性，不是 marker 格式或本轮候选特有问题；见 `docs/validation/s4-host-log-channel-diagnosis.md` 与 `port/tb321fu/scripts/analyze_pstore_noise.py`。
+- 已修复 S4 主机脚本的 Git Bash UNC 绝对路径 `mkdir`/重定向失败、SELinux 拒绝 `/sys/fs/pstore` 目录列举的 fail-closed 降级与开机后 pstore 捕获窗口过窄问题；新增单元测试并接入 Preflight。
 - 当前会话不能观察或控制用户设备的 USB/Fastboot 状态。
 - 不引入独立恢复硬件。
 - 不无人值守启动设备；改变设备启动状态的步骤必须由现场真人监督。
@@ -87,9 +89,8 @@ PR #20 已修复 S4 运行隔离与人工门禁；PR #23 已将候选 pin 更新
 
 ## 下一步
 
-1. 等待本地只读检查报告；确认 TB321FU 身份、ADB/Fastboot 连接、当前 slot/unlocked 和 pstore 状态。
-2. 收到本地只读检查报告后，核对 TB321FU 身份、ADB/Fastboot 状态、slot/unlocked 和 pstore baseline；设备未稳定可见时停止。
-3. 现场人员确认在设备旁后，按 stage2 的独立人工确认将设备切至 Fastboot；再由 stage4 在第二次独立人工确认后执行唯一一次零分区写入 `fastboot boot`，被动观察并收集新 ramoops/pstore 证据。该候选不会进入 macOS 桌面。
-4. 只有取得新的 `XNUMARK1 v2 stage=kprint` marker 且观察到 PSCI reset 行为后，才制作移除 `tb321fu-early-reset=2` 的下一版候选，尝试继续 macOS 启动流程。
+1. **唯一最小任务**：在主机侧落地带 CRC32 校验的无损日志回收通道（优先方案 A：CDC/串口 CRC32 分块帧；备选方案 B：原始 2 MiB DBGC 只读快照 + `parse_xnu_early_log.py`），完成源码审查、主机测试与 CI gate；在此之前不重复执行相同的 `fastboot boot`，不把全通道噪声下的近似字符串当作 S3/S4 证据。
+2. 该通道经代码审查与主机验证后，如涉及固件/内核改动，须另行生成新候选并完成哈希、构建及安全 gate，再在真人在场监督下独立确认单次零写入临时启动。
+3. 只有取得 CRC/XOR 校验通过的 `XNUMARK1 v2 stage=kprint` 与 PSCI reset 行为证据后，才制作移除 `tb321fu-early-reset=2` 的后续候选，评估继续 macOS 启动流程。
 
-任何时候都不得自动执行设备操作。
+任何时候都不得自动执行设备操作；禁止 `fastboot flash`、`erase`、`set_active`、GPT/分区表修改与恢复写入。

@@ -23,14 +23,19 @@ if [ -e "$OUT_DIR" ]; then
   echo "BLOCKED: stage4 already attempted for this run; no automatic retry" >&2
   exit 10
 fi
-mkdir -p "$OUT_DIR"
-LOGF="$OUT_DIR/operations.log"
+# Create stage4 relative to RUN_DIR: Git Bash cannot mkdir/redirect to
+# //wsl.localhost/... UNC absolute paths (MSYS2 resolves //wsl.localhost as
+# a read-only root). All writes below use relative paths inside stage4.
+cd "$RUN_DIR" || { echo "BLOCKED: cannot enter run directory" >&2; exit 10; }
+mkdir -p stage4
+cd stage4
+LOGF='operations.log'
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
 EXPECTED_SHA=7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d
 EXPECTED_SIZE=40943616
-TIMELINE="$OUT_DIR/device-state-timeline.log"
-BOOTLOG="$OUT_DIR/fastboot-boot.log"
-PSTORE_DIR="$OUT_DIR/pstore-after"
+TIMELINE='device-state-timeline.log'
+BOOTLOG='fastboot-boot.log'
+PSTORE_DIR='pstore-after'
 AUDIT="$RUN_DIR/pre-boot-audit.txt"
 RUN_SECONDS=${RUN_SECONDS:-900}
 
@@ -50,8 +55,7 @@ cleanup_monitor() {
 }
 trap cleanup_monitor EXIT
 
-cd "$OUT_DIR"
-mkdir -p "$PSTORE_DIR"
+mkdir -p "pstore-after"
 : > "$TIMELINE"
 : > "$BOOTLOG"
 
@@ -129,7 +133,7 @@ WIN_MONITOR=$(wslpath -w "$ROOT/monitor_cdc.ps1" | tr -d '\r')
 MONITOR_SECONDS=$((RUN_SECONDS + 120))
 # Remove stale evidence so monitor_start can only come from this run.
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$MONITOR_SECONDS" -OutDir "$WIN_OUT_DIR" > "$OUT_DIR/monitor-process.log" 2>&1 &
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WIN_MONITOR" -Seconds "$MONITOR_SECONDS" -OutDir "$WIN_OUT_DIR" > monitor-process.log 2>&1 &
 MONITOR_PID=$!
 MONITOR_READY=0
 for _ in $(seq 1 30); do
@@ -194,6 +198,11 @@ capture_pstore_once() {
   local tag=${1:-initial}
   local entries
   entries=$("$ADB" -s "$SERIAL" shell 'ls /sys/fs/pstore' 2>/dev/null | clean | grep -v '^$' || true)
+  if [ -z "$entries" ]; then
+    # SELinux denies /sys/fs/pstore listing on TB321FU ADB shell; direct cat
+    # of console-ramoops-0 remains readable and is the verified baseline path.
+    entries='console-ramoops-0'
+  fi
   for e in $entries; do
     local safe=${e//[^A-Za-z0-9._-]/_}
     local out="$PSTORE_DIR/${tag}__${safe}.raw"
@@ -202,10 +211,10 @@ capture_pstore_once() {
     local sz
     sz=$(wc -c < "$out" | tr -d ' ')
     if [ "$sz" -eq 0 ]; then
-      rm -f "$out"
+      rm -f "$out" 2>/dev/null || true
     elif [ -f "$RUN_DIR/pstore-before/$e" ] && cmp -s "$RUN_DIR/pstore-before/$e" "$out"; then
       # Identical pre-boot pstore content is stale evidence, not a post-candidate marker.
-      rm -f "$out"
+      rm -f "$out" 2>/dev/null || true
     fi
   done
   local total
@@ -248,10 +257,10 @@ while true; do
     fi
     ADB_SEEN=1
     if [ "$PSTORE_CAPTURED" -eq 0 ]; then
-      for attempt in 1 2 3 4 5 6 7 8 9 10; do
-        if capture_pstore_once "adb${attempt}"; then break; fi
-        sleep 0.3
-      done
+      # Retry on every loop tick until the observation window closes:
+      # /sys/fs/pstore/console-ramoops-0 may not be readable immediately
+      # after Android comes back, and a short 10-attempt burst can miss it.
+      capture_pstore_once "adb" || true
     fi
     bc=$("$ADB" -s "$SERIAL" shell getprop sys.boot_completed 2>/dev/null | clean)
     if [ "$bc" = "1" ]; then

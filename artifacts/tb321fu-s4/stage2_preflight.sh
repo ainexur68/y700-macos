@@ -14,12 +14,15 @@ redact() { sed -E "s/[A-Za-z0-9]{8,16}([[:space:]]*(device|fastboot|recovery|sid
 clean() { tr -d '\r' | sed -e 's/[[:space:]]*$//'; }
 
 RUN_TAG=$(date -u +%Y%m%dT%H%M%SZ)
+# Work relative to ROOT: Git Bash cannot mkdir or redirect to //wsl.localhost/...
+# UNC absolute paths (MSYS2 resolves //wsl.localhost as a read-only root).
+cd "$ROOT" || { echo "BLOCKED: cannot enter run root" >&2; exit 10; }
 # Invalidate any previous successful-run pointer before beginning a new attempt.
-printf 'PREFLIGHT_IN_PROGRESS %s\\n' "$RUN_TAG" > "$ROOT/current-run-dir.txt"
+printf 'PREFLIGHT_IN_PROGRESS %s\\n' "$RUN_TAG" > current-run-dir.txt
 RUN_DIR="$ROOT/runs/$RUN_TAG"
-mkdir -p "$ROOT/runs"
-mkdir "$RUN_DIR" || { echo "BLOCKED: run directory already exists" >&2; exit 10; }
-LOGF="$RUN_DIR/operations.log"
+mkdir -p runs
+mkdir "runs/$RUN_TAG" || { echo "BLOCKED: run directory already exists" >&2; exit 10; }
+LOGF='operations.log'
 cd "$RUN_DIR"
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
 EXPECTED_SHA=7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d
@@ -100,26 +103,40 @@ if [ "$dev_count" -eq 1 ]; then
     exit 3
   fi
   # Preserve pre-candidate pstore for stale-versus-new marker comparison.
+  # TB321FU SELinux denies directory listing on uid=2000(shell) while direct
+  # cat of console-ramoops-0 succeeds; fall back explicitly and record method.
   PSTORE_BEFORE="$RUN_DIR/pstore-before"
-  mkdir -p "$PSTORE_BEFORE"
-  printf 'snapshot_status=complete\n' > "$PSTORE_BEFORE/manifest.txt"
-  if ! "$ADB" -s "$SERIAL" shell 'ls -1 /sys/fs/pstore' > "$PSTORE_BEFORE/list.raw" 2>&1; then
+  mkdir -p pstore-before
+  : > "$PSTORE_BEFORE/manifest.txt"
+  enumeration_method='ls'
+  if ! "$ADB" -s "$SERIAL" shell 'ls -1 /sys/fs/pstore' > pstore-before/list.raw 2>&1; then
+    enumeration_method='direct_cat_console-ramoops-0'
+  fi
+  PSTORE_ENTRIES=$(clean < pstore-before/list.raw)
+  if [ -z "$PSTORE_ENTRIES" ]; then
+    enumeration_method='direct_cat_console-ramoops-0'
+    PSTORE_ENTRIES='console-ramoops-0'
+  fi
+  printf 'enumeration_method=%s\n' "$enumeration_method" >> "$PSTORE_BEFORE/manifest.txt"
+  for entry in $PSTORE_ENTRIES; do
+    safe=$(printf '%s' "$entry" | sed 's/[^A-Za-z0-9._-]/_/g')
+    "$ADB" -s "$SERIAL" exec-out "cat /sys/fs/pstore/$entry" > "pstore-before/$safe" 2>/dev/null || true
+    if [ -s "pstore-before/$safe" ]; then
+      bytes=$(wc -c < "pstore-before/$safe" | tr -d ' ')
+      digest=$(sha256sum "pstore-before/$safe" | awk '{print $1}')
+      printf '%s bytes=%s sha256=%s\n' "$safe" "$bytes" "$digest" >> "$PSTORE_BEFORE/manifest.txt"
+    else
+      rm -f "pstore-before/$safe" 2>/dev/null || true
+    fi
+  done
+  captured=$(grep -c ' bytes=' "$PSTORE_BEFORE/manifest.txt" || true)
+  if [ "$captured" -eq 0 ]; then
+    printf 'snapshot_status=blocked\n' >> "$PSTORE_BEFORE/manifest.txt"
     log "phase2 | ABORT: cannot snapshot pre-candidate /sys/fs/pstore; device remains on Android"
     exit 6
   fi
-  PSTORE_ENTRIES=$(clean < "$PSTORE_BEFORE/list.raw")
-  for entry in $PSTORE_ENTRIES; do
-    safe=$(printf '%s' "$entry" | sed 's/[^A-Za-z0-9._-]/_/g')
-    "$ADB" -s "$SERIAL" exec-out "cat /sys/fs/pstore/$entry" > "$PSTORE_BEFORE/$safe" 2>/dev/null || true
-    if [ -s "$PSTORE_BEFORE/$safe" ]; then
-      bytes=$(wc -c < "$PSTORE_BEFORE/$safe" | tr -d ' ')
-      digest=$(sha256sum "$PSTORE_BEFORE/$safe" | awk '{print $1}')
-      printf '%s bytes=%s sha256=%s\n' "$safe" "$bytes" "$digest" >> "$PSTORE_BEFORE/manifest.txt"
-    else
-      rm -f "$PSTORE_BEFORE/$safe"
-    fi
-  done
-  log "phase2 | preserved pre-candidate pstore entries=$(wc -l < "$PSTORE_BEFORE/manifest.txt" | tr -d ' ')"
+  printf 'snapshot_status=complete\n' >> "$PSTORE_BEFORE/manifest.txt"
+  log "phase2 | preserved pre-candidate pstore entries=$captured method=$enumeration_method"
   log "phase2 | action: adb -s <REDACTED_SERIAL> reboot bootloader"
   "$ADB" -s "$SERIAL" reboot bootloader
   log "phase2 | adb reboot bootloader returned 0"
@@ -254,5 +271,5 @@ BOOT_CMD="fastboot boot $WIN_IMAGE"
   echo "audit_result=PASS (single authorized zero-write temp boot only)"
 } > pre-boot-audit.txt
 log "phase3 | safety audit PASS; image=$SHA size=$SIZE slot=$SLOT_NORM product=$PRODUCT unlocked=$UNLOCKED"
-printf 'runs/%s\n' "$RUN_TAG" > "$ROOT/current-run-dir.txt"
+(cd "$ROOT" && printf 'runs/%s\n' "$RUN_TAG" > current-run-dir.txt)
 echo "STAGE2_3_PASS slot=$SLOT_NORM product=$PRODUCT model=$MODELNAME unlocked=$UNLOCKED sha256=$SHA size=$SIZE run_dir=runs/$RUN_TAG"

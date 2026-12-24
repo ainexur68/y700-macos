@@ -76,6 +76,46 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertLess(script.index('powershell.exe -NoProfile'), script.index('"$FB" boot "$WIN_IMAGE"'))
         self.assertIn("grep -q 'monitor_start'", script)
 
+    def test_stage2_and_stage4_use_relative_writes_under_existing_unc_dir(self):
+        stage2 = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
+        stage4 = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
+        # Git Bash resolves //wsl.localhost/... mkdir/redirection as a read-only
+        # root, so scripts must cd into an existing dir and write relatively.
+        for script in (stage2, stage4):
+            self.assertNotIn('mkdir -p "$ROOT/', script)
+            self.assertNotIn('> "$ROOT/', script)
+            self.assertNotIn('> "$OUT_DIR/', script)
+            self.assertNotIn('> "$RUN_DIR/', script)
+            self.assertIn("LOGF='operations.log'", script)
+        self.assertIn('cd "$ROOT" ||', stage2)
+        self.assertIn('mkdir -p runs', stage2)
+        self.assertIn('mkdir "runs/$RUN_TAG"', stage2)
+        self.assertIn('(cd "$ROOT" && printf \'runs/%s\\n\' "$RUN_TAG" > current-run-dir.txt)', stage2)
+        self.assertIn('cd "$RUN_DIR" ||', stage4)
+        self.assertIn('mkdir -p stage4', stage4)
+        self.assertIn("PSTORE_DIR='pstore-after'", stage4)
+        self.assertIn('> monitor-process.log', stage4)
+
+    def test_stage2_pstore_falls_back_closed_when_listing_denied(self):
+        script = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
+        self.assertIn("enumeration_method='direct_cat_console-ramoops-0'", script)
+        self.assertIn("PSTORE_ENTRIES='console-ramoops-0'", script)
+        self.assertIn("printf 'enumeration_method=%s\\n'", script)
+        self.assertIn("grep -c ' bytes='", script)
+        self.assertIn("printf 'snapshot_status=blocked\\n'", script)
+        self.assertIn("printf 'snapshot_status=complete\\n'", script)
+        self.assertIn('exit 6', script)
+        # complete must be emitted only after the non-empty capture check.
+        self.assertLess(script.index('snapshot_status=blocked'), script.index('snapshot_status=complete'))
+        self.assertLess(script.index("grep -c ' bytes='"), script.index('snapshot_status=complete'))
+
+    def test_stage4_pstore_capture_retries_through_observation_window(self):
+        script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
+        self.assertIn("entries='console-ramoops-0'", script)
+        self.assertIn('capture_pstore_once "adb" || true', script)
+        self.assertNotIn('for attempt in 1 2 3 4 5 6 7 8 9 10; do', script)
+        self.assertIn('rm -f "$out" 2>/dev/null || true', script)
+
     def test_s4_python_scripts_parse(self):
         for relative in (
             "artifacts/tb321fu-s4/fetch_artifact.py",
