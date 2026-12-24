@@ -42,7 +42,7 @@
 /mnt/g/dev-tools/platform-tools/fastboot.exe boot <test-boot.img> < /dev/null
 ```
 
-- **无人值守测试限制**：长按电源键是人工紧急恢复手段，不是自动恢复机制；它不能满足 AGENTS.md 的无人值守测试门槛，也不能作为候选镜像具备 USB 自动恢复能力的证据。自动测试前必须在候选固件/内核中验证有界 PSCI SYSTEM_RESET 路径可回到 Android ADB/Fastboot 可识别状态。若该路径未通过主机侧审计或尚无可复核证据，不得执行无人值守 `fastboot boot`。
+- **无人值守测试限制（以 AGENTS.md 最新 §4 为准）**：长按电源键是人工紧急恢复手段；目标固件内有界 PSCI SYSTEM_RESET 只是第一层自恢复。两者都不能替代独立于目标正常启动链的主机控制恢复通道。执行无人值守 `fastboot boot` 前，必须提供并通过 `artifacts/tb321fu-s4/independent-recovery-preflight.json`，证明已验证的外部电源/硬件复位、Qualcomm BootROM EDL 或 UART/JTAG 等独立通道确实可控、设备身份已确认且只读。ADB、Fastboot、USB CDC、Android recovery、pstore/ramoops 不满足独立恢复门槛；证明缺失或无效时必须 BLOCKED。
 
 ### 第二层：A/B 双槽位隔离回退
 如果要进行需要写入分区的测试，**只操作一个备用槽位（例如先保留 `a` 槽位为完整原厂 Android，仅在 `b` 槽位做实验）**：
@@ -95,7 +95,7 @@
 > **进度说明（2026-12-22 06:32Z 阶段 2B）**：主机侧/零写入的 payload 交接与 UniXNU 真实启动项验证已通过（BootShim mailbox → 新版 `UniXNURamDiskDxe` 解包 `UNXNFAT1` → FAT → `unixnu.toml` 5 entries，hold 变体冷复位回 Android `_a`；见 `HANDOFF.md` 与 `logs/stage2c-*`）；**§4.4 第 3 项要求的 DarwinBoot/XNU 实机证据仍缺**，写入阶段仍未获批准。
 
 ### 4.1 首选：已验证的 UEFI ramoops + Android 只读回收
-- 目前已验证 UEFI 阶段可写入 `console-ramoops-0`，热复位后可通过 Android 侧只读方式回收；原始记录有少量位误码，必须保留原始文件并记录 SHA-256，不得人工修补后冒充原始日志。
+- UEFI 阶段的 `console-ramoops-0` 与 Android 侧只读回收仅是补充证据通道；它依赖设备重新执行 Android 启动路径，**不构成独立恢复通道**。原始记录有少量位误码，必须保留原始文件并记录 SHA-256，不得人工修补后冒充原始日志。
 - 只在热复位后、未断电且未被覆盖时回收；禁止清除 `userdata`、格式化或额外重启来刷新日志。
 - 每次测试前后记录 `fastboot getvar current-slot`，预期保持 `a`；只允许 `fastboot boot` 临时启动，不允许分区写入。
 
