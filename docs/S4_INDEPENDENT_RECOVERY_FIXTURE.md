@@ -49,6 +49,39 @@
 - 控制器身份不稳定、无法释放按键、USB 过流/反向供电、动作超时、设备身份关联不唯一、BootROM 握手失败或出现任何写入迹象。
 - 任一失败均将预检标记为 BLOCKED；不允许自动切换到 QFIL 下载、刷写、擦除、切槽或其他恢复写入。
 
+## 8. 可采购器件候选（资料审查阶段，非最终 BOM）
+
+以下仅是基于厂商公开资料筛出的候选器件，未完成原理图、电气计算、PCB、采购或实测，不代表可直接连接平板。
+
+### 8.1 控制 MCU
+
+- **RP2040 / Raspberry Pi Pico**：官方资料确认具备 USB 1.1 device/host 控制器与 PHY、GPIO、UART、SPI、I2C，适合承担主机侧命令接收和 GPIO 控制原型。[RP2040 规格](https://www.raspberrypi.com/products/rp2040/specifications/)；[Pico 数据手册](https://pip-assets.raspberrypi.com/categories/610-raspberry-pi-pico/documents/RP-008307-DS-2-pico-datasheet.pdf)。
+- 角色限定：Pico 仅作为独立控制器，通过自己的 USB 连接测试主机；被测平板数据仍由主机另一独立 USB 端口连接。不能把 Pico 的 USB 能力误当作已实现的双 USB 透明桥。
+- 身份要求：必须在固件/硬件中提供稳定、可核验的控制器 ID；不能只用可随意修改的 USB 产品字符串。RP2040 方案的身份根尚未确定，因此目前只是 MCU 候选，不是通过门槛的控制器方案。
+
+### 8.2 独立硬件按键脉冲限时
+
+- **74HC221 / 74HCT221**：Nexperia 将其定义为双路 non-retriggerable monostable；输出脉冲由外部 R/C 设定，触发后不因后续输入变化而延长。[Nexperia 产品说明](https://www.nexperia.com/products/analog-logic-ics/logic/specialty-logic/multivibrators/serie/74hc221-74hct221)；[TI 数据手册](https://www.ti.com/lit/ds/symlink/cd74hc221.pdf)。
+- 初步分配：两个单稳态通道分别限制 Power 与 Volume+ 执行器的通电时长。MCU 只产生触发沿，不能持续拉长执行器按压。
+- 仍需验证：R/C 公差、供电与温度变化、上电状态、触发输入长期保持、复位优先级、MOSFET/驱动器关断行为。74HC221 的逻辑输出不能直接驱动电磁执行器；需单独设计驱动和续流/浪涌保护。
+- 不采用可重触发 74HC123 作为最终独立硬限时器；其重复触发可能延长脉冲。[TI CD74HC123 说明](https://www.ti.com/product/CD74HC123)。
+
+### 8.3 USB VBUS 电源开关
+
+- **TPS25947**：TI 标注其为 2.7–23 V、最高 5.5 A eFuse，具备反向电流阻断、过流/过压保护、可调限流和 EN/UVLO 控制；可作为独立 VBUS 开关的候选。[TI 产品页](https://www.ti.com/product/TPS25947)；[数据手册](https://www.ti.com/lit/ds/symlink/tps25947.pdf)。
+- **TPD3S014**：TI 将其定位为 USB host 端口的限流开关与 D+/D− ESD 保护器件，支持反向电流阻断；公开应用示例的 USB 2.0 设计电流为 500 mA。[TI 产品页](https://www.ti.com/product/TPD3S014)；[数据手册](https://www.ti.com/lit/ds/symlink/tpd3s014.pdf)。
+- 初步判断：TPD3S014 的 500 mA USB 2.0 设计边界可能不足以覆盖平板启动/恢复瞬态，不能未经测量直接选用；TPS25947 电流能力更高，但需要按 USB 主机供电规范、线缆额定值和目标实测电流设置限流，不能把器件 5.5 A 上限当作允许向平板供电的目标值。
+- 电路必须验证 VBUS 关闭时无反向供电，打开时无过冲/过流；USB D+/D−、GND 和 USB-C CC 连接必须按所用线缆与 USB 角色正确布线。不能在未验证 CC/PD 行为前假设 USB-C 端口可以仅切断 VBUS 而保持所有模式正常。
+
+### 8.4 目前不能定 BOM 的原因
+
+1. 尚无 TB321FU EDL/恢复状态的 VBUS 电流测量。
+2. 尚未确定最终使用 USB-A 到 USB-C 还是 USB-C PD 主机链路，以及 CC/PD 处理方式。
+3. RP2040 控制器身份根、实体按键执行器机械结构和 74HC221 R/C 组合尚未完成安全审查。
+4. 没有示波器/电流探头测得的启动瞬态、VBUS 断开/恢复波形和实体按键释放时间。
+
+因此本节只能作为下一阶段设计输入；在完成测量与电气评审前，不采购、不制作、不连接 TB321FU，也不把该方案标记为独立恢复通道 PASS。
+
 ## 7. 当前状态
 
 - 现有仓库只有软件侧 proof 校验器和 PnP/CDC 监测器；没有可调用的独立电源/按键控制器接口。
