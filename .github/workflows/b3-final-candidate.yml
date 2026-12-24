@@ -2,15 +2,6 @@ name: TB321FU B3 final candidate (host-only)
 on:
   workflow_dispatch:
     inputs:
-      input_run_id:
-        description: Actions run containing the verified tb321fu-b3-inputs artifact
-        required: true
-        type: string
-      input_artifact_name:
-        description: Artifact containing input-manifest.json and the three raw inputs
-        required: true
-        default: tb321fu-b3-inputs
-        type: string
       component_cache_run_id:
         description: Successful reusable component-cache run
         required: true
@@ -69,13 +60,11 @@ jobs:
           make -C .work/edk2/BaseTools/Source/C -j"$(nproc)"
           test -x .work/edk2/BaseTools/Source/C/bin/TianoCompress
 
-      - name: Validate artifact selectors
+      - name: Validate component-cache selector
         env:
-          INPUT_RUN_ID: ${{ inputs.input_run_id }}
           CACHE_RUN_ID: ${{ inputs.component_cache_run_id }}
         run: |
           set -euo pipefail
-          [[ "$INPUT_RUN_ID" =~ ^[0-9]+$ ]]
           [[ "$CACHE_RUN_ID" =~ ^[0-9]+$ ]]
 
       - name: Download verified base component cache
@@ -87,18 +76,15 @@ jobs:
           run-id: ${{ inputs.component_cache_run_id }}
           path: .work/components
 
-      - name: Download raw B3 input bundle
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: ${{ inputs.input_artifact_name }}
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: ${{ inputs.input_run_id }}
-          path: .work/b3-inputs
-
-      - name: Verify stock vendor_boot and measured live-FDT inputs
+      - name: Assemble input bundle from pinned repository copies
         run: |
           set -euo pipefail
+          python3 scripts/prepare_b3_local_inputs.py \
+            --stock inputs/b3/stock-vendor_boot_b.img \
+            --live-fdt inputs/b3/tb321fu-live-r1.y7fdt \
+            --cntfrq inputs/b3/tb321fu-cntfrq-r1.json \
+            --output-dir .work/b3-inputs \
+            --report .work/input-validation.json
           python3 scripts/verify_b3_input_bundle.py \
             --input-dir .work/b3-inputs \
             --report .work/input-validation.json
