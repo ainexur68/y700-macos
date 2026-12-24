@@ -113,7 +113,7 @@ ADT 使用已校验 live-FDT + 配对 CNTFRQ 19.2 MHz 投影；报告标记 `ver
 
 ### 这个候选实际会做什么
 
-`tb321fu-early-reset=2` 的源码语义是：XNU 到达 `kprint` 早期日志 marker 后，调用 PSCI `SYSTEM_RESET`。因此它**有意在 kprint 后重启，不会继续启动 launchd 或进入 macOS 桌面**。如果设备在到达 kprint 前挂起，这个检查点不会触发，仍需要现场人员处理；它不是独立恢复硬件，也不是通用自动恢复通道。
+`tb321fu-early-reset=2` 的源码语义是：XNU 到达 `kprint` 早期日志 marker 后，调用 PSCI `SYSTEM_RESET`。因此它**有意在 kprint 后重启，不会继续启动 launchd 或进入 macOS 桌面**。如果设备在到达 kprint 前挂起，这个检查点不会触发，仍需要现场人员处理；如果 PSCI SMC 返回，XNU 会进入非返回循环。它不是独立恢复硬件，也不是通用自动恢复通道。
 
 这轮的目标仅是验证 UEFI/XNU 是否到达早期入口、ramoops 是否留下对应 marker，以及 PSCI reset 是否按预期工作。只有这一步有证据后，才制作移除该诊断 reset、尝试继续启动 macOS 的下一版候选。
 
