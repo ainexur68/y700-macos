@@ -115,7 +115,7 @@ python3 port/tb321fu/tools/component_bundle.py add --manifest .local/tb321fu/man
 - macOS userdata 工作流继续独立生成 userdata-root.img 和 data.dbr。其 --os-image 参数允许复用已经提取的 OS disk image；后续应优先让本地缓存的已验证 OS 输入进入该流程，避免重复读取 IPSW。
 - B3 候选不是预期字节级可复现的单一固定文件：锁定的 UniXNU `devicetree.generate` 使用 `os.urandom(256)` 生成 ADT `random-seed`（[pinned source](https://github.com/UniXNU/UniXNU/blob/0c1bac3d51a3009dca1708b15a5198f4b43d057a/scripts/unixnu/devicetree.py)），因此 ADT、FAT payload 和最终候选哈希会随构建变化。这是构建期熵输入；每个 artifact 必须按其自身 manifest 与 SHA-256 校验，不得复用上一轮候选哈希。
 
-CI artifacts 是短期传递物，不是用户的长期缓存。B3 component-cache 工作流按成功 run 与未过期 artifact 动态解析 UEFI、prelinked XNU 和 Data seed 的精确 run ID，并把 run ID、来源 commit、字节数和 SHA-256 写入清单；UEFI 构建成功后自动触发缓存刷新。长期缓存由用户本地 .local/tb321fu/ 管理。
+CI artifacts 是短期传递物，不是用户的长期缓存。B3 component-cache 工作流按成功 run 与未过期 artifact 动态解析 UEFI、prelinked XNU 和 Data seed 的精确 run ID，并把 run ID、来源 commit、字节数和 SHA-256 写入清单；UEFI 构建成功后自动触发缓存刷新；B3 builder、vendor_boot builder、输入准备脚本或 B3 输入变更也会触发缓存重验。B3 final 只在组件缓存成功后启动，避免直接消费未经本轮验证的旧组件。长期缓存由用户本地 .local/tb321fu/ 管理。
 - 最终 fastboot boot v4 候选打包器已支持直接读取组件清单，并在打包前校验七个组件及其构建 profile/类型。system-root 仍是独立系统卷资产，不被复制进 boot image。
 
 ## 验收标准
