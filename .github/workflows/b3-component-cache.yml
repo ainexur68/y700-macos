@@ -8,6 +8,11 @@ on:
       - 'port/tb321fu/tools/component_bundle.py'
       - 'port/tb321fu/tools/ci_firmware.py'
       - 'scripts/build_boot_payload_candidate.py'
+      - 'scripts/build_vendor_boot_b.py'
+      - 'scripts/prepare_b3_local_inputs.py'
+      - 'scripts/verify_b3_input_bundle.py'
+      - 'inputs/b3/**'
+      - 'port/tb321fu/board.toml'
   workflow_dispatch:
 
 permissions:
