@@ -22,3 +22,4 @@ Capacitylevel:-1
 2026-12-24T04:51:08Z | phase4 | EXEC fastboot boot \\wsl.localhost\Ubuntu-24.04\home\k\01-code\y700-macos\artifacts\tb321fu-s4\artifact-extract\candidate\tb321fu-boot-v4-embedded-payload.img
 2026-12-24T04:51:20Z | phase4 | fastboot boot rc=0
 2026-12-24T05:06:20Z | phase4 | done rc=0 adb_seen=0 fb_reseen=0 boot_completed=0 pstore=0 slot_after=unknown
+2026-12-24T05:20:13Z | phase8 | read-only recheck at 05:19:30Z: adb devices empty, fastboot devices empty; device still USB-offline; no device operations performed

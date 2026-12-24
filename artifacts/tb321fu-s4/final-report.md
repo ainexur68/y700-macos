@@ -41,7 +41,7 @@
 | 设备身份 | `adb devices -l`、`adb shell getprop`、`fastboot getvar all/product/current-slot/unlocked` | TB321FU / kirby / unlocked=yes / slot=_a / battery-soc-ok=yes |
 | 启动前审计 | `pre-boot-audit.txt` | 唯一允许命令，无 flash/erase/set-active |
 | 临时启动 | `fastboot boot <candidate>` | 接受镜像，rc=0 |
-| 启动后观测 | 900 s 被动轮询 ADB/Fastboot + Windows PnP/CDC 监听 | 04:51:21Z 起 USB 离线，无任何日志与自动恢复 |
+| 启动后观测 | 900 s 被动轮询 ADB/Fastboot（`stage4_boot.sh`）+ Windows PnP/CDC 监听（`monitor_cdc.ps1`） | 04:51:21Z 起 USB 离线，无任何日志与自动恢复；CDC 监听进程以退出码 1 提前终止，仅 1 条 PnP 快照，未覆盖完整 900 s（见 `cdc-meta.json`）；`05:19:30Z` 只读复查仍离线 |
 | 主机回归测试 | `python3 -m unittest discover -s tests` | 73/73 OK |
 | CI 重建与验证 | commit `03e5fae` 触发的 Preflight `51515625878`、B3 final `51515625906`、UEFI Build `51515626104` | 三项均 `completed / success` |
 | 新候选独立复核 | `verify_next_candidate.py`（artifact `17740075370`） | 8/8 PASS：40,943,616 B，SHA-256 `76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759`，boot_args 1001 B 含 `tb321fu-early-reset=2`；**未上机** |
@@ -49,6 +49,7 @@
 ## 6. 证据与隐私
 
 - 原始日志只读保留于 `artifacts/tb321fu-s4/`；所有设备序列号在提交文件中统一脱敏为 `<REDACTED_SERIAL>`；原始含序列号临时文件已删除。
+- 证据覆盖缺口：`monitor_cdc.ps1` 在 04:51:21Z 唯一 PnP 变更后以退出码 1 提前终止，未产生 monitor-stop 行；`cdc-meta.json` 已如实记录，不得将 900 s ADB/Fastboot 轮询覆盖等同于 900 s CDC/PnP 覆盖。
 - 关键文件 SHA-256 与大小见 `image-verification.json`；失败镜像 SHA-256 固定为 `2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463`（40943616 B）。
 
 ## 7. 风险与下一步

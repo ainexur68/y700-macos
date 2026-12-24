@@ -1,1 +1,12 @@
-NOT CAPTURED: no USB CDC COM port enumerated during the observation window; cdc.log is 0 bytes.
+{
+  "status": "MONITOR_TERMINATED_EARLY_NO_CDC",
+  "monitor_process": "monitor_cdc.ps1",
+  "intended_seconds": 900,
+  "termination": "background PowerShell process exited with code 1 after the single PnP change at 2026-12-24T04:51:21Z; no monitor-stop line was written",
+  "cdc_port": null,
+  "cdc_bytes": 0,
+  "cdc_log_bytes": 0,
+  "pnp_snapshots": 1,
+  "full_window_pnp_cdc_coverage": false,
+  "note": "Full 900-second passive observation was performed by stage4_boot.sh polling ADB and Fastboot only (device-state-timeline.log). No USB CDC COM port was observed in the single PnP snapshot; continuous CDC coverage for the full 900 s was NOT achieved. Nothing in this record is fabricated."
+}
