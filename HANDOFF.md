@@ -1,3 +1,29 @@
+# 最新执行更新（2026-12-24 15:15 +0800）— 主机恢复控制器契约与 CI 回归
+
+> 本节优先于下方历史快照。本轮仅新增主机侧协议结构校验、测试和文档；没有控制器硬件，没有连接或操作 TB321FU，没有执行任何设备命令或分区写入。
+
+## 本轮变更
+
+- 新增 `scripts/recovery_controller_contract.py`：对主机恢复控制器 trace 做 fail-closed 结构校验。只允许 IDENTIFY、STATUS、ALL_RELEASE、USB_ISOLATE、BUTTON_PULSE、USB_CONNECT；限制实体按键白名单和单次脉冲上限，校验 USB 隔离期间按键动作、事件序号/时间单调性及最终 ALL_RELEASE。
+- 明确禁止把模拟 trace 或普通自述 JSON 当作硬件证据。校验器输出仅为 `STRUCTURALLY_VALID`，`hardware_attested=false`、`eligible_for_independent_recovery_proof=false`；不控制硬件、不生成 proof。
+- 新增 `tests/test_recovery_controller_contract.py` 9 项回归测试，覆盖模拟证据隔离、禁止命令、按键时长/白名单、USB 顺序、释放按键、失败应答和序号异常。
+- 新增 `docs/RECOVERY_CONTROLLER_CONTRACT.md`，定义 trace 格式和后续实体控制器接入门槛。
+- 更新 Preflight workflow，将新模块编译和 9 项测试纳入 CI。
+- PR #5 已合并：`de57506e151b50b40627959296298b40a256d4ee`。PR head `e06577eac80e8c16b77387360d41ecfb7cd5c4b5` 的 Preflight run `51533403048` SUCCESS，Ubuntu Preflight 与 Windows PowerShell parser 均通过。首轮 run `51533301456` 因测试夹具交换事件后未同步 elapsed_ms 而失败；已修正测试数据并由后续完整 run 通过。
+
+## 当前事实状态
+
+- 主机侧恢复控制器软件契约已建立，但没有实体控制器适配器、按键执行器、VBUS 隔离硬件或真实目标设备关联证据。
+- trace 结构测试 PASS 不等于恢复通道硬件验证 PASS；既有 proof validator 仍需真实控制器采集记录及人工审阅。
+- S2/S3/S4 仍 NOT VERIFIED；没有独立恢复通道的真实只读预检前，stage2/stage4 保持 BLOCKED。
+- 没有运行 ADB/Fastboot，没有执行 fastboot boot，没有分区写入、擦除或切槽。
+
+## 唯一下一步
+
+继续实现实体控制器适配器前，先选定可采购且具备独立 USB/电源/按键安全能力的控制器硬件，并审查电气隔离、硬件脉冲限时、断电释放和目标身份关联方案；模拟器与软件契约不能替代该硬件。
+
+---
+
 # 最新执行更新（2026-12-24 15:05 +0800）— 监测器启动证据防陈旧
 
 > 本节优先于下方历史快照。新增修复仅涉及主机脚本和回归测试；设备仍未连接，未执行任何设备命令。
