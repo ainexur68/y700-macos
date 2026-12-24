@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from artifacts.tb321fu_s4.verify_independent_recovery import validate
+from scripts.verify_independent_recovery import validate
 
 
 class IndependentRecoveryGateTests(unittest.TestCase):
