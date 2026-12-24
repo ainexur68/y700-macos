@@ -8,7 +8,7 @@ ADB=/mnt/g/dev-tools/platform-tools/adb.exe
 FB=/mnt/g/dev-tools/platform-tools/fastboot.exe
 LOGF="$ROOT/operations.log"
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
-EXPECTED_SHA=2d0bca10331cd91eac866b36254269afc10d2726b6fbc00e498ea6a554bd3463
+EXPECTED_SHA=76eaf2c550e75166a62c711f4d45020b3cbf5fd6b1f18188610b965afd3f8759
 EXPECTED_SIZE=40943616
 TIMELINE="$ROOT/device-state-timeline.log"
 BOOTLOG="$ROOT/fastboot-boot.log"
@@ -37,6 +37,24 @@ if ! python3 "$VALIDATOR" --proof "$PROOF" > independent-recovery-gate.json; the
 fi
 log "phase4 | independent recovery proof PASS"
 
+# --- Final pre-flight gate ------------------------------------------------
+SIZE=$(wc -c < "$IMAGE" | tr -d ' ')
+SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
+if [ "$SIZE" != "$EXPECTED_SIZE" ] || [ "$SHA" != "$EXPECTED_SHA" ]; then
+  log "phase4 | ABORT: image integrity mismatch size=$SIZE sha=$SHA"
+  exit 1
+fi
+if ! grep -q 'audit_result=PASS' pre-boot-audit.txt; then
+  log "phase4 | ABORT: pre-boot audit not PASS"
+  exit 1
+fi
+fb_now=$("$FB" devices 2>/dev/null | clean)
+fb_count=$(printf '%s\n' "$fb_now" | awk 'NF>=2 {c++} END {print c+0}')
+if [ "$fb_count" -ne 1 ]; then
+  log "phase4 | ABORT: expected exactly one fastboot device, got $fb_count"
+  exit 2
+fi
+SERIAL=$(printf '%s\n' "$fb_now" | awk 'NF>=2 {print $1; exit}')
 # Start the host-side PnP/CDC monitor before the one permitted boot command.
 WIN_ROOT=$(wslpath -w "$ROOT" | tr -d '\\r')
 WIN_MONITOR=$(wslpath -w "$ROOT/monitor_cdc.ps1" | tr -d '\\r')
@@ -62,24 +80,6 @@ if [ "$MONITOR_READY" -ne 1 ]; then
   exit 11
 fi
 
-# --- Final pre-flight gate ------------------------------------------------
-SIZE=$(wc -c < "$IMAGE" | tr -d ' ')
-SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
-if [ "$SIZE" != "$EXPECTED_SIZE" ] || [ "$SHA" != "$EXPECTED_SHA" ]; then
-  log "phase4 | ABORT: image integrity mismatch size=$SIZE sha=$SHA"
-  exit 1
-fi
-if ! grep -q 'audit_result=PASS' pre-boot-audit.txt; then
-  log "phase4 | ABORT: pre-boot audit not PASS"
-  exit 1
-fi
-fb_now=$("$FB" devices 2>/dev/null | clean)
-fb_count=$(printf '%s\n' "$fb_now" | awk 'NF>=2 {c++} END {print c+0}')
-if [ "$fb_count" -ne 1 ]; then
-  log "phase4 | ABORT: expected exactly one fastboot device, got $fb_count"
-  exit 2
-fi
-SERIAL=$(printf '%s\n' "$fb_now" | awk 'NF>=2 {print $1; exit}')
 WIN_IMAGE=$(wslpath -w "$IMAGE" | tr -d '\r')
 log "phase4 | pre-boot gate PASS; device in fastboot, image=$SHA size=$SIZE"
 tl "pre_boot slot=_a sha256=$SHA size=$SIZE state=fastboot"
