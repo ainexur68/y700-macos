@@ -31,7 +31,7 @@ prelink build before any device use.
 
 --- a/osfmk/arm/arm_init.c
 +++ b/osfmk/arm/arm_init.c
-@@ -455,6 +455,245 @@ tb321fu_early_maybe_reset(int threshold)
+@@ -455,6 +455,291 @@
  	}
  }
  
@@ -168,37 +168,37 @@ prelink build before any device use.
 +}
 +
 +static void
-+tb321fu_y7_rs_init(uint8_t exp[512], uint8_t log[256], uint8_t gen[TB321FU_Y7_RS_PARITY + 1U])
++tb321fu_y7_rs_init(uint8_t gf_exp[512], uint8_t gf_log[256], uint8_t gf_gen[TB321FU_Y7_RS_PARITY + 1U])
 +{
 +	uint16_t x = 1;
 +	for (int i = 0; i < 255; i++) {
-+		exp[i] = (uint8_t)x;
-+		log[x] = (uint8_t)i;
++		gf_exp[i] = (uint8_t)x;
++		gf_log[x] = (uint8_t)i;
 +		x <<= 1;
 +		if (x & 0x100U) {
 +			x ^= 0x11dU;
 +		}
 +	}
 +	for (int i = 255; i < 512; i++) {
-+		exp[i] = exp[i - 255];
++		gf_exp[i] = gf_exp[i - 255];
 +	}
-+	log[0] = 0;
++	gf_log[0] = 0;
 +	for (uint32_t i = 0; i <= TB321FU_Y7_RS_PARITY; i++) {
-+		gen[i] = 0;
++		gf_gen[i] = 0;
 +	}
-+	gen[0] = 1;
++	gf_gen[0] = 1;
 +	for (uint32_t i = 0; i < TB321FU_Y7_RS_PARITY; i++) {
-+		uint8_t root = exp[i];
++		uint8_t root = gf_exp[i];
 +		for (int j = (int)i + 1; j > 0; j--) {
-+			if (gen[j - 1] != 0 && root != 0) {
-+				gen[j] ^= exp[log[gen[j - 1]] + log[root]];
++			if (gf_gen[j - 1] != 0 && root != 0) {
++				gf_gen[j] ^= gf_exp[gf_log[gf_gen[j - 1]] + gf_log[root]];
 +			}
 +		}
 +	}
 +}
 +
 +static void
-+tb321fu_y7_rs_encode(const uint8_t *exp, const uint8_t *log, const uint8_t *gen,
++tb321fu_y7_rs_encode(const uint8_t *gf_exp, const uint8_t *gf_log, const uint8_t *gf_gen,
 +                     const uint8_t *msg, uint8_t out[TB321FU_Y7_RS_N])
 +{
 +	uint8_t rem[TB321FU_Y7_RS_PARITY];
@@ -215,11 +215,11 @@ prelink build before any device use.
 +		}
 +		rem[TB321FU_Y7_RS_PARITY - 1U] = 0;
 +		if (fb != 0) {
-+			uint8_t lfb = log[fb];
++			uint8_t lfb = gf_log[fb];
 +			for (uint32_t j = 0; j < TB321FU_Y7_RS_PARITY; j++) {
-+				uint8_t g = gen[j + 1U];
++				uint8_t g = gf_gen[j + 1U];
 +				if (g != 0) {
-+					rem[j] ^= exp[lfb + log[g]];
++					rem[j] ^= gf_exp[lfb + gf_log[g]];
 +				}
 +			}
 +		}
@@ -229,7 +229,7 @@ prelink build before any device use.
 +	}
 +}
 +
-+static void
++void
 +tb321fu_early_log_lossless(const char *stage, unsigned int seq)
 +{
 +	static const uint8_t magic[8] = { 'Y', '7', 'X', 'N', 'U', 'L', 'G', '1' };
@@ -241,14 +241,14 @@ prelink build before any device use.
 +	static uint8_t header[TB321FU_Y7_HEADER_BYTES];
 +	static uint8_t msg[TB321FU_Y7_RS_K];
 +	static uint8_t block[TB321FU_Y7_RS_N];
-+	static uint8_t exp[512], log[256], gen[TB321FU_Y7_RS_PARITY + 1U];
++	static uint8_t gf_exp[512], gf_log[256], gf_gen[TB321FU_Y7_RS_PARITY + 1U];
 +	static unsigned int initialized = 0;
 +
 +	if (stage == 0 || seq == 0 || seq > 6U) {
 +		return;
 +	}
 +	if (!initialized) {
-+		tb321fu_y7_rs_init(exp, log, gen);
++		tb321fu_y7_rs_init(gf_exp, gf_log, gf_gen);
 +		initialized = 1;
 +	}
 +	for (uint32_t i = 0; i < 8U; i++) {
@@ -286,7 +286,7 @@ prelink build before any device use.
 +	for (uint32_t i = TB321FU_Y7_PAYLOAD_BYTES; i < TB321FU_Y7_RS_K; i++) {
 +		msg[i] = 0;
 +	}
-+	tb321fu_y7_rs_encode(exp, log, gen, msg, block);
++	tb321fu_y7_rs_encode(gf_exp, gf_log, gf_gen, msg, block);
 +
 +	uint32_t off = 0;
 +	for (uint32_t c = 0; c < TB321FU_Y7_HEADER_COPIES; c++) {
@@ -323,14 +323,16 @@ prelink build before any device use.
  __startup_func
  void
  arm_init(
-@@ -684,6 +923,7 @@ arm_init(
+@@ -684,6 +969,7 @@
+ 
  #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
  	tb710fu_early_log_marker("postvm");
 +	tb321fu_early_log_lossless("postvm", 3);
  	tb321fu_early_maybe_reset(1);
  #endif
  
-@@ -704,6 +944,7 @@ arm_init(
+@@ -704,6 +990,7 @@
+ 
  #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
  	tb710fu_early_log_marker("kprint");
 +	tb321fu_early_log_lossless("kprint", 4);

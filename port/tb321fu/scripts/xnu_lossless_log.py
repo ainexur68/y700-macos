@@ -102,7 +102,7 @@ def build_payload(stage: str, sequence: int) -> bytes:
         raise ValueError(f"unknown stage: {stage}")
     if not 1 <= sequence <= 6:
         raise ValueError(f"invalid sequence: {sequence}")
-    head = MAGIC + stage.encode("ascii").ljust(6, b" ") + struct.pack(">H", sequence) + BANNER
+    head = MAGIC + stage.encode("ascii").ljust(6, b" ") + f"{sequence:02d}".encode("ascii") + BANNER
     if len(head) != 32:
         raise AssertionError("payload prefix must be 32 bytes")
     return head + hashlib.sha256(head).digest()
@@ -257,10 +257,16 @@ def recover_frame(raw: bytes) -> dict:
         if decoded is None:
             continue
         payload, views, rs_errors = decoded
-        magic, stage_raw, sequence = struct.unpack_from(">8s6sH", payload, 0)
+        magic, stage_raw, seq_raw = struct.unpack_from(">8s6s2s", payload, 0)
         banner = payload[16:32]
         stage = stage_raw.decode("ascii", errors="replace").rstrip()
-        if magic != MAGIC or banner != BANNER or stage not in STAGE_ORDER or STAGE_ORDER[sequence - 1] != stage:
+        try:
+            sequence = int(seq_raw.decode("ascii"))
+        except (UnicodeDecodeError, ValueError):
+            sequence = 0
+        if (magic != MAGIC or banner != BANNER or stage not in STAGE_ORDER
+                or not 1 <= sequence <= len(STAGE_ORDER)
+                or STAGE_ORDER[sequence - 1] != stage):
             result["verdict"] = "payload_semantic_invalid"
             return result
         return {

@@ -297,9 +297,49 @@ if [ ! -s fastboot-after.txt ] && [ "$FB_RESEEN" -eq 1 ]; then
   "$FB" -s "$SERIAL" getvar all 2>&1 | redact > fastboot-after.txt
 fi
 XNU_KPRINT_MARKER=NOT_FOUND
+XNU_MARKER_SOURCE=none
+XNU_LOSSLESS_STAGE=none
 if find "$PSTORE_DIR" -type f -name '*.raw' -size +0c \
    -exec grep -aFq 'XNUMARK1 v2 stage=kprint' {} \; -print -quit | grep -q .; then
   XNU_KPRINT_MARKER=FOUND
+  XNU_MARKER_SOURCE=plaintext
+fi
+# Lossless Y7XNULOG1 frame: CRC32 header + RS/Golay + payload SHA-256 must all
+# verify. Only a verified stage=kprint frame upgrades S4; damaged evidence fails closed.
+LOSSLESS_JSON="$OUT_DIR/lossless-log-verdict.json"
+python3 - "$ROOT/../../port/tb321fu/scripts" "$PSTORE_DIR" "$LOSSLESS_JSON" > "$OUT_DIR/lossless-log-status.txt" 2>&1 <<'PY' || true
+import json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import xnu_lossless_log as lossless
+best = {"frame_valid": False, "stage": None, "sequence": 0, "verdict": "frame_absent", "sources": {}}
+for raw_path in sorted(Path(sys.argv[2]).glob("*.raw")):
+    data = raw_path.read_bytes()
+    if not data:
+        continue
+    res = lossless.recover_frame(data)
+    best["sources"][raw_path.name] = res
+    if res["frame_valid"] and (res["sequence"] or 0) > best["sequence"]:
+        best.update(res)
+Path(sys.argv[3]).write_text(json.dumps(best, indent=2, sort_keys=True), encoding="utf-8")
+print(f"frame_valid={best['frame_valid']} stage={best['stage']} sequence={best['sequence']} verdict={best['verdict']}")
+PY
+XNU_LOSSLESS_STAGE=$(python3 - "$LOSSLESS_JSON" <<'PY'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+    print(d.get("stage") if d.get("frame_valid") else "none")
+except Exception:
+    print("none")
+PY
+)
+if [ "$XNU_LOSSLESS_STAGE" = "kprint" ]; then
+  XNU_KPRINT_MARKER=FOUND
+  if [ "$XNU_MARKER_SOURCE" = "none" ]; then
+    XNU_MARKER_SOURCE=lossless_y7xnulg1
+  else
+    XNU_MARKER_SOURCE=plaintext+lossless_y7xnulg1
+  fi
 fi
 {
   echo "# $(now) stage4 summary"
@@ -313,6 +353,8 @@ fi
   echo "android_boot_completed=$BOOT_COMPLETED"
   echo "pstore_captured=$PSTORE_CAPTURED"
   echo "xnu_kprint_marker=$XNU_KPRINT_MARKER"
+  echo "xnu_marker_source=$XNU_MARKER_SOURCE"
+  echo "xnu_lossless_stage=$XNU_LOSSLESS_STAGE"
   echo "slot_after=$SLOT_AFTER"
   echo "device_operations=fastboot boot only; no flash/erase/set-active/partition writes"
 } > stage4-summary.txt
