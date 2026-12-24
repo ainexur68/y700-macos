@@ -1,0 +1,126 @@
+name: TB321FU B3 verified component cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/b3-component-cache.yml'
+      - 'port/tb321fu/tools/component_bundle.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tb321fu-b3-component-cache
+  cancel-in-progress: false
+
+jobs:
+  cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+
+      - name: Download the exact successful upstream artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: tb321fu-prelink-51475435831
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 51475435831
+          path: .work/components/prelink
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: tb321fu-uefi-51394607425
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 51394607425
+          path: .work/components/uefi
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: tb321fu-data-seed-50807925456
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: 50807925456
+          path: .work/components/seed
+
+      - name: Verify artifact bytes before cache registration
+        shell: bash
+        run: |
+          set -euo pipefail
+          KERNEL=.work/components/prelink/kernel/kernel.macho
+          UEFI=.work/components/uefi/tb321fu-uefi-lzma-boot.img
+          SEED=.work/components/seed/data.dbr
+          test -s "$KERNEL"
+          test -s "$UEFI"
+          test -s "$SEED"
+          test "$(stat -c %s "$KERNEL")" = 143278080
+          test "$(stat -c %s "$UEFI")" = 3153920
+          test "$(stat -c %s "$SEED")" = 21635232
+          echo "d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f  $KERNEL" | sha256sum -c -
+          echo "d487fff32ec9228935302d089dbe811cca99594742ba8232f9adb5a30402d12b  $UEFI" | sha256sum -c -
+          echo "f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467  $SEED" | sha256sum -c -
+
+      - name: Register verified components in the content-addressed cache
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOL=port/tb321fu/tools/component_bundle.py
+          MANIFEST=.work/components/component-manifest.json
+          python3 "$TOOL" add --manifest "$MANIFEST" \
+            --file .work/components/uefi/tb321fu-uefi-lzma-boot.img \
+            --name uefi --version run-51394607425 --board tb321fu \
+            --profile macos-27.3-26C5035r \
+            --source-commit b242781585b0144f15c07f741d2662602abd749f \
+            --artifact-type uefi-boot-v4-lzma
+          python3 "$TOOL" add --manifest "$MANIFEST" \
+            --file .work/components/prelink/kernel/kernel.macho \
+            --name kernel --version run-51475435831 --board tb321fu \
+            --profile macos-27.3-26C5035r \
+            --source-commit b50526c911fb89927323e46ab299d36e15ba4c10 \
+            --artifact-type prelinked
+          python3 "$TOOL" add --manifest "$MANIFEST" \
+            --file .work/components/seed/data.dbr \
+            --name data-seed --version run-50807925456 --board tb321fu \
+            --profile macos-27.3-26C5035r \
+            --source-commit d5b736ec170890368b10d083fb217bd49bc8ec54 \
+            --artifact-type packed-data-seed
+          python3 "$TOOL" verify --manifest "$MANIFEST"
+          rm -rf .work/components/prelink .work/components/uefi .work/components/seed
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          manifest = json.loads(Path(".work/components/component-manifest.json").read_text())
+          print(json.dumps({
+              "board": manifest["board"],
+              "profile": manifest["profile"],
+              "components": {
+                  name: {
+                      "bytes": item["bytes"],
+                      "sha256": item["sha256"],
+                      "source_commit": item["source_commit"],
+                      "artifact_type": item["artifact_type"],
+                  }
+                  for name, item in sorted(manifest["components"].items())
+              },
+              "ready_for_b3": False,
+              "missing": ["vendor-boot", "vendor-report", "adt"],
+          }, indent=2))
+          PY
+
+      - name: Upload reusable component cache
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tb321fu-b3-component-cache-${{ github.run_id }}
+          path: .work/components/
+          if-no-files-found: error
+          retention-days: 90
