@@ -5,10 +5,10 @@
 ## 当前 Git 基线
 
 - 仓库：`ainexur68/y700-macos`，分支 `main`。
-- 当前 HEAD：`85396b7e1f156a75634130ee8347b6fa8a0a42bb`（更新本交接文档前的代码基线）。
-- 该基线 Preflight：run `51490316491`，**completed / success**。B3 live-FDT/final gate、component cache、FDT/ADT、Data ramdisk、builder reproducibility 等检查均通过。
+- 当前 HEAD：`9719940774505f1fa6d5fd9ff3003c9ceb33ff5f`（本交接文档本轮更新前的基线）。
+- 该基线 Preflight：run `51491107478`，**completed / success**。B3 live-FDT/final gate、component cache、FDT/ADT、Data ramdisk、builder reproducibility、UEFI host sanitizer 等检查均通过。
 - 最新 XNU 构建：run `51475435831`，**completed / success**，HEAD `b50526c9`；最新 kernel artifact `17724498991`。
-- UEFI run `51394607425` 的源码基线为 `b2427815`。对比 `b2427815..85396b7e`，只修改了 XNU workflow 和 HANDOFF，UEFI 源码及 UEFI workflow 未变化，因此该 UEFI artifact 与当前 UEFI 源码基线一致，但不是同一 HEAD 的新构建。
+- UEFI run `51394607425` 的源码基线为 `b2427815`。对比 `b2427815..97199407`，只修改了 XNU workflow 和 HANDOFF，UEFI 源码及 UEFI workflow 未变化，因此该 UEFI artifact 与当前 UEFI 源码基线一致，但不是同一 HEAD 的新构建。
 
 ## 本轮实际下载与主机侧独立核验
 
@@ -17,8 +17,8 @@
 - Artifact ZIP：`tb321fu-prelink-51475435831.zip`，39,130,059 B（本机文件 SHA-256 `efcd25f28b72cf3849687302c25feb5ba4fa93613f0c8e33f0ae7fc9cea9e7e1`）。
 - 解压后 `kernel/kernel.macho`：143,278,080 B；SHA-256 `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f`。
 - Mach-O：magic `0xfeedfacf`，CPU `0x0100000c`，subtype `0xc0000002`（ARM64e），filetype `12`（`MH_FILESET`），95 个 load commands。
-- `build-result.json`：`stage=prelinked`、`prelink_skipped=false`、`hardware_boot_verified=false`、`usb_cdc_transport_linked=true`、`source_storage_linked=true`，**`live_log_linked=false`**。
-- 内核实际包含 entry、mmupre、postvm、kprint、armini、bsdini 标记；DarwinBoot parser 和 L2 GPU gate 报告均 PASS。
+- `build-result.json`：`stage=prelinked`、`prelink_skipped=false`、`hardware_boot_verified=false`、`usb_cdc_transport_linked=true`、`source_storage_linked=true`，`live_log_linked=false`（该字段表示没有生成独立的 `live-log-integration.json`，仓库当前也没有 `tools/verify_live_log_integration.py`；**不能据此断言 marker 代码未进入内核**）。
+- `resolved.config` 实际启用了 `-DXNU_TB710FU_EARLY_LOG=1`；内核二进制包含 entry、mmupre、postvm、kprint、armini、bsdini 六阶段 marker。它们是主机侧链接/字节证据，不是设备写入 DBGC 的运行时证据。DarwinBoot parser 和 L2 GPU gate 报告均 PASS。
 - Kernelcache 输入 SHA-256：`d1003b5143ffd88439b4d45b6017f587171cfe6855660bed05370a2ea5db9fe9`。注意：标记存在和预链接成功不等于 XNU 已在目标设备执行；`live_log_linked=false` 也必须保留在交接记录中。
 
 ### UEFI
