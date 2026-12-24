@@ -40,12 +40,12 @@ Prelink 报告 `runtime_qualified=false`、`loadable=false`、`missing_address_s
 
 ## 已知阻断 / 注意
 
-1. 新 S5 候选尚未构建：push 后 `b3-component-cache` 可能先解析到旧 prelink kernel；新 source binding 会拒绝并 fail-closed。必须先在新 HEAD 构建含 0032 的 prelink kernel（`TB321FU macOS 27 kernel` workflow），且需确认预编译缓存/大资产策略；若可能触发大型 IPSW/kernelcache 下载，按 AGENTS.md 先暂停并请求单独授权。
+1. 新 S5 候选尚未构建：push 后 `b3-component-cache` 可能先解析到旧 prelink kernel；新 source binding 会拒绝并 fail-closed。必须先在新 HEAD 构建含 0032 的 prelink kernel（`TB321FU macOS 27 kernel` workflow）；先检查缓存与磁盘空间，缓存未命中时按 AGENTS.md 自主下载公开、合法且必要的 IPSW/kernelcache 等构建资产并校验，不得仅因体积大而暂停。只有涉及付费资源、受限私有资产、许可限制或平台资源上限时才暂停该下载，并继续其他主机侧工作。
 2. 现有 `docs/B3_FINAL_CANDIDATE.md`、S4 历史 verifier/artifact 描述旧 candidate 语义，保留为历史；新 S5 candidate 的独立校验脚本/docs 尚未编写。
 3. 主工作树存在本轮之前的未跟踪 artifacts/logs 与 symlink 状态；未清理、未提交，不视为本轮产物。
 
 ## 下一步（唯一最小任务）
 
 1. 本集成提交已推送至 `origin/main`；确认 GitHub Actions Preflight 结果。push 会触发 UEFI/early-minimal/component-cache 链；在未重建含 0032 的 prelink 前，b3-final 会在 kernel source binding 处 fail-closed（预期），不得把该状态当作 S5 候选。
-2. 在确认预编译缓存命中或不触发大型资产下载（否则先请求单独授权）后，对当前 HEAD 手动触发 `TB321FU macOS 27 kernel`（prelink），使 `tb321fu-b3-component-cache` 以新 prelink artifact 重新触发 `b3-final-candidate`，核验新 S5 manifest（`s5-early-init-progression-candidate`、无 early-reset、kernel source_commit 匹配、0032 位于 kernel patch/series）。
+2. 检查预编译缓存与可用磁盘空间后，对当前 HEAD 手动触发；若缓存未命中，按 AGENTS.md 自主获取必要的公开构建资产 `TB321FU macOS 27 kernel`（prelink），使 `tb321fu-b3-component-cache` 以新 prelink artifact 重新触发 `b3-final-candidate`，核验新 S5 manifest（`s5-early-init-progression-candidate`、无 early-reset、kernel source_commit 匹配、0032 位于 kernel patch/series）。
 3. 随后仍须另行授权 + 现场真人监督，才可做一次零写入 `fastboot boot` 并回收 armini/bsdini 帧；不得自动上机或重试。
