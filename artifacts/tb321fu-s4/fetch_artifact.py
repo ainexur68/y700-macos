@@ -4,16 +4,19 @@
 This script downloads and extracts a GitHub Actions artifact only. It performs
 no ADB, Fastboot, reboot, or device operation.
 """
+import hashlib
 import json
 import os
 import subprocess
 import urllib.request
 import zipfile
 
-RUN_ID = 51562344767
-ARTIFACT_ID = 17758965821
-ARTIFACT_NAME = "tb321fu-b3-final-51562344767"
-ZIP_NAME = "b3-final-51562344767.zip"
+RUN_ID = 51574798665
+ARTIFACT_ID = 17763567633
+ARTIFACT_NAME = "tb321fu-b3-final-51574798665"
+ZIP_NAME = "b3-final-51574798665.zip"
+EXPECTED_ZIP_SIZE = 114494246
+EXPECTED_ZIP_SHA256 = "d0ff17912800e4d30cff4536b87ee42f54d1eaa5828584c791293d9ffb187398"
 OUT_DIR = os.path.dirname(os.path.abspath(__file__))
 ZIP_PATH = os.path.join(OUT_DIR, ZIP_NAME)
 EXTRACT_DIR = os.path.join(OUT_DIR, "artifact-extract")
@@ -80,6 +83,19 @@ def main():
         print("downloaded bytes:", total)
     else:
         print("existing zip bytes:", os.path.getsize(ZIP_PATH))
+
+    digest = hashlib.sha256()
+    with open(ZIP_PATH, "rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    actual_zip_sha256 = digest.hexdigest()
+    actual_zip_size = os.path.getsize(ZIP_PATH)
+    api_digest = (meta.get("digest") or "").removeprefix("sha256:")
+    if actual_zip_size != EXPECTED_ZIP_SIZE or actual_zip_size != meta.get("size_in_bytes"):
+        raise RuntimeError(f"artifact ZIP size mismatch: {actual_zip_size}")
+    if actual_zip_sha256 != EXPECTED_ZIP_SHA256 or (api_digest and api_digest != actual_zip_sha256):
+        raise RuntimeError(f"artifact ZIP SHA-256 mismatch: {actual_zip_sha256}")
+    print("verified ZIP:", actual_zip_size, actual_zip_sha256)
 
     os.makedirs(EXTRACT_DIR, exist_ok=True)
     with zipfile.ZipFile(ZIP_PATH) as zf:

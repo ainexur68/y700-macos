@@ -1,3 +1,4 @@
+import ast
 import subprocess
 import unittest
 from pathlib import Path
@@ -29,12 +30,21 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertNotIn('rm -f "$ROOT/usb-monitor.log"', script)
 
     def test_stage2_and_stage4_are_bound_to_the_current_candidate(self):
-        expected = "72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee"
+        expected = "7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d"
         stage2 = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
         stage4 = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
         verifier = (ROOT / "artifacts/tb321fu-s4/verify_image.py").read_text(encoding="utf-8")
         for script in (stage2, stage4, verifier):
             self.assertIn(expected, script)
+
+    def test_fetcher_pins_and_hash_verifies_the_exact_artifact_archive(self):
+        script = (ROOT / "artifacts/tb321fu-s4/fetch_artifact.py").read_text(encoding="utf-8")
+        self.assertIn("RUN_ID = 51574798665", script)
+        self.assertIn("ARTIFACT_ID = 17763567633", script)
+        self.assertIn('ARTIFACT_NAME = "tb321fu-b3-final-51574798665"', script)
+        self.assertIn("EXPECTED_ZIP_SIZE = 114494246", script)
+        self.assertIn("d0ff17912800e4d30cff4536b87ee42f54d1eaa5828584c791293d9ffb187398", script)
+        self.assertIn("actual_zip_sha256 != EXPECTED_ZIP_SHA256", script)
 
     def test_stage4_requires_fresh_image_audit_and_pstore_baseline(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
@@ -44,6 +54,7 @@ class S4MonitorLauncherTests(unittest.TestCase):
         self.assertIn('"$RUN_DIR/pstore-before/$e"', script)
         self.assertIn('XNUMARK1 v2 stage=kprint', script)
         self.assertIn('XNU_KPRINT_MARKER=FOUND', script)
+        self.assertIn('if [ "$total" -gt 0 ]; then', script)
 
     def test_stage2_preserves_immutable_per_run_evidence(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
@@ -58,6 +69,15 @@ class S4MonitorLauncherTests(unittest.TestCase):
         script = (ROOT / "artifacts/tb321fu-s4/stage4_boot.sh").read_text(encoding="utf-8")
         self.assertLess(script.index('powershell.exe -NoProfile'), script.index('"$FB" boot "$WIN_IMAGE"'))
         self.assertIn("grep -q 'monitor_start'", script)
+
+    def test_s4_python_scripts_parse(self):
+        for relative in (
+            "artifacts/tb321fu-s4/fetch_artifact.py",
+            "artifacts/tb321fu-s4/verify_image.py",
+            "artifacts/tb321fu-s4/verify_next_candidate.py",
+        ):
+            source = (ROOT / relative).read_text(encoding="utf-8")
+            ast.parse(source, filename=relative)
 
     def test_stage2_and_stage4_shell_syntax(self):
         for relative in (

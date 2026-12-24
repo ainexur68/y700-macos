@@ -149,3 +149,48 @@ prelink report 明确记录：
 因此本候选会在 XNU 到达 kprint marker 后请求 PSCI SYSTEM_RESET；若 SMC 返回，XNU 进入非返回循环；它不会继续启动 launchd 或 macOS 桌面。若在 kprint 前挂起，checkpoint 不会触发，仍需现场人员处理。
 
 prelink report 仍标记 `mapping_complete=true`、无 missing/stubbed symbols，但 `missing_address_space=output collection`、`reference_sha256=null`、`runtime_qualified=false`、`loadable=false`。候选仍标记 `device_boot_allowed=false`、`device_operations=false`、`flash_performed=false`、`hardware_boot_verified=false`。它是主机侧验证通过的早期入口诊断候选，不是真机成功或 macOS userspace 启动证明。
+
+
+## 8. 最新主机侧候选：PR #19 ADT 内存契约门禁后重建（B3 run 51574798665）
+
+本节取代第 7 节作为当前产物记录。候选仍是**早期入口诊断镜像**，不是 macOS 桌面启动镜像。
+
+- B3 run：[`51574798665`](https://github.com/ainexur68/y700-macos/actions/runs/51574798665)，SUCCESS。
+- Component-cache run：`51574734251`，SUCCESS。
+- Artifact：`tb321fu-b3-final-51574798665`，ID `17763567633`，114,494,246 B，保留至 2027-03-24。
+- Artifact ZIP SHA-256：`d0ff17912800e4d30cff4536b87ee42f54d1eaa5828584c791293d9ffb187398`。
+- 组件来源：UEFI run `51560459278`；prelink run `51475435831`；Data seed run `50807925456`。
+
+| 项 | 值 |
+| --- | --- |
+| 嵌入式 boot v4 候选 | 40,943,616 B |
+| 候选 SHA-256 | `7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d` |
+| ABL 96 MiB 缓冲余量 | 59,719,680 B |
+| UEFI component SHA-256 | `d23502d2fb4a72bc922e3784cc3c92407aaf4c2089109d8d14863f7211385f3c` |
+| prelinked XNU SHA-256 | `d05095ff13fe7afa7ad5799644cb05425d762eb5eba7b337e3ace20aef31653f` |
+| prelink report SHA-256 | `0b3557882027b1cba02301a4b1644f4a92014b2b505f0ec77584700cf0fe51db` |
+| Data seed SHA-256 | `f00cb9e63b82e210ee7da6b3e1c838d825c01815f3f67229dbfefb16de989467` |
+| rebuilt vendor_boot_b SHA-256 | `eb16de9525b6e6da566c65d2b4f089c318376d7f3b270649026b98785cc76a80` |
+| projected ADT SHA-256 | `3e97da85d8eaa2447631ca3adcb4581845b7c0b3264cda0af812f771f0905766` |
+| FAT payload SHA-256 | `976e49347bc166cab539213f5d6c63b52f54969154b824c9bcd93b3e96709e60` |
+| embedded payload SHA-256 | `cff19aa9d7c72854b12252a11d4a21afaf715fab92798269c5665bfd542648e5` |
+| boot args | 1001 B，包含 `tb321fu-early-reset=2` |
+| 门禁 | A2 live-FDT/ADT、B1/B2 XNU markers、prelinked Mach-O/fileset、early-reset checkpoint：PASS |
+
+### 本次新纳入的 ADT 内存契约门禁
+
+PR #19 的 ADT verifier 在本次 B3 构建中实际执行并通过。它在最终生成的 ADT 上校验：
+- `dram-base=0x8c0000000`、`dram-size=0x240000000`（9 GiB 连续投影范围）；
+- `darwinboot-memory-size=0x140000000`（5 GiB DarwinBoot owned window，不能与 DRAM envelope 混为一谈）；
+- excluded/outside 表各 64 个 16-byte 槽位且生成时清零；
+- outside-kept 与 board.toml 两个范围精确匹配；
+- `random-seed` 恰为 256 B；
+- `memory-map/PackedRAMDisk` 为 16 B handoff 项。
+
+该候选使用的既有 live-FDT capture SHA-256 为 `92868e27549a5d6c1f0a2ae31641a7afb887b61a882763813fde9c1a8872bcd7`，配对 CNTFRQ 为 19.2 MHz。该 capture 的 parser summary 有 14 个 memory banks 和 14 个 dynamic reserved-memory 项；动态 reservation 的最终物理地址仍未解析。**这是旧 capture 的主机侧投影，不是平板本次重启后的新采集。**
+
+### 诊断用途与证据边界
+
+`tb321fu-early-reset=2` 仍表示 XNU 到达 `kprint` marker 后请求 PSCI SYSTEM_RESET；若 SMC 返回，XNU 进入非返回循环。该候选不会继续启动 launchd 或 macOS 桌面。
+
+manifest 仍明确标记 `device_boot_allowed=false`、`device_operations=false`、`flash_performed=false`、`hardware_boot_verified=false`。prelink report 仍为 `runtime_qualified=false`、`loadable=false`。因此本次成功只证明新的 ADT 主机侧门禁、B3 封装和候选 manifest 均通过，不代表真机已启动 XNU。

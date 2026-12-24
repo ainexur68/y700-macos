@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage 2/3: read-only device identity + fastboot state baseline + safety audit.
+# Stage 2/3: supervised device identity, explicit bootloader transition, and Fastboot baseline.
 # Permitted device commands only: adb devices, adb shell read-only, adb reboot bootloader,
 # fastboot devices, fastboot getvar all/product/current-slot/unlocked.
 set -euo pipefail
@@ -22,7 +22,7 @@ mkdir "$RUN_DIR" || { echo "BLOCKED: run directory already exists" >&2; exit 10;
 LOGF="$RUN_DIR/operations.log"
 cd "$RUN_DIR"
 IMAGE="$ROOT/artifact-extract/candidate/tb321fu-boot-v4-embedded-payload.img"
-EXPECTED_SHA=72f9a4943d9dc46c1c6c5eb529621cef2d71894dd94ed22375681fe93a0d2aee
+EXPECTED_SHA=7666d946b41c9a751db3909474a8c5f4711e01f74da46cc66e589f469a0d340d
 EXPECTED_SIZE=40943616
 if [ ! -s "$IMAGE" ] || [ "$(wc -c < "$IMAGE" | tr -d ' ')" != "$EXPECTED_SIZE" ] \
    || [ "$(sha256sum "$IMAGE" | awk '{print $1}')" != "$EXPECTED_SHA" ]; then
@@ -61,7 +61,7 @@ if [ "$OPERATOR_CONFIRM" != "YES" ]; then
   exit 10
 fi
 log "phase2 | human operator presence confirmed"
-log "phase2 | begin read-only device identity check (idempotent resume)"
+log "phase2 | begin supervised device identity and bootloader-transition preflight"
 
 # --- ADB phase -----------------------------------------------------------
 "$ADB" devices -l > adb-devices-before.raw 2>/dev/null || true
