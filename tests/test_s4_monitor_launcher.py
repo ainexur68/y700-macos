@@ -48,7 +48,8 @@ class S4MonitorLauncherTests(unittest.TestCase):
     def test_stage2_preserves_immutable_per_run_evidence(self):
         script = (ROOT / "artifacts/tb321fu-s4/stage2_preflight.sh").read_text(encoding="utf-8")
         self.assertIn('RUN_DIR="$ROOT/runs/$RUN_TAG"', script)
-        self.assertIn('pstore-before/manifest.txt', script)
+        self.assertIn('PSTORE_BEFORE="$RUN_DIR/pstore-before"', script)
+        self.assertIn('"$PSTORE_BEFORE/manifest.txt"', script)
         self.assertIn('current-run-dir.txt', script)
         self.assertIn('PREFLIGHT_IN_PROGRESS', script)
         self.assertNotIn('rm -f "$ROOT"/*.raw', script)
