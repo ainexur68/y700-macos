@@ -53,13 +53,16 @@ function Get-UsbDevices {
         return @(Get-PnpDevice -ErrorAction Stop | Where-Object {
             $_.InstanceId -match 'VID_(18D1|1209|17EF|05C6)'
         } | ForEach-Object {
-            [pscustomobject]@{ InstanceId = [string]$_.InstanceId; FriendlyName = [string]$_.FriendlyName }
+            $instance = [string]$_.InstanceId
+            $parent = $null
+            try { $parent = [string](Get-PnpDeviceProperty -InstanceId $instance -KeyName 'DEVPKEY_Device_Parent' -ErrorAction Stop).Data } catch { }
+            [pscustomobject]@{ InstanceId = $instance; FriendlyName = [string]$_.FriendlyName; ParentInstanceId = $parent }
         })
     } catch {
         return @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop | Where-Object {
             $_.PNPDeviceID -match 'VID_(18D1|1209|17EF|05C6)'
         } | ForEach-Object {
-            [pscustomobject]@{ InstanceId = [string]$_.PNPDeviceID; FriendlyName = [string]$_.Name }
+            [pscustomobject]@{ InstanceId = [string]$_.PNPDeviceID; FriendlyName = [string]$_.Name; ParentInstanceId = '' }
         })
     }
 }
@@ -94,12 +97,15 @@ try {
                 $id = [string]$d.InstanceId
                 $vidpid = if ($id -match '(VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4})') { $Matches[1].ToUpperInvariant() } else { 'UNKNOWN' }
                 $fingerprint = Get-Fingerprint $id
-                $parts += "$vidpid#$fingerprint"
+                $parentId = [string]$d.ParentInstanceId
+                $parentFingerprint = if ($parentId) { Get-Fingerprint $parentId } else { 'none' }
+                $parentVidPid = if ($parentId -match '(VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4})') { $Matches[1].ToUpperInvariant() } else { 'UNKNOWN' }
+                $parts += "$vidpid#$fingerprint parent=$parentVidPid#$parentFingerprint"
                 if ($vidpid -eq 'VID_05C6&PID_9008') {
                     $meta.qcom_9008_seen = $true
                     if ($meta.qcom_9008_instance_fingerprints -notcontains $fingerprint) {
                         $meta.qcom_9008_instance_fingerprints += $fingerprint
-                        Write-Line "qcom_9008_candidate_seen instance_fingerprint=$fingerprint classification=UNCONFIRMED_NOT_DEVICE_IDENTITY"
+                        Write-Line "qcom_9008_candidate_seen instance_fingerprint=$fingerprint parent_vid_pid=$parentVidPid parent_fingerprint=$parentFingerprint classification=UNCONFIRMED_NOT_DEVICE_IDENTITY"
                     }
                 }
             }
