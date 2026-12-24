@@ -5,7 +5,7 @@
 ## 当前状态
 
 - 本轮起点：main `e95f5d38f91ca33d3a469f98dd2e2dd2294ec855`（工作树自带未提交 artifacts/logs 与 symlink 状态，未触碰）。
-- 已完成并集成到本地 `integration/y7-s5-host`（待 push，未操作设备、无分区写入）：
+- 已完成、审查并集成到 `main`（任务/合并/修订提交见下列 SHA；未操作设备、无分区写入）：
   - `8217abb` **Y7-XNU-03**：新增 stacked patch `port/tb321fu/patches/xnu/core/0032-tb321fu-xnu-lossless-s5-stages.patch`（0027–0031 之后，末置 `core/series`），在 `armini`(seq05)/`bsdini`(seq06) 明文 marker 后追加 `Y7XNULG1` 无损帧；0031 与历史 S4 产物未改。pinned XNU `ac9718f` 上 0027→0032 顺序 patch apply 通过。
   - `35408d0` + `c09b1b1` **Y7-BOOT-02**：`port/tb321fu/board.toml` 移除 `tb321fu-early-reset=2`；final gate 拒绝任何 `tb321fu-early-reset=*`，manifest 改为 `s5-early-init-progression-candidate`（`candidate_purpose=s5-early-init-progression`、`macos_userspace_boot_expected=false`、`supervised_manual_recovery_required=true`、`progression_evidence_expected={banner:Y7XNULG1, armini:05, bsdini:06}`）；并强制 kernel 组件 `source_commit == 当前仓库 commit`，禁止用旧 prelink 内核生成 S5 final 候选。
   - `abc419c` **Y7-REF-01**：新增 `docs/DONOR_REFERENCE_BASELINE.md`，固定参考仓库 `Nothing1024/y700-gen3-macos@bde44a0e24c8a431c286b27cc6409ed5402f7057` 为 S0 参考基线，记录缺失脚本、上游 pin 缺口、混合许可、存储几何冲突与禁止流程。
@@ -46,6 +46,6 @@ Prelink 报告 `runtime_qualified=false`、`loadable=false`、`missing_address_s
 
 ## 下一步（唯一最小任务）
 
-1. 将已审查的 integration 提交（合并提交 `ee5478d`、fix `c09b1b1` 及本 HANDOFF）fast-forward 到 `main` 并 push；确认 Preflight 结果。
+1. 本集成提交已推送至 `origin/main`；确认 GitHub Actions Preflight 结果。push 会触发 UEFI/early-minimal/component-cache 链；在未重建含 0032 的 prelink 前，b3-final 会在 kernel source binding 处 fail-closed（预期），不得把该状态当作 S5 候选。
 2. 在确认预编译缓存命中或不触发大型资产下载（否则先请求单独授权）后，对当前 HEAD 手动触发 `TB321FU macOS 27 kernel`（prelink），使 `tb321fu-b3-component-cache` 以新 prelink artifact 重新触发 `b3-final-candidate`，核验新 S5 manifest（`s5-early-init-progression-candidate`、无 early-reset、kernel source_commit 匹配、0032 位于 kernel patch/series）。
 3. 随后仍须另行授权 + 现场真人监督，才可做一次零写入 `fastboot boot` 并回收 armini/bsdini 帧；不得自动上机或重试。
