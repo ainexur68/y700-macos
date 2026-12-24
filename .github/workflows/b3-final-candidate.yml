@@ -1,0 +1,176 @@
+name: TB321FU B3 final candidate (host-only)
+on:
+  workflow_dispatch:
+    inputs:
+      input_run_id:
+        description: Actions run containing the verified tb321fu-b3-inputs artifact
+        required: true
+        type: string
+      input_artifact_name:
+        description: Artifact containing input-manifest.json and the three raw inputs
+        required: true
+        default: tb321fu-b3-inputs
+        type: string
+      component_cache_run_id:
+        description: Successful reusable component-cache run
+        required: true
+        default: "51491458692"
+        type: string
+      component_cache_artifact_name:
+        description: Reusable UEFI, prelinked XNU and Data seed cache artifact
+        required: true
+        default: tb321fu-b3-component-cache-51491458692
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: tb321fu-b3-final-candidate
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: UniXNU/UniXNU
+          ref: 0c1bac3d51a3009dca1708b15a5198f4b43d057a
+          path: port/tb321fu/.work/UniXNU
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: tianocore/edk2
+          ref: 0f3867fa6ef0553e26c42f7d71ff6bdb98429742
+          path: .work/edk2
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+
+      - name: Install deterministic host build tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential uuid-dev nasm mtools
+          command -v mformat
+          command -v mcopy
+          command -v mdir
+          command -v mtype
+          make -C .work/edk2/BaseTools/Source/C -j"$(nproc)"
+          test -x .work/edk2/BaseTools/Source/C/bin/TianoCompress
+
+      - name: Validate artifact selectors
+        env:
+          INPUT_RUN_ID: ${{ inputs.input_run_id }}
+          CACHE_RUN_ID: ${{ inputs.component_cache_run_id }}
+        run: |
+          set -euo pipefail
+          [[ "$INPUT_RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$CACHE_RUN_ID" =~ ^[0-9]+$ ]]
+
+      - name: Download verified base component cache
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ inputs.component_cache_artifact_name }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.component_cache_run_id }}
+          path: .work/components
+
+      - name: Download raw B3 input bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ inputs.input_artifact_name }}
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.input_run_id }}
+          path: .work/b3-inputs
+
+      - name: Verify stock vendor_boot and measured live-FDT inputs
+        run: |
+          set -euo pipefail
+          python3 scripts/verify_b3_input_bundle.py \
+            --input-dir .work/b3-inputs \
+            --report .work/input-validation.json
+          python3 port/tb321fu/tools/component_bundle.py verify \
+            --manifest .work/components/component-manifest.json
+
+      - name: Materialize the verified base components
+        run: |
+          set -euo pipefail
+          python3 port/tb321fu/tools/component_bundle.py materialize \
+            --manifest .work/components/component-manifest.json \
+            --output .work/staged
+
+      - name: Build stock-preserving vendor_boot_b, ADT and provenance report
+        run: |
+          set -euo pipefail
+          python3 scripts/build_vendor_boot_b.py \
+            --stock .work/b3-inputs/stock-vendor_boot_b.img \
+            --kernel .work/staged/kernel/kernel.macho \
+            --data-seed .work/staged/data-seed/data.dbr \
+            --projected-adt-from .work/b3-inputs/tb321fu-live-r1.y7fdt \
+            --cntfrq-json .work/b3-inputs/tb321fu-cntfrq-r1.json \
+            --extra-args "gpu-metal=0 dpu-scanout=0 wifi=0 bt=0" \
+            --output .work/vendor-boot
+
+      - name: Register and verify every B3 component
+        env:
+          SOURCE_COMMIT: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          FIRMWARE_BUILD: TB321FU_CN_OPEN_USER_Q00002.0_W_ZUI_17.5.10.184_ST_260208
+        run: |
+          set -euo pipefail
+          TOOL=port/tb321fu/tools/component_bundle.py
+          MANIFEST=.work/components/component-manifest.json
+          python3 "$TOOL" add --manifest "$MANIFEST" \
+            --file .work/b3-inputs/stock-vendor_boot_b.img \
+            --name stock-vendor-boot --version "$FIRMWARE_BUILD" \
+            --source-commit "$SOURCE_COMMIT" --artifact-type stock-vendor-boot-v4
+          python3 "$TOOL" add --manifest "$MANIFEST" \
+            --file .work/vendor-boot/vendor_boot_b.img \
+            --name vendor-boot --version "b3-run-$RUN_ID" \
+            --source-commit "$SOURCE_COMMIT" --artifact-type rebuilt-vendor-boot-v4
+          python3 "$TOOL" add --manifest "$MANIFEST" \
+            --file .work/vendor-boot/vendor_boot_b.json \
+            --name vendor-report --version "b3-run-$RUN_ID" \
+            --source-commit "$SOURCE_COMMIT" --artifact-type vendor-boot-provenance-report
+          python3 "$TOOL" add --manifest "$MANIFEST" \
+            --file .work/vendor-boot/kernel.macho.adt \
+            --name adt --version "b3-run-$RUN_ID" \
+            --source-commit "$SOURCE_COMMIT" --artifact-type projected-apple-device-tree
+          python3 "$TOOL" verify --manifest "$MANIFEST"
+
+      - name: Build strict final embedded-payload candidate
+        run: |
+          set -euo pipefail
+          python3 scripts/build_boot_payload_candidate.py \
+            --components-manifest .work/components/component-manifest.json \
+            --component-profile macos-27.3-26C5035r \
+            --stage final \
+            --mode embed \
+            --tiano .work/edk2/BaseTools/Source/C/bin/TianoCompress \
+            --output-dir .work/candidate
+
+      - name: Upload host-verified B3 candidate and complete evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tb321fu-b3-final-${{ github.run_id }}
+          path: |
+            .work/candidate/
+            .work/vendor-boot/
+            .work/components/component-manifest.json
+            .work/input-validation.json
+            .work/b3-inputs/input-manifest.json
+          if-no-files-found: error
+          retention-days: 90
