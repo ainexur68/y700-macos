@@ -38,7 +38,7 @@ python3 scripts/prepare_b3_local_inputs.py \
   --report .work/b3-input-validation.json
 ```
 
-`prepare_b3_local_inputs.py` 会校验 EDL 备份条目、v4/4096 头、live-FDT 拓扑与 CNTFRQ 配对，复制生成 `input-manifest.json`，并调用 `scripts/verify_b3_input_bundle.py` 输出完整校验报告。生成的 `.work/b3-inputs/` 即 `docs/B3_FINAL_INPUT_ARTIFACT.md` 定义的 `tb321fu-b3-inputs` artifact 内容。
+`prepare_b3_local_inputs.py` 会校验 EDL 备份条目、v4/4096 头、live-FDT 拓扑与 CNTFRQ 配对，复制生成 `input-manifest.json`，并调用 `scripts/verify_b3_input_bundle.py` 输出完整校验报告。生成的 `.work/b3-inputs/` 是当前 B3 workflow 的临时校验输入目录；不再作为独立 Actions artifact 上传。
 
 ## 后续构建状态（2026-12-24）
 
