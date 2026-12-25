@@ -1,6 +1,6 @@
 # S5-CAPTURE — 保留 ramoops 的 S5 early-init 捕获诊断
 
-状态：IN PROGRESS（HOST PASS，等待新的现场授权）  
+状态：COMPLETE（S5 early-init 设备证据 PASS；macOS 用户空间仍未验证）  
 优先级：P0  
 目标：在已完成的 S5 progression 主机候选之外，生成一个独立、显式、受监督的捕获诊断候选，在写入 `armini(05)`/`bsdini(06)` 无损帧后以 PSCI `SYSTEM_RESET` 温重启保留 `0xA2000000` ramoops，从真机原始 `console-ramoops-0` 复核 S5 early-init marker。
 
@@ -28,15 +28,15 @@
 
 - [x] T1 设计并加入 0033 patch、series 注册与 pinned patch-stack apply 测试。
 - [x] T2 在最新 HEAD 重建含 0033 的 prelink kernel，并生成 capture 候选、校验 manifest/组件/哈希（prelink `51704732522`；capture `51770441087`；53/53 checks PASS；详见 `docs/validation/s5-capture-host-candidate-51770441087.md`）。
-- [ ] T3 在用户新的现场授权下执行单次受监督零写入 `fastboot boot`，回收 pstore 并复核 `armini(05)`/`bsdini(06)`。
-- [ ] T4 更新验证报告、HANDOFF 与 S5 spec 状态（主机侧报告与 HANDOFF 已更新；设备报告待 T3 后补齐）。
+- [x] T3 在用户新的现场授权下执行单次受监督零写入 `fastboot boot`（run `20261225T105029Z`），回收 pstore 并复核 `armini(05)`/`bsdini(06)`：4 个规范帧全部通过，含 `postvm(03)`、`kprint(04)`、`armini(05)`、`bsdini(06)`。
+- [x] T4 更新验证报告 `docs/validation/s5-capture-device-attempt-20261225T105029Z.md`、HANDOFF 与 S5 spec 状态；修复监督脚本解码器路径解析以免 staging 误判。
 
 ## 5. 验收标准
 
 - [x] 0033 存在且在 pinned XNU 全量已应用 patch stack 上 clean apply；builder/verifier capture 与 final 门禁测试通过并进入 Preflight。
 - [x] capture prelink run/artifact 与 kernel hash 记录完整；capture 候选 manifest 要求字段齐全，镜像 SHA/大小固定（`75bb61de210e58997bc9c48f535451e83d2a600343448f2537df9d1efae11770`，40,964,096 B）。
-- [ ] 设备原始 `console-ramoops-0` 可复核 `Y7XNULG1 armini seq=05` 且 `bsdini seq=06` 规范帧，绑定本候选镜像 SHA、commit 与原始日志；永久写入 NONE。
-- [ ] 任何一个标记/哈希/来源缺失时判定 NOT PROVEN，不升级设备等级。
+- [x] 设备原始 `console-ramoops-0`（67,728 B，SHA-256 `8e2e3c36dab1c7b432a3fee0c4f23b28bfdfdcb0f5d94bbd300e7ad896bff04c`）可复核 `Y7XNULG1 armini seq=05` 且 `bsdini seq=06` 规范帧，绑定本候选镜像 SHA、commit `e0f2934…` 与原始日志；永久写入 NONE。
+- [x] 任何一个标记/哈希/来源缺失时判定 NOT PROVEN，不升级设备等级（本轮证据齐全，S5 early-init 设备等级升级；完整 macOS 用户空间仍 NOT PROVEN）。
 
 ## 6. 停止条件
 

@@ -1,4 +1,4 @@
-# HANDOFF — TB321FU macOS bring-up（2026-12-25，S4 PASS；S5 HOST PASS；S5 设备尝试未取证；S5 capture HOST PASS，待现场授权）
+# HANDOFF — TB321FU macOS bring-up（2026-12-25，S4 PASS；S5 early-init 设备证据 PASS；macOS 用户空间未验证）
 
 > 唯一目标：让 Lenovo Legion Y700 Gen 3（TB321FU / SM8650-AB）最终运行 macOS。助手应主动完成所有不需要真机的工作；设备状态改变必须由现场真人监督并取得当次明确授权。当前活跃执行契约见 [docs/specs/active/S5-XNU-EARLY-INIT.md](docs/specs/active/S5-XNU-EARLY-INIT.md)。
 
@@ -19,7 +19,8 @@
 - **S4 = PASS（历史，未改变）**：run `20261224T150726Z`；`Y7XNULG1 stage=kprint seq=04` 规范帧；旧候选 run `51604243367`（40,960,000 B，SHA-256 `f72bb52c…`）保留作历史，不用于 S5。
 - **S5 设备尝试 1 = FAIL / NOT PROVEN（2026-12-25，run `20261225T004417Z`）**：在用户现场"已就位"授权下执行一次受监督零写入 `fastboot boot`（rc=0，设备离线约 4 分钟），随后现场操作者以**电源+音量减到充电页面、再按电源**的冷启动路径恢复 Android（`boot_completed=1`，slot `_a`）。启动后 `console-ramoops-0` 为 54,292 B Android/Linux 启动日志形态（SHA-256 `74d9122a…`），`progression-verdict.json` 为 **FAIL**（`frame_count=0`、`armini_seq5=false`、`bsdini_seq6=false`）；无 `Y7XNULG1`/明文 marker，无法判断是冷启动丢失 `0xA2000000` ramoops 还是候选未写入。永久写入 NONE；CDC/PnP monitor PASS（426.37 s）。详见 [`docs/validation/s5-device-attempt-20261225T004417Z.md`](docs/validation/s5-device-attempt-20261225T004417Z.md)。**S5 设备等级未升级。**
 - 设备只读状态（本轮结束时）：Android ADB 在线；`console-ramoops-0` 54,292 B；未做任何新设备操作。
-- **S5 capture 诊断候选 = HOST PASS（2026-12-25，commit `e0f2934bb02216c0bb913f0f9fd2e32a9ccacf16`）**：在 `0033` 补丁后重建并完成独立 capture 模式校验 53/53 PASS；**设备 NOT RUN / NOT PROVEN**。prelink run `51704732522`（artifact `17817693195`，ZIP 39,132,508 B，SHA-256 `293213a2…`；kernel 143,294,464 B，SHA-256 `c0274a470b21b4a46ea00fc410a4a128e0430c92a9d9db78507f95374bcc3f58`；`xnu-patches.list` 166 项含 `0033` 紧随 `0032`）；component cache `51707640498`；B3 capture run `51770441087`（artifact `17843155531`，ZIP 114,566,302 B，SHA-256 `cd8494d9…`）；镜像 **40,964,096 B**，SHA-256 **`75bb61de210e58997bc9c48f535451e83d2a600343448f2537df9d1efae11770`**；boot args 1001 B，仅含一次 `tb321fu-early-reset=6`，`early_reset_checkpoint=after-bsdini-lossless-frame/PSCI_SYSTEM_RESET`。详见 [`docs/validation/s5-capture-host-candidate-51770441087.md`](docs/validation/s5-capture-host-candidate-51770441087.md) 与 [`docs/specs/active/S5-CAPTURE-RESET.md`](docs/specs/active/S5-CAPTURE-RESET.md)。
+- **S5 capture 诊断候选 = HOST PASS + 设备早期阶段 PASS（2026-12-25，commit `e0f2934bb02216c0bb913f0f9fd2e32a9ccacf16`）**：在 `0033` 补丁后重建并完成独立 capture 模式校验 53/53 PASS。prelink run `51704732522`（artifact `17817693195`，ZIP 39,132,508 B，SHA-256 `293213a2…`；kernel 143,294,464 B，SHA-256 `c0274a470b21b4a46ea00fc410a4a128e0430c92a9d9db78507f95374bcc3f58`；`xnu-patches.list` 166 项含 `0033` 紧随 `0032`）；component cache `51707640498`；B3 capture run `51770441087`（artifact `17843155531`，ZIP 114,566,302 B，SHA-256 `cd8494d9…`）；镜像 **40,964,096 B**，SHA-256 **`75bb61de210e58997bc9c48f535451e83d2a600343448f2537df9d1efae11770`**；boot args 1001 B，仅含一次 `tb321fu-early-reset=6`，`early_reset_checkpoint=after-bsdini-lossless-frame/PSCI_SYSTEM_RESET`。详见 [`docs/validation/s5-capture-host-candidate-51770441087.md`](docs/validation/s5-capture-host-candidate-51770441087.md) 与 [`docs/specs/active/S5-CAPTURE-RESET.md`](docs/specs/active/S5-CAPTURE-RESET.md)。
+- **S5 capture 设备验证 = PASS（早期启动阶段，2026-12-25，run `20261225T105029Z`）**：用户针对镜像 `75bb61de…` 授权一次受监督零写入 `fastboot boot`（`fastboot_rc=0`），候选约 39 s 后温重启回 Android；原始 `/sys/fs/pstore/console-ramoops-0`（67,728 B，SHA-256 `8e2e3c36dab1c7b432a3fee0c4f23b28bfdfdcb0f5d94bbd300e7ad896bff04c`）经仓库 `xnu_lossless_log.recover_frames()` 解码出 4 个规范 `Y7XNULG1` 帧：`postvm(03)`、`kprint(04)`、**`armini(05)`、`bsdini(06)`**（均 `marker_valid` + `canonical_payload=true`）。证明 XNU 在 TB321FU 实机执行到 `bsdini`。永久写入 NONE；CDC/PnP monitor PASS（602.99 s）。注意 staging 运行副本的解码器路径失效导致脚本内 `stage5-summary.txt` 误写 `FAIL`；原始 pstore 未修改，规范判定见 `s5-capture-verdict.json`，并已在仓库监督脚本加入 `XNU_LOSSLESS_SCRIPTS_DIR` 与 fail-closed 检查。详见 [`docs/validation/s5-capture-device-attempt-20261225T105029Z.md`](docs/validation/s5-capture-device-attempt-20261225T105029Z.md)。**macOS 用户空间/完整启动仍未验证。**
 
 ## 现场监督准备（S5）
 
@@ -38,6 +39,7 @@
 
 - `fetch_capture_artifacts.py`：按 artifact ID/名称/run ID/API SHA-256 下载并校验 prelink 与 capture 产物；`verify_capture.py`：固定 commit `e0f2934…`、镜像 SHA `75bb61de…`、字节数 40,964,096 与 `--mode capture`，输出 `image-verification.json`（53/53 PASS）。
 - `capture_preflight.sh` / `capture_boot.sh` / `monitor_cdc.ps1`：由 S5 progression 脚本派生并绑定 capture SHA/语义；保留双次操作者确认、pre-boot audit、单设备/身份校验、单次零写入 `fastboot boot`、CDC/PnP 覆盖门与规范 `Y7XNULG1` 帧解码。audit 显式声明 `automatic_early_reset=true`、`capture_reset_boot_arg=tb321fu-early-reset=6`；脚本本身从不复位/重启设备，仅候选在 `bsdini(06)` 后触发 PSCI 温重启。两者均通过 `bash -n`。
+- 实际执行记录（staging 副本，未改仓库跟踪脚本）：`artifacts/tb321fu-s5-capture/runs/20261225T105029Z/`，全部原始日志与 pstore 只读归档（untracked，含未脱敏标识，勿提交）；执行副本 SHA-256 见 `docs/validation/s5-capture-device-attempt-20261225T105029Z.md`。
 
 ## 真机历史与安全边界
 
@@ -48,15 +50,15 @@
 
 ## 已知阻断 / 注意
 
-1. **S5 设备验证被授权/现场条件阻塞**：下一步使用 capture 候选（而非重复冷启动的 progression 候选）。需要用户给出针对 TB321FU、镜像 SHA-256 `75bb61de210e58997bc9c48f535451e83d2a600343448f2537df9d1efae11770`、单次零写入 `fastboot boot`、候选在 `bsdini(06)` 后自动 PSCI `SYSTEM_RESET` 温重启的预期、预期 `armini(05)`/`bsdini(06)` 证据和失败时真人手动恢复方式的明确授权，并确认真人在设备旁可操作电源/音量键与 USB。
+1. **S5 early-init 授权/取证阻塞已解除**；当前主要限制是**后续启动阶段未取证**：`bsdini(06)` 之后候选立即 PSCI 温重启，无法从本轮 pstore 判断后续内核/用户空间行为。任何新的设备启动都仍需针对新镜像 SHA 的当次明确现场授权与真人监督。
 2. 运行脚本时注意 Git Bash 无法对 `//wsl.localhost/...` 绝对路径 `mkdir`/重定向：可在 WSL 中运行，或将最小目录镜像到可写 Windows 路径（保持 `artifacts/`、`port/`、`scripts/` 相对层级）后运行。
 3. 预链接器仍报告 `runtime_qualified=false`、`loadable=false`；S5 主机校验通过不等于 XNU 在设备上可运行。
 4. 生成候选后的新提交（S5 脚本/测试/文档）不应改变候选绑定：候选镜像 manifest 的 `kernel_source_binding` 固定指向 `bf834c9a59ef7a8348df4fb170c694db90d5b0c6`；后续提交只增加主机脚本/证据。
 
 ## 下一步（唯一最小任务）
 
-**主机侧 capture 路径已完成并 HOST PASS；现在只等待新的明确现场授权，不得执行任何设备命令。**
+**S5 early-init 已在真机取证；下一阶段聚焦 `bsdini(06)` 之后的启动延续，先做主机侧诊断，再决定是否需要新的现场授权。**
 
-1. 向用户请求针对 capture 候选 SHA-256 `75bb61de210e58997bc9c48f535451e83d2a600343448f2537df9d1efae11770` 的一次性现场授权：TB321FU、单次零写入 `fastboot boot`、候选在 `bsdini(06)` 后自动 PSCI `SYSTEM_RESET` 温重启、预期 `armini(05)`/`bsdini(06)` 规范帧、失败时真人手动恢复（禁止自动重试/任何分区写入）。
-2. 授权后按 `artifacts/tb321fu-s5-capture/capture_preflight.sh` → `capture_boot.sh` 执行（沿用 S5 已验证的 staging 适配方式），回收原始 `console-ramoops-0`，解码所有 `Y7XNULG1` 帧；只有 `armini(05)` 与 `bsdini(06)` 同时通过 CRC32/RS/Golay/SHA-256 规范校验才升级 S5 设备等级。
-3. 若 `bsdini` 前挂起或未取得有效帧，停止自动设备重试，如实记录 NOT PROVEN 并转回主机侧诊断；不得重复冷启动恢复路径。
+1. 主机侧分析 `postvm(03)`/`kprint(04)`/`armini(05)`/`bsdini(06)` 规范帧载荷及 `bsdini` 之后的 XNU 代码路径，定位下一个阻塞点（例如 ARM64 中断/调度、UFS/root、用户空间过渡），并确定最小可观测的下一阶段标记与保留 ramoops 的取证方式（不得复用会丢失 pstore 的冷启动恢复）。
+2. 在独立新阶段实现与主机门禁/测试，并用固定 commit 重建 prelink 与候选；保留 S5 final 的无自动 reset 语义与 capture 显式 opt-in 语义互不污染。
+3. 新候选 HOST PASS 后，再向用户请求针对新镜像 SHA 的一次零写入监督启动授权；未获授权前不得执行任何设备命令，永久分区写入始终 NONE。

@@ -333,7 +333,13 @@ S5_VERDICT=FAIL
 # canonical armini (seq=05) AND bsdini (seq=06); damaged/mispaired frames never
 # upgrade the verdict and the plaintext marker alone is not sufficient.
 LOSSLESS_JSON='progression-verdict.json'
-python3 - "$ROOT/../../port/tb321fu/scripts" "$PSTORE_DIR" "$LOSSLESS_JSON" > lossless-log-status.txt 2>&1 <<'PY' || true
+DECODER_DIR="${XNU_LOSSLESS_SCRIPTS_DIR:-$ROOT/../../port/tb321fu/scripts}"
+if [ ! -f "$DECODER_DIR/xnu_lossless_log.py" ]; then
+  echo "BLOCKED: XNU lossless decoder not found at $DECODER_DIR; set XNU_LOSSLESS_SCRIPTS_DIR to the checkout port/tb321fu/scripts" > lossless-log-status.txt
+  log "phase5 | BLOCKED: cannot decode pstore frames without XNU lossless decoder; refusing to write a false FAIL verdict"
+  exit 12
+fi
+python3 - "$DECODER_DIR" "$PSTORE_DIR" "$LOSSLESS_JSON" > lossless-log-status.txt 2>&1 <<'PY' || true
 import json, sys
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
