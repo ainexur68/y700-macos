@@ -52,7 +52,7 @@ def extract_c_encoder() -> str:
     # Patch 0034 raises the C writer sequence ceiling from 6 to 8 so that the
     # S6 vfsini(07)/srcsto(08) frames use the identical byte-for-byte codec.
     s6 = PATCH_S6.read_text(encoding="utf-8")
-    check("+-\tif (stage == 0 || seq == 0 || seq > 6U) {" in s6
+    check("-\tif (stage == 0 || seq == 0 || seq > 6U) {" in s6
           and "+\tif (stage == 0 || seq == 0 || seq > 8U) {" in s6,
           "0034 must raise the C encoder sequence ceiling from 6 to 8")
     assert "if (stage == 0 || seq == 0 || seq > 6U) {" in source
