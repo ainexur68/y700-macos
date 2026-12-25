@@ -1,6 +1,6 @@
 # S5 — XNU early-init progression candidate
 
-状态：HOST PASS（主机侧完成；设备验证 NOT RUN，待现场监督授权）  
+状态：HOST PASS（主机侧完成；20261225T004417Z 设备尝试未取证，S5 设备验证 NOT PROVEN）  
 优先级：P0  
 目标：在当前仓库 HEAD 上生成并验收一个可用于现场监督验证的 S5 progression 候选。此 Spec 的主机侧完成不代表 S5 设备验证通过。
 
@@ -54,7 +54,7 @@
 - [x] 所有相关测试/CI 实际通过；测试清单、退出码、workflow run 和产物 SHA-256 已记录。
 - [x] 不存在旧 S4 artifact/prelink 被误用的路径。
 
-主机验收记录：候选源码 commit `bf834c9a59ef7a8348df4fb170c694db90d5b0c6`；prelink run `51642802418`；component-cache run `51645979944`；B3 final run `51646065620`；镜像 40,976,384 B / SHA-256 `272003013e7e9980af3929a4bfccbc9da5011d25bb93cac8fa7cd961186cb562`；详见 [`docs/validation/s5-host-candidate-51646065620.md`](../../validation/s5-host-candidate-51646065620.md)。设备验证仍为 NOT RUN，S5 设备等级未升级。
+主机验收记录：候选源码 commit `bf834c9a59ef7a8348df4fb170c694db90d5b0c6`；prelink run `51642802418`；component-cache run `51645979944`；B3 final run `51646065620`；镜像 40,976,384 B / SHA-256 `272003013e7e9980af3929a4bfccbc9da5011d25bb93cac8fa7cd961186cb562`；详见 [`docs/validation/s5-host-candidate-51646065620.md`](../../validation/s5-host-candidate-51646065620.md)。设备尝试 run `20261225T004417Z` 执行一次受监督零写入 `fastboot boot`（rc=0），但现场以“电源+音量减→充电页面→开机”冷启动恢复后 `console-ramoops-0` 仅呈 Android/Linux 启动日志形态、无有效 `Y7XNULG1`/`armini`/`bsdini` 帧（`progression-verdict.json=FAIL`）；详见 [`docs/validation/s5-device-attempt-20261225T004417Z.md`](../../validation/s5-device-attempt-20261225T004417Z.md)。设备等级未升级，需先实现保留 ramoops 的温重启捕获路径并另行取得现场授权。
 
 ## 7. 停止条件
 
