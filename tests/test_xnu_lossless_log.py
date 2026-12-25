@@ -30,6 +30,7 @@ import xnu_lossless_log as x  # noqa: E402
 
 PATCH = ROOT / "port/tb321fu/patches/xnu/core/0031-tb321fu-xnu-lossless-early-log.patch"
 PATCH_S5 = ROOT / "port/tb321fu/patches/xnu/core/0032-tb321fu-xnu-lossless-s5-stages.patch"
+PATCH_S6 = ROOT / "port/tb321fu/patches/xnu/core/0034-tb321fu-xnu-s6-storage-stage.patch"
 SERIES = ROOT / "port/tb321fu/patches/xnu/core/series"
 COMPILER = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
 PASS_COUNT = 0
@@ -47,7 +48,16 @@ def extract_c_encoder() -> str:
     start = text.index("+/* Y7XNULG1 BEGIN")
     end = text.index("+/* Y7XNULG1 END */")
     body = text[start:end].splitlines()
-    return "\n".join(line[1:] for line in body if line.startswith("+"))
+    source = "\n".join(line[1:] for line in body if line.startswith("+"))
+    # Patch 0034 raises the C writer sequence ceiling from 6 to 8 so that the
+    # S6 vfsini(07)/srcsto(08) frames use the identical byte-for-byte codec.
+    s6 = PATCH_S6.read_text(encoding="utf-8")
+    check("+-\tif (stage == 0 || seq == 0 || seq > 6U) {" in s6
+          and "+\tif (stage == 0 || seq == 0 || seq > 8U) {" in s6,
+          "0034 must raise the C encoder sequence ceiling from 6 to 8")
+    assert "if (stage == 0 || seq == 0 || seq > 6U) {" in source
+    return source.replace("if (stage == 0 || seq == 0 || seq > 6U) {",
+                          "if (stage == 0 || seq == 0 || seq > 8U) {")
 
 
 def compile_and_run_c(stage: str, seq: int) -> bytes:
@@ -88,7 +98,8 @@ int main(void) {
 def main() -> None:
     stages = tuple((stage, seq) for seq, stage in enumerate(x.STAGE_ORDER, 1))
     check(stages == (("entry", 1), ("mmupre", 2), ("postvm", 3),
-                     ("kprint", 4), ("armini", 5), ("bsdini", 6)),
+                     ("kprint", 4), ("armini", 5), ("bsdini", 6),
+                     ("vfsini", 7), ("srcsto", 8)),
           "stage order drifted")
 
     for stage, seq in stages:
@@ -101,7 +112,8 @@ def main() -> None:
     # Frames whose stage/sequence pairing is semantically wrong must fail
     # closed at recover time even though the coded transport decodes cleanly.
     for stage, seq in (("kprint", 5), ("armini", 4), ("bsdini", 5),
-                       ("postvm", 6), ("entry", 6)):
+                       ("postvm", 6), ("entry", 6), ("vfsini", 6),
+                       ("srcsto", 7), ("bsdini", 8)):
         bad = x.encode_frame(stage, seq)
         bres = x.recover_frame(bad)
         check(not bres["frame_valid"]
@@ -149,29 +161,30 @@ def main() -> None:
     check(ures["frame_valid"] and ures["stage"] == "kprint" and ures["header_offset"] == 52,
           "frame appended at an arbitrary byte offset must be located")
 
-    # S5 evidence needs every sequential stage frame from one console stream.
+    # S5/S6 evidence needs every sequential stage frame from one console stream.
+    seq_frames = (("kprint", 4), ("armini", 5), ("bsdini", 6),
+                  ("vfsini", 7), ("srcsto", 8))
     seq_stream = bytearray()
-    for offset, (stage, seq) in enumerate((("kprint", 4), ("armini", 5), ("bsdini", 6))):
+    for offset, (stage, seq) in enumerate(seq_frames):
         seq_stream.extend(bytes([0x40 + offset]) * (7 + offset * 3))
         seq_stream.extend(x.encode_frame(stage, seq))
     seq_stream.extend(b"\x00" * 11)
     multi = x.recover_frames(bytes(seq_stream))
-    check(multi["count"] == 3, "sequential stream must yield all three frames")
-    check([f["stage"] for f in multi["frames"]] == ["kprint", "armini", "bsdini"],
+    check(multi["count"] == len(seq_frames), "sequential stream must yield every stage frame")
+    check([f["stage"] for f in multi["frames"]] == [s for s, _ in seq_frames],
           "sequential stream frames must keep stage order")
     check(all(f["canonical_payload"] for f in multi["frames"]),
           "every recovered frame must match the canonical payload bytes")
-    check(multi["stages"]["armini"]["sequence"] == 5
-          and multi["stages"]["bsdini"]["sequence"] == 6,
-          "multi-frame recovery must expose armini 05 and bsdini 06")
+    check(all(multi["stages"][s]["sequence"] == seq for s, seq in seq_frames),
+          "multi-frame recovery must expose armini 05 through srcsto 08")
     tampered_stream = bytearray(seq_stream)
     bsd_start = len(seq_stream) - 11 - x.FRAME_BYTES
     for i in range(bsd_start + x.HEADER_COPIES * x.HEADER_BYTES,
                    bsd_start + x.HEADER_COPIES * x.HEADER_BYTES + x.GROUPS * x.GROUP_BYTES):
         tampered_stream[i] = 0x00
     partial = x.recover_frames(bytes(tampered_stream))
-    check(partial["count"] == 2 and "bsdini" not in partial["stages"],
-          "destroyed bsdini frame must not be reported by multi-frame recovery")
+    check(partial["count"] == len(seq_frames) - 1 and "srcsto" not in partial["stages"],
+          "destroyed srcsto frame must not be reported by multi-frame recovery")
     check(x.recover_frames(b"")["count"] == 0,
           "empty multi-frame input must fail closed")
 
@@ -231,8 +244,25 @@ def main() -> None:
     check(series_lines.index("0032-tb321fu-xnu-lossless-s5-stages.patch")
           == series_lines.index("0031-tb321fu-xnu-lossless-early-log.patch") + 1,
           "patch 0032 must directly follow 0031 in core series")
+    s6 = PATCH_S6.read_text(encoding="utf-8")
+    check('+\ttb321fu_early_log_lossless("vfsini", 7);' in s6
+          and '+\ttb321fu_early_log_lossless("srcsto", 8);' in s6
+          and '+\ttb321fu_early_capture_reset(8);' in s6,
+          "0034 missing S6 vfsini/srcsto lossless hooks or capture checkpoint")
+    s6_diff = s6[s6.index('--- a/bsd/kern/bsd_init.c'):s6.index('--- a/osfmk/arm/arm_init.c')]
+    check(s6_diff.index(' \tvfsinit();')
+          < s6_diff.index('+\ttb321fu_early_log_lossless("vfsini", 7);')
+          < s6_diff.index(' \tnative_source_storage_start();')
+          < s6_diff.index('+\ttb321fu_early_log_lossless("srcsto", 8);')
+          < s6_diff.index('+\ttb321fu_early_capture_reset(8);'),
+          "0034 S6 hooks must bracket native_source_storage_start() and reset after srcsto")
+    series_list = series.splitlines()
+    check("0034-tb321fu-xnu-s6-storage-stage.patch" in series_list
+          and series_list.index("0034-tb321fu-xnu-s6-storage-stage.patch")
+          == series_list.index("0033-tb321fu-xnu-s5-capture-reset.patch") + 1,
+          "patch 0034 must directly follow 0033 in core series")
     parity_note = "C/Python parity, " if COMPILER is not None else ""
-    print(f"PASS: {PASS_COUNT} checks (Y7XNULOG1 {parity_note}6-stage round-trip, "
+    print(f"PASS: {PASS_COUNT} checks (Y7XNULOG1 {parity_note}8-stage round-trip, "
           "mispair fail-closed, noise, fail-closed, hooks)")
 
 

@@ -40,6 +40,7 @@ P_STAGE = PATCH_DIR / '0030-tb321fu-xnu-stage-markers.patch'
 P_LOSSLESS = PATCH_DIR / '0031-tb321fu-xnu-lossless-early-log.patch'
 P_S5 = PATCH_DIR / '0032-tb321fu-xnu-lossless-s5-stages.patch'
 P_CAPTURE = PATCH_DIR / '0033-tb321fu-xnu-s5-capture-reset.patch'
+P_S6 = PATCH_DIR / '0034-tb321fu-xnu-s6-storage-stage.patch'
 UEFI_PATCH = ROOT / 'port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch'
 DEFCONFIG = ROOT / 'port/tb321fu/configs/tb321fu_macos_defconfig'
 SERIES = PATCH_DIR / 'series'
@@ -177,6 +178,10 @@ def test_series_and_defconfig() -> None:
     check(P_CAPTURE.name in series, 'core series missing the s5 capture reset patch')
     check(series.index(P_CAPTURE.name) == series.index(P_S5.name) + 1,
           'capture reset patch must follow the s5 lossless stages patch')
+    check(P_S6.is_file(), '0034 s6 storage stage patch missing')
+    check(P_S6.name in series, 'core series missing the s6 storage stage patch')
+    check(series.index(P_S6.name) == series.index(P_CAPTURE.name) + 1,
+          's6 storage stage patch must follow the s5 capture reset patch')
     flags = DEFCONFIG.read_text(encoding='utf-8')
     check('-DXNU_TB710FU_EARLY_LOG=1' in flags,
           'board defconfig must opt into XNU_TB710FU_EARLY_LOG')
@@ -569,6 +574,38 @@ def test_s5_capture_reset_hooks() -> None:
           '0033 must not add an unconditional device reset')
 
 
+def test_s6_storage_stage_hooks() -> None:
+    s6 = P_S6.read_text(encoding='utf-8')
+    body = added(P_S6)
+    check('if (stage == 0 || seq == 0 || seq > 8U) {' in body,
+          '0034 must raise the lossless writer seq ceiling to 8')
+    check('tb321fu_early_log_lossless("vfsini", 7);' in body
+          and 'tb321fu_early_log_lossless("srcsto", 8);' in body,
+          '0034 missing S6 vfsini/srcsto lossless frames')
+    check('tb321fu_early_capture_reset(8);' in body,
+          '0034 missing S6 opt-in capture reset checkpoint')
+    check('smc' not in body.lower() and 'psci' not in body.lower(),
+          '0034 must not add an unconditional device reset')
+    sections = {}
+    for part in ('\n' + s6).split('\n--- a/')[1:]:
+        sections[part.split('\n', 1)[0].strip()] = '--- a/' + part
+    bsd_sec = sections.get('bsd/kern/bsd_init.c', '')
+    arm_sec = sections.get('osfmk/arm/arm_init.c', '')
+    check(bool(bsd_sec) and bool(arm_sec), '0034 unified diff sections missing')
+    check(bsd_sec.rindex('+\ttb321fu_early_log_lossless("vfsini", 7);')
+          < bsd_sec.index(' \tnative_source_storage_start();')
+          < bsd_sec.rindex('+\ttb321fu_early_log_lossless("srcsto", 8);')
+          < bsd_sec.rindex('+\ttb321fu_early_capture_reset(8);'),
+          '0034 hooks must bracket native_source_storage_start() and reset after srcsto')
+    check(bsd_sec.rindex('#if defined(XNU_TB710FU_EARLY_LOG)', 0,
+                         bsd_sec.rindex('+\ttb321fu_early_log_lossless("vfsini", 7);'))
+          < bsd_sec.rindex('+\ttb321fu_early_log_lossless("vfsini", 7);'),
+          '0034 vfsini hook must stay inside the early-log guard')
+    check('if (stage == 0 || seq == 0 || seq > 6U) {' in arm_sec
+          and 'if (stage == 0 || seq == 0 || seq > 8U) {' in arm_sec,
+          '0034 must update the writer seq ceiling in arm_init.c')
+
+
 def test_apply_against_pinned() -> None:
     sources = {
         'osfmk/arm64/start.s': os.environ.get('TB321FU_XNU_START_S'),
@@ -594,6 +631,14 @@ def test_apply_against_pinned() -> None:
                 cwd=str(tree), capture_output=True, text=True)
             check(run.returncode == 0,
                   'patch apply failed for %s: %s%s' % (patch_path.name, run.stdout, run.stderr))
+        if 'native_source_storage_start();' in (tree / 'bsd/kern/bsd_init.c').read_text(encoding='utf-8'):
+            run = subprocess.run(
+                ['patch', '--batch', '--forward', '-p1', '-i', str(P_S6)],
+                cwd=str(tree), capture_output=True, text=True)
+            check(run.returncode == 0,
+                  'patch apply failed for %s: %s%s' % (P_S6.name, run.stdout, run.stderr))
+        else:
+            SKIP_NOTES.append('pinned bsd_init.c lacks 0006 source-storage hook; 0034 apply skipped')
 
 
 def main() -> int:
@@ -604,6 +649,7 @@ def main() -> int:
     test_stage_markers()
     test_s5_lossless_stages()
     test_s5_capture_reset_hooks()
+    test_s6_storage_stage_hooks()
     test_psci_reset_callers()
     test_apply_against_pinned()
     for note in SKIP_NOTES:

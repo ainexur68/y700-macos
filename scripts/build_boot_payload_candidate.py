@@ -119,16 +119,33 @@ PROGRESSION_LOSSLESS_STAGES = (
     {'stage': 'armini', 'sequence': 5},
     {'stage': 'bsdini', 'sequence': 6},
 )
+# S6 post-bsdini diagnostic: lossless vfsini(07)/srcsto(08) checkpoints around
+# native_source_storage_start(), with an opt-in PSCI reset after srcsto(08).
+# Kept strictly separate from the S5 final and S5 capture gates.
+S6_CAPTURE_STAGE = 's6-post-bsdini-capture-candidate'
+S6_CAPTURE_CLASS = 'host-verified-s6-post-bsdini-capture-diagnostic-not-userspace-boot'
+S6_CAPTURE_PURPOSE = 's6-post-bsdini-storage-diagnostic'
+S6_CAPTURE_RESET_STAGE = 'after-srcsto-lossless-frame'
+S6_CAPTURE_RESET_ARG = 'tb321fu-early-reset=8'
+S6_CAPTURE_RESET_ACTION = S5_CAPTURE_RESET_ACTION
+S6_LOSSLESS_STAGES = PROGRESSION_LOSSLESS_STAGES + (
+    {'stage': 'vfsini', 'sequence': 7},
+    {'stage': 'srcsto', 'sequence': 8},
+)
 
 
 def progression_lossless_stages() -> list[dict]:
     return [dict(item) for item in PROGRESSION_LOSSLESS_STAGES]
 
 
-def progression_evidence_expected() -> dict:
+def s6_lossless_stages() -> list[dict]:
+    return [dict(item) for item in S6_LOSSLESS_STAGES]
+
+
+def progression_evidence_expected(stages: tuple[dict, ...] = PROGRESSION_LOSSLESS_STAGES) -> dict:
     return {
         'banner': PROGRESSION_EVIDENCE_BANNER,
-        'stages': progression_lossless_stages(),
+        'stages': [dict(item) for item in stages],
     }
 
 
@@ -169,6 +186,36 @@ def s5_capture_manifest_declarations() -> dict:
         'supervised_manual_recovery_required': True,
         'progression_evidence_expected': progression_evidence_expected(),
     }
+
+
+def s6_capture_manifest_declarations() -> dict:
+    """S6 post-bsdini capture declarations; never used by S5 final or S5 capture."""
+    return {
+        'stage': S6_CAPTURE_STAGE,
+        'candidate_class': S6_CAPTURE_CLASS,
+        'candidate_purpose': S6_CAPTURE_PURPOSE,
+        'macos_userspace_boot_expected': False,
+        'early_reset_checkpoint': {
+            'boot_arg': S6_CAPTURE_RESET_ARG,
+            'stage': S6_CAPTURE_RESET_STAGE,
+            'action': S6_CAPTURE_RESET_ACTION,
+            'automatic_early_reset': True,
+            'requires_supervised_manual_recovery': True,
+            'macos_userspace_boot_expected': False,
+        },
+        'supervised_manual_recovery_required': True,
+        'progression_evidence_expected': progression_evidence_expected(S6_LOSSLESS_STAGES),
+    }
+
+
+def _capture_checkpoint_mode(capture_checkpoint) -> str | None:
+    if capture_checkpoint is False or capture_checkpoint is None:
+        return None
+    if capture_checkpoint is True or capture_checkpoint == 's5':
+        return 's5'
+    if capture_checkpoint == 's6':
+        return 's6'
+    raise SystemExit('REFUSED: unknown capture_checkpoint mode: ' + repr(capture_checkpoint))
 
 
 def require(condition, message):
@@ -542,7 +589,7 @@ def verify_final_kernel_source(bundle_components: dict, current_source: str | No
 
 
 def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict,
-                          *, capture_checkpoint: bool = False) -> dict:
+                          *, capture_checkpoint: bool | str = False) -> dict:
     """Enforce A2, B1/B2, and prelinked-kernel gates before emitting a B3 final/capture candidate."""
     if len(kernel_bytes) < 32:
         require(False, 'kernel.macho truncated before Mach-O header')
@@ -586,13 +633,19 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict,
     tokens = boot_args.split()
     reset_tokens = [tok for tok in tokens
                     if tok == 'tb321fu-early-reset' or tok.startswith(S5_EARLY_RESET_FORBIDDEN_PREFIX)]
-    if capture_checkpoint:
-        # Only the explicitly designed capture stage may carry the bsdini
-        # checkpoint token, and only exactly once; any other reset token or a
-        # duplicate keeps the candidate fail-closed.
-        require(reset_tokens == [S5_CAPTURE_RESET_ARG],
-                'S5 capture diagnostic requires exactly one ' + S5_CAPTURE_RESET_ARG
+    cp_mode = _capture_checkpoint_mode(capture_checkpoint)
+    if cp_mode is not None:
+        expected_reset_arg = S6_CAPTURE_RESET_ARG if cp_mode == 's6' else S5_CAPTURE_RESET_ARG
+        label = 'S6 post-bsdini' if cp_mode == 's6' else 'S5 capture'
+        # Only the explicitly designed capture stage may carry its checkpoint
+        # token, and only exactly once; any other reset token or a duplicate
+        # keeps the candidate fail-closed.
+        require(reset_tokens == [expected_reset_arg],
+                label + ' diagnostic requires exactly one ' + expected_reset_arg
                 + ' boot arg (found: ' + (', '.join(reset_tokens) if reset_tokens else 'none') + ')')
+        if cp_mode == 's6':
+            require(b'vfsini' in kernel_bytes and b'srcsto' in kernel_bytes,
+                    'S6 capture kernel missing vfsini/srcsto lossless stage markers')
     else:
         require(not reset_tokens,
                 'S5 progression candidate refuses any tb321fu-early-reset=* boot arg '
@@ -601,7 +654,11 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict,
     require(len(boot_args.encode()) < BOOT_ARGS_BUDGET,
             'final candidate boot args exceed DarwinBoot budget')
 
-    if capture_checkpoint:
+    if cp_mode == 's6':
+        checkpoint_contract = 'PASS_S6_CAPTURE_AFTER_SRCSTO'
+        checkpoint_boot_arg = S6_CAPTURE_RESET_ARG
+        checkpoint_stage = S6_CAPTURE_RESET_STAGE
+    elif cp_mode == 's5':
         checkpoint_contract = 'PASS_CAPTURE_AFTER_BSDINI'
         checkpoint_boot_arg = S5_CAPTURE_RESET_ARG
         checkpoint_stage = S5_CAPTURE_RESET_STAGE
@@ -617,7 +674,8 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict,
         'early_reset_checkpoint_boot_arg': checkpoint_boot_arg,
         'early_reset_checkpoint_stage': checkpoint_stage,
         'supervised_manual_recovery_required': True,
-        'progress_lossless_stages': progression_lossless_stages(),
+        'progress_lossless_stages': (s6_lossless_stages() if cp_mode == 's6'
+                                     else progression_lossless_stages()),
         'macos_userspace_boot_expected': False,
         'live_fdt_sha256': live_fdt['fdt_sha256'],
         'adt_sha256': adt_verify['sha256'],
@@ -630,9 +688,10 @@ def verify_final_b3_gates(kernel_bytes: bytes, adt_bytes: bytes, report: dict,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=('ramdisk', 'embed', 'both'), default='both')
-    parser.add_argument('--stage', choices=('provisional', 'final', 'capture'), default='provisional',
+    parser.add_argument('--stage', choices=('provisional', 'final', 'capture', 's6-capture'), default='provisional',
                         help='provisional keeps legacy r1-provisional semantics; final enforces S5 progression no-reset gates; '
-                             'capture is the separate supervised after-bsdini PSCI-reset capture diagnostic')
+                             'capture is the separate supervised after-bsdini PSCI-reset diagnostic; '
+                             's6-capture is the post-bsdini vfsini/srcsto storage-stage diagnostic')
     parser.add_argument('--components-manifest', type=Path, default=None,
                         help='verified local component_bundle manifest; when set, resolve all inputs from cache')
     parser.add_argument('--component-board', default='tb321fu',
@@ -732,12 +791,13 @@ def main() -> int:
                              args.vendor_report, args.expected_kernel_sha256,
                              args.expected_adt_sha256, expected_seed_sha256)
     final_gates = None
-    if args.stage in ('final', 'capture'):
+    if args.stage in ('final', 'capture', 's6-capture'):
         require(prelink_validation is not None and bundle is not None,
                 'final/capture B3 stage requires the SHA-bound kernel-report component')
         final_gates = verify_final_b3_gates(
             args.kernel.read_bytes(), args.adt.read_bytes(), report,
-            capture_checkpoint=(args.stage == 'capture'))
+            capture_checkpoint=('s6' if args.stage == 's6-capture'
+                                else (args.stage == 'capture')))
         final_gates['prelink_report'] = prelink_validation
         final_gates['kernel_source_binding'] = verify_final_kernel_source(
             bundle_components, repo_head_commit())
@@ -788,6 +848,8 @@ def main() -> int:
         manifest.update(s5_progression_manifest_declarations())
     elif args.stage == 'capture':
         manifest.update(s5_capture_manifest_declarations())
+    elif args.stage == 's6-capture':
+        manifest.update(s6_capture_manifest_declarations())
 
     if args.mode in ('ramdisk', 'both'):
         image, layout = build_ramdisk_candidate(uefi, vendor['ramdisk'])

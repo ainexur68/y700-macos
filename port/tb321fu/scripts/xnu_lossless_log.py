@@ -36,7 +36,7 @@ VERSION = 3
 PAYLOAD_BYTES = 64
 FRAME_BYTES = HEADER_COPIES * HEADER_BYTES + GROUPS * GROUP_BYTES + FOOTER_COPIES * 8
 HEADER_STRUCT = struct.Struct("<8sIIHBBQ32sI")
-STAGE_ORDER = ("entry", "mmupre", "postvm", "kprint", "armini", "bsdini")
+STAGE_ORDER = ("entry", "mmupre", "postvm", "kprint", "armini", "bsdini", "vfsini", "srcsto")
 BANNER = b"TB321FU-XNU-BOOT"
 
 
@@ -100,7 +100,7 @@ def rs_encode_block(msg: bytes) -> bytes:
 def build_payload(stage: str, sequence: int) -> bytes:
     if stage not in STAGE_ORDER:
         raise ValueError(f"unknown stage: {stage}")
-    if not 1 <= sequence <= 6:
+    if not 1 <= sequence <= len(STAGE_ORDER):
         raise ValueError(f"invalid sequence: {sequence}")
     head = MAGIC + stage.encode("ascii").ljust(6, b" ") + f"{sequence:02d}".encode("ascii") + BANNER
     if len(head) != 32:

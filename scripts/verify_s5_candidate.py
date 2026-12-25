@@ -63,6 +63,54 @@ S5_CORE_PATCHES = (
 S5_CAPTURE_CORE_PATCHES = S5_CORE_PATCHES + (
     "0033-tb321fu-xnu-s5-capture-reset.patch",
 )
+S6_CAPTURE_STAGE = "s6-post-bsdini-capture-candidate"
+S6_CAPTURE_CLASS = "host-verified-s6-post-bsdini-capture-diagnostic-not-userspace-boot"
+S6_CAPTURE_PURPOSE = "s6-post-bsdini-storage-diagnostic"
+S6_CAPTURE_RESET_ARG = "tb321fu-early-reset=8"
+S6_CAPTURE_RESET_STAGE = "after-srcsto-lossless-frame"
+S6_CAPTURE_RESET_ACTION = "PSCI_SYSTEM_RESET"
+S6_PROGRESSION_STAGES = S5_PROGRESSION_STAGES + [
+    {"stage": "vfsini", "sequence": 7},
+    {"stage": "srcsto", "sequence": 8},
+]
+S6_PROGRESSION_EVIDENCE = {
+    "banner": "Y7XNULG1",
+    "stages": S6_PROGRESSION_STAGES,
+}
+S6_EARLY_RESET_CHECKPOINT = {
+    "boot_arg": S6_CAPTURE_RESET_ARG,
+    "stage": S6_CAPTURE_RESET_STAGE,
+    "action": S6_CAPTURE_RESET_ACTION,
+    "automatic_early_reset": True,
+    "requires_supervised_manual_recovery": True,
+    "macos_userspace_boot_expected": False,
+}
+S6_CORE_PATCHES = S5_CAPTURE_CORE_PATCHES + (
+    "0034-tb321fu-xnu-s6-storage-stage.patch",
+)
+_MODE_SPECS = {
+    "progression": {
+        "stage": S5_STAGE, "class": S5_CLASS, "purpose": S5_PURPOSE,
+        "reset_arg": None, "reset_stage": "disabled-supervised",
+        "contract": "PASS_DISABLED_SUPERVISED", "checkpoint": S5_EARLY_RESET_CHECKPOINT,
+        "evidence": S5_PROGRESSION_EVIDENCE, "stages": S5_PROGRESSION_STAGES,
+        "patches": S5_CORE_PATCHES, "stage_markers": (b"armini", b"bsdini"),
+    },
+    "capture": {
+        "stage": S5_CAPTURE_STAGE, "class": S5_CAPTURE_CLASS, "purpose": S5_CAPTURE_PURPOSE,
+        "reset_arg": S5_CAPTURE_RESET_ARG, "reset_stage": S5_CAPTURE_RESET_STAGE,
+        "contract": "PASS_CAPTURE_AFTER_BSDINI", "checkpoint": S5_CAPTURE_EARLY_RESET_CHECKPOINT,
+        "evidence": S5_PROGRESSION_EVIDENCE, "stages": S5_PROGRESSION_STAGES,
+        "patches": S5_CAPTURE_CORE_PATCHES, "stage_markers": (b"armini", b"bsdini"),
+    },
+    "s6-capture": {
+        "stage": S6_CAPTURE_STAGE, "class": S6_CAPTURE_CLASS, "purpose": S6_CAPTURE_PURPOSE,
+        "reset_arg": S6_CAPTURE_RESET_ARG, "reset_stage": S6_CAPTURE_RESET_STAGE,
+        "contract": "PASS_S6_CAPTURE_AFTER_SRCSTO", "checkpoint": S6_EARLY_RESET_CHECKPOINT,
+        "evidence": S6_PROGRESSION_EVIDENCE, "stages": S6_PROGRESSION_STAGES,
+        "patches": S6_CORE_PATCHES, "stage_markers": (b"armini", b"bsdini", b"vfsini", b"srcsto"),
+    },
+}
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -102,13 +150,15 @@ def verify_candidate(
     *,
     mode: str = "progression",
 ) -> dict:
-    if mode not in ("progression", "capture"):
-        raise SystemExit("--mode must be progression or capture")
-    is_capture = mode == "capture"
-    expected_stage = S5_CAPTURE_STAGE if is_capture else S5_STAGE
-    expected_class = S5_CAPTURE_CLASS if is_capture else S5_CLASS
-    expected_purpose = S5_CAPTURE_PURPOSE if is_capture else S5_PURPOSE
-    expected_core_patches = S5_CAPTURE_CORE_PATCHES if is_capture else S5_CORE_PATCHES
+    if mode not in _MODE_SPECS:
+        raise SystemExit("--mode must be one of: " + ", ".join(_MODE_SPECS))
+    spec = _MODE_SPECS[mode]
+    is_capture = mode in ("capture", "s6-capture")
+    expected_stage = spec["stage"]
+    expected_class = spec["class"]
+    expected_purpose = spec["purpose"]
+    expected_reset_arg = spec["reset_arg"]
+    expected_core_patches = spec["patches"]
     repo_commit = repo_commit.strip().lower()
     if len(repo_commit) != 40 or any(c not in "0123456789abcdef" for c in repo_commit):
         raise SystemExit("--repo-commit must be a 40-character lowercase hex commit")
@@ -208,19 +258,19 @@ def verify_candidate(
     checks["no_flash_recorded"] = manifest.get("flash_performed") is False
     checks["hardware_not_claimed_verified"] = manifest.get("hardware_boot_verified") is False
     checks["progression_evidence_expected"] = (
-        manifest.get("progression_evidence_expected") == S5_PROGRESSION_EVIDENCE
+        manifest.get("progression_evidence_expected") == spec["evidence"]
     )
     if is_capture:
         checks["capture_early_reset_checkpoint_declared"] = (
-            manifest.get("early_reset_checkpoint") == S5_CAPTURE_EARLY_RESET_CHECKPOINT
+            manifest.get("early_reset_checkpoint") == spec["checkpoint"]
         )
         checks["capture_reset_boot_arg_exactly_once"] = (
-            early_reset_tokens == [S5_CAPTURE_RESET_ARG]
+            early_reset_tokens == [expected_reset_arg]
         )
         checks["capture_reset_only_in_expected_manifest_fields"] = (
             bool(manifest_forbidden)
-            and all(value in (S5_CAPTURE_RESET_ARG, boot_args) for value in manifest_forbidden)
-            and manifest_forbidden.count(S5_CAPTURE_RESET_ARG) >= 2
+            and all(value in (expected_reset_arg, boot_args) for value in manifest_forbidden)
+            and manifest_forbidden.count(expected_reset_arg) >= 2
         )
     else:
         checks["early_reset_checkpoint_disabled"] = (
@@ -239,13 +289,13 @@ def verify_candidate(
     checks["gate_prelinked_kernel"] = gates.get("prelinked_kernel") == "PASS"
     if is_capture:
         checks["gate_early_reset_contract"] = (
-            gates.get("early_reset_checkpoint_contract") == "PASS_CAPTURE_AFTER_BSDINI"
+            gates.get("early_reset_checkpoint_contract") == spec["contract"]
         )
         checks["gate_early_reset_boot_arg"] = (
-            gates.get("early_reset_checkpoint_boot_arg") == S5_CAPTURE_RESET_ARG
+            gates.get("early_reset_checkpoint_boot_arg") == expected_reset_arg
         )
         checks["gate_early_reset_stage"] = (
-            gates.get("early_reset_checkpoint_stage") == S5_CAPTURE_RESET_STAGE
+            gates.get("early_reset_checkpoint_stage") == spec["reset_stage"]
         )
     else:
         checks["gate_early_reset_contract"] = (
@@ -259,7 +309,7 @@ def verify_candidate(
         gates.get("supervised_manual_recovery_required") is True
     )
     checks["gate_progression_stages"] = (
-        gates.get("progress_lossless_stages") == S5_PROGRESSION_STAGES
+        gates.get("progress_lossless_stages") == spec["stages"]
     )
     checks["gate_userspace_not_expected"] = (
         gates.get("macos_userspace_boot_expected") is False
@@ -313,8 +363,8 @@ def verify_candidate(
     )
     checks["prelink_kernel_has_lossless_banner"] = b"Y7XNULG1" in prelink_kernel
     checks["prelink_kernel_has_xnu_boot_banner"] = b"TB321FU-XNU-BOOT" in prelink_kernel
-    checks["prelink_kernel_has_s5_stage_markers"] = (
-        b"armini" in prelink_kernel and b"bsdini" in prelink_kernel
+    checks["prelink_kernel_has_s5_stage_markers"] = all(
+        marker in prelink_kernel for marker in spec["stage_markers"]
     )
 
     # Exact prelink run provenance: the 0027..0032 patch stack must have been applied.
@@ -378,7 +428,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-commit", required=True, help="40-hex repo commit bound to the candidate")
     parser.add_argument("--expected-image-sha256", default=None)
     parser.add_argument("--expected-image-bytes", type=int, default=None)
-    parser.add_argument("--mode", choices=("progression", "capture"), default="progression",
+    parser.add_argument("--mode", choices=tuple(_MODE_SPECS), default="progression",
                         help="expected candidate stage semantics (default: progression)")
     parser.add_argument("--out", type=Path, default=None, help="optional JSON report output path")
     args = parser.parse_args(argv)

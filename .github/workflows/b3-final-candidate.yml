@@ -11,10 +11,10 @@ on:
         required: false
         type: string
       candidate_stage:
-        description: final builds the no-reset S5 progression candidate; capture builds the separate supervised after-bsdini PSCI-reset capture diagnostic
+        description: final builds the no-reset S5 progression candidate; capture builds the supervised after-bsdini PSCI-reset diagnostic; s6-capture builds the post-bsdini vfsini/srcsto storage-stage diagnostic
         required: false
         type: choice
-        options: [final, capture]
+        options: [final, capture, s6-capture]
         default: final
 
 permissions:
@@ -153,6 +153,8 @@ jobs:
           EXTRA_ARGS="gpu-metal=0 dpu-scanout=0 wifi=0 bt=0"
           if [[ "$CANDIDATE_STAGE" == "capture" ]]; then
             EXTRA_ARGS="$EXTRA_ARGS tb321fu-early-reset=6"
+          elif [[ "$CANDIDATE_STAGE" == "s6-capture" ]]; then
+            EXTRA_ARGS="$EXTRA_ARGS tb321fu-early-reset=8"
           fi
           python3 scripts/build_vendor_boot_b.py \
             --stock .work/b3-inputs/stock-vendor_boot_b.img \
@@ -204,7 +206,7 @@ jobs:
       - name: Upload host-verified B3 candidate and complete evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: tb321fu-b3-${{ inputs.candidate_stage == 'capture' && 's5-capture' || 'final' }}-${{ github.run_id }}
+          name: tb321fu-b3-${{ inputs.candidate_stage == 's6-capture' && 's6-capture' || (inputs.candidate_stage == 'capture' && 's5-capture' || 'final') }}-${{ github.run_id }}
           path: |
             .work/candidate/
             .work/vendor-boot/

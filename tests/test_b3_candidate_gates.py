@@ -409,6 +409,66 @@ class B3CandidateGateTests(unittest.TestCase):
             candidate_builder.verify_final_b3_gates(kernel, adt, capture_report, capture_checkpoint=False)
         self.assertIn("tb321fu-early-reset=*", str(ctx.exception))
 
+    def test_s6_capture_stage_requires_exact_srcsto_token_and_s6_markers(self) -> None:
+        declarations = candidate_builder.s6_capture_manifest_declarations()
+        self.assertEqual(declarations["stage"], "s6-post-bsdini-capture-candidate")
+        self.assertEqual(declarations["candidate_purpose"], "s6-post-bsdini-storage-diagnostic")
+        checkpoint = declarations["early_reset_checkpoint"]
+        self.assertEqual(checkpoint["boot_arg"], "tb321fu-early-reset=8")
+        self.assertEqual(checkpoint["stage"], "after-srcsto-lossless-frame")
+        self.assertEqual(checkpoint["action"], "PSCI_SYSTEM_RESET")
+        self.assertIs(checkpoint["automatic_early_reset"], True)
+        self.assertIs(checkpoint["requires_supervised_manual_recovery"], True)
+        self.assertIs(declarations["supervised_manual_recovery_required"], True)
+        self.assertIs(declarations["macos_userspace_boot_expected"], False)
+        self.assertEqual(declarations["progression_evidence_expected"]["stages"], [
+            {"stage": "armini", "sequence": 5},
+            {"stage": "bsdini", "sequence": 6},
+            {"stage": "vfsini", "sequence": 7},
+            {"stage": "srcsto", "sequence": 8},
+        ])
+        # Neither S5 final nor S5 capture declarations may inherit S6 semantics.
+        self.assertNotIn("tb321fu-early-reset=8", str(candidate_builder.s5_progression_manifest_declarations()))
+        self.assertNotIn("tb321fu-early-reset=8", str(candidate_builder.s5_capture_manifest_declarations()))
+
+        valid_report = {
+            "boot_args": "serial=3 disable-watchdogd=1",
+            "adt": {"live_fdt": {
+                "fdt_sha256": "a" * 64,
+                "paired_capture_sha256_match": True,
+                "memory_banks": [{"base": "0x880000000", "size": "0x140000000"}],
+            }},
+        }
+        kernel = _kernel_blob(filetype=12, include_markers=True) + b"vfsini" + b"srcsto"
+        adt = _valid_adt(dram_size=0x100000000)
+        s6_report = dict(valid_report, boot_args="serial=3 disable-watchdogd=1 tb321fu-early-reset=8")
+        gates = candidate_builder.verify_final_b3_gates(kernel, adt, s6_report,
+                                                         capture_checkpoint="s6")
+        self.assertEqual(gates["early_reset_checkpoint_contract"], "PASS_S6_CAPTURE_AFTER_SRCSTO")
+        self.assertEqual(gates["early_reset_checkpoint_boot_arg"], "tb321fu-early-reset=8")
+        self.assertEqual(gates["early_reset_checkpoint_stage"], "after-srcsto-lossless-frame")
+        self.assertEqual(gates["progress_lossless_stages"],
+                         candidate_builder.s6_lossless_stages())
+        self.assertIs(gates["supervised_manual_recovery_required"], True)
+        self.assertIs(gates["macos_userspace_boot_expected"], False)
+
+        for bad_args in ("serial=3 disable-watchdogd=1",
+                         "serial=3 disable-watchdogd=1 tb321fu-early-reset=6",
+                         "serial=3 disable-watchdogd=1 tb321fu-early-reset=8 tb321fu-early-reset=8",
+                         "serial=3 disable-watchdogd=1 tb321fu-early-reset=2"):
+            with self.assertRaises(SystemExit) as ctx:
+                candidate_builder.verify_final_b3_gates(
+                    kernel, adt, dict(valid_report, boot_args=bad_args), capture_checkpoint="s6")
+            self.assertIn("exactly one", str(ctx.exception))
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_b3_gates(kernel, adt, s6_report, capture_checkpoint=False)
+        self.assertIn("tb321fu-early-reset=*", str(ctx.exception))
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_b3_gates(
+                _kernel_blob(filetype=12, include_markers=True), adt, s6_report,
+                capture_checkpoint="s6")
+        self.assertIn("vfsini/srcsto", str(ctx.exception))
+
     def test_generated_adt_from_fdt_passes_verify_adt_and_rejects_dup_mpidr(self) -> None:
         minimal_board = (
             Path(__file__).resolve().parents[1]

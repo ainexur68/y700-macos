@@ -24,7 +24,8 @@ def _write_json(path: Path, value) -> bytes:
 def build_fixture(root: Path) -> tuple[Path, Path, dict, dict]:
     candidate = root / "candidate"
     prelink = root / "prelink"
-    kernel = b"XNU-KERNEL" + b"Y7XNULG1" + b"TB321FU-XNU-BOOT" + b"armini" + b"bsdini"
+    kernel = (b"XNU-KERNEL" + b"Y7XNULG1" + b"TB321FU-XNU-BOOT"
+              + b"armini" + b"bsdini" + b"vfsini" + b"srcsto")
     payload_fat = b"FAT12" + kernel
     payload = b"packed-unxnfat1-payload-bytes"
     kernel_size = 64 + len(payload) + 16
@@ -270,6 +271,79 @@ class S5CandidateVerifierTests(unittest.TestCase):
         )
         result = verifier.verify_candidate(
             self.candidate, self.prelink, REPO_COMMIT, mode="capture")
+        self.assertFalse(result["all_pass"])
+        self.assertIn("prelink_applied_all_s5_core_patches", result["failed_checks"])
+
+
+    def _write_s6_manifest(self, *, include_token: bool = True) -> None:
+        manifest = copy.deepcopy(self.manifest)
+        manifest["stage"] = verifier.S6_CAPTURE_STAGE
+        manifest["candidate_class"] = verifier.S6_CAPTURE_CLASS
+        manifest["candidate_purpose"] = verifier.S6_CAPTURE_PURPOSE
+        manifest["early_reset_checkpoint"] = copy.deepcopy(verifier.S6_EARLY_RESET_CHECKPOINT)
+        manifest["progression_evidence_expected"] = copy.deepcopy(verifier.S6_PROGRESSION_EVIDENCE)
+        args = manifest["payload"]["boot_args"]
+        if include_token:
+            args += " " + verifier.S6_CAPTURE_RESET_ARG
+        manifest["payload"]["boot_args"] = args
+        manifest["payload"]["boot_args_bytes"] = len(args.encode())
+        manifest["gates"]["early_reset_checkpoint_contract"] = "PASS_S6_CAPTURE_AFTER_SRCSTO"
+        manifest["gates"]["early_reset_checkpoint_boot_arg"] = verifier.S6_CAPTURE_RESET_ARG
+        manifest["gates"]["early_reset_checkpoint_stage"] = verifier.S6_CAPTURE_RESET_STAGE
+        manifest["gates"]["progress_lossless_stages"] = copy.deepcopy(verifier.S6_PROGRESSION_STAGES)
+        _write_json(self.candidate / "candidate/manifest.json", manifest)
+        patches = verifier.S6_CORE_PATCHES
+        (self.prelink / "xnu-patches.list").write_text(
+            "\n".join(f"/runner/patches/xnu/core/{name}" for name in patches) + "\n",
+            encoding="utf-8",
+        )
+        _write_json(
+            self.prelink / "xnu-inputs.json",
+            {"patches": [{"path": f"/runner/patches/xnu/core/{name}", "sha256": "e" * 64}
+                         for name in patches]},
+        )
+
+    def test_s6_capture_mode_requires_s6_manifest_and_0034_patch(self) -> None:
+        self._write_s6_manifest()
+        result = verifier.verify_candidate(
+            self.candidate, self.prelink, REPO_COMMIT, mode="s6-capture")
+        self.assertTrue(result["all_pass"], result["failed_checks"])
+        self.assertEqual(result["mode"], "s6-capture")
+        self.assertEqual(result["early_reset_tokens"], [verifier.S6_CAPTURE_RESET_ARG])
+        self.assertEqual(result["progression_evidence_expected"], verifier.S6_PROGRESSION_EVIDENCE)
+        for strict_mode, reset_check in (("progression", "no_early_reset_boot_arg"),
+                                         ("capture", "capture_reset_boot_arg_exactly_once")):
+            strict = verifier.verify_candidate(
+                self.candidate, self.prelink, REPO_COMMIT, mode=strict_mode)
+            self.assertFalse(strict["all_pass"])
+            self.assertIn("s5_stage", strict["failed_checks"])
+            self.assertIn(reset_check, strict["failed_checks"])
+
+    def test_s6_capture_mode_rejects_missing_or_duplicate_reset_token(self) -> None:
+        self._write_s6_manifest(include_token=False)
+        result = verifier.verify_candidate(
+            self.candidate, self.prelink, REPO_COMMIT, mode="s6-capture")
+        self.assertFalse(result["all_pass"])
+        self.assertIn("capture_reset_boot_arg_exactly_once", result["failed_checks"])
+
+        self._write_s6_manifest()
+        manifest = json.loads((self.candidate / "candidate/manifest.json").read_text(encoding="utf-8"))
+        manifest["payload"]["boot_args"] += " " + verifier.S6_CAPTURE_RESET_ARG
+        manifest["payload"]["boot_args_bytes"] = len(manifest["payload"]["boot_args"].encode())
+        _write_json(self.candidate / "candidate/manifest.json", manifest)
+        result = verifier.verify_candidate(
+            self.candidate, self.prelink, REPO_COMMIT, mode="s6-capture")
+        self.assertFalse(result["all_pass"])
+        self.assertIn("capture_reset_boot_arg_exactly_once", result["failed_checks"])
+
+    def test_s6_capture_mode_requires_0034_patch_in_prelink(self) -> None:
+        self._write_s6_manifest()
+        names = [name for name in verifier.S6_CORE_PATCHES if not name.startswith("0034")]
+        (self.prelink / "xnu-patches.list").write_text(
+            "\n".join(f"/runner/{name}" for name in names) + "\n", encoding="utf-8"
+        )
+        result = verifier.verify_candidate(
+            self.candidate, self.prelink, REPO_COMMIT, mode="s6-capture")
         self.assertFalse(result["all_pass"])
         self.assertIn("prelink_applied_all_s5_core_patches", result["failed_checks"])
 

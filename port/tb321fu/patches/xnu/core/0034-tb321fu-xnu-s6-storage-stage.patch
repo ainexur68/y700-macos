@@ -1,0 +1,60 @@
+From: TB321FU board bring-up (agent, 2026-12-25)
+Subject: [PATCH] tb321fu: add S6 post-bsdini lossless storage-stage checkpoints
+
+Base: pinned XNU xnu-12377.121.6 (ac9718fb1af618d5ce8678d0dc6e8a58f252216f),
+after full board core series through 0033 (including 0006 source-storage hook).
+
+Reason:
+S5 device evidence proved TB321FU executes XNU through bsdini(06), but no
+verified observation exists beyond bsd_init entry. Source analysis identifies
+native_source_storage_start() (called immediately after vfsinit()) as the
+first deterministic post-bsdini failure point on the current ADT, which has
+no /chosen/memory-map/RootPolicies. Add two Y7XNULG1 lossless frames at the
+smallest useful boundary: vfsini(07) after vfsinit() and srcsto(08) after
+native_source_storage_start() returns. Extend the C writer sequence ceiling
+from 6 to 8 and add an opt-in PSCI reset checkpoint after srcsto(08) via the
+existing tb321fu_early_capture_reset() wrapper. The reset fires only when the
+explicit boot arg tb321fu-early-reset=8 is present; S5 final (no reset) and
+S5 capture (tb321fu-early-reset=6 after bsdini) semantics remain unchanged.
+A device that emits vfsini(07) without srcsto(08) localises the hang/panic
+to SourceStorage; emitting both proves post-bsdini storage-hook completion
+and preserves the ramoops evidence through warm reset.
+
+Verification: pinned full-series patch-stack apply (0006 + 0027..0034),
+host lossless frame encoder/decoder tests, S6 candidate gate/verifier tests;
+native prelink build and supervised device boot require the normal CI gates
+and fresh operator authorization.
+
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -807,9 +807,19 @@
+ #endif
+ 	bsd_init_kprintf("calling vfsinit\n");
+ 	vfsinit();
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++	extern void tb321fu_early_log_lossless(const char *stage, unsigned int seq);
++	tb321fu_early_log_lossless("vfsini", 7);
++#endif
+ #if defined(XNU_TB710FU_SOURCE_STORAGE) && XNU_TB710FU_SOURCE_STORAGE
+ 	extern void native_source_storage_start(void);
+ 	native_source_storage_start();
++#if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
++	extern void tb321fu_early_log_lossless(const char *stage, unsigned int seq);
++	extern void tb321fu_early_capture_reset(int threshold);
++	tb321fu_early_log_lossless("srcsto", 8);
++	tb321fu_early_capture_reset(8);
++#endif
+ #endif
+ #if defined(XNU_TB710FU_MACOS27_SERVICES) && XNU_TB710FU_MACOS27_SERVICES
+ 	extern void native_tb710fu_services_start(void);
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -672,7 +672,7 @@
+ 	static uint8_t gf_exp[512], gf_log[256], gf_gen[TB321FU_Y7_RS_PARITY + 1U];
+ 	static unsigned int initialized = 0;
+ 
+-	if (stage == 0 || seq == 0 || seq > 6U) {
++	if (stage == 0 || seq == 0 || seq > 8U) {
+ 		return;
+ 	}
+ 	if (!initialized) {
