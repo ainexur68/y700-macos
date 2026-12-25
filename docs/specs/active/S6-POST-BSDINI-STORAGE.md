@@ -1,6 +1,6 @@
 # S6 — XNU post-bsdini storage-stage diagnostic
 
-状态：IN PROGRESS（主机侧实现完成；CI 候选构建与独立校验待执行）  
+状态：HOST PASS（S6 候选 51791116500；设备 NOT RUN / NOT PROVEN，等待当次现场授权）  
 优先级：P0  
 目标：在 S5 已证实 TB321FU 真机执行到 `bsdini(06)` 的基础上，定位 `bsd_init()` 之后的最小下一个可观测阶段，并通过独立、显式 opt-in 的捕获候选在真机取证。
 
@@ -33,13 +33,13 @@
 
 - [x] T1 分析 `bsdini` 后代码路径，确定最小可观测阶段与 0034 补丁；在完整 pinned 树验证 0027–0034 clean apply。
 - [x] T2 扩展解码器、builder、verifier、CI 与单元测试，主机测试与 harness 检查通过。
-- [ ] T3 在固定 commit 上重建 prelink 与 component cache，生成 s6-capture 候选并完成独立主机校验（HOST PASS）。
-- [ ] T4 记录验证报告、更新 HANDOFF 与本 Spec，再申请新的现场授权。
+- [x] T3 在 commit `8425d12` 上重建 prelink `51790124176`、component cache `51791033942` 与 s6-capture `51791116500`，独立校验 53/53 PASS（`docs/validation/s6-capture-host-candidate-51791116500.md`）。
+- [x] T4 记录验证报告、更新 HANDOFF 与本 Spec；设备验证等待新的现场授权。
 
 ## 5. 验收标准
 
-- [x] 0034 在 pinned 全量补丁栈上 clean apply；8 阶段编解码与 S6 门禁测试通过并进入 Preflight。
-- [ ] s6-capture prelink run/artifact、kernel SHA 与候选镜像 SHA/大小完整绑定；`verify_s5_candidate.py --mode s6-capture` 全部检查 PASS；S5 final/capture 语义未被污染。
+- [x] 0034 在 pinned 全量补丁栈上 clean apply；8 阶段编解码与 S6 门禁测试通过并进入 Preflight `51789971453`。
+- [x] s6-capture prelink run/artifact、kernel SHA 与候选镜像 SHA/大小完整绑定（40,951,808 B / `54cb759e7da5fe4466b503e3109e9899300e9fd279b9470dadd1ad7c27521285`）；`verify_s5_candidate.py --mode s6-capture` 53/53 PASS；S5 final/capture 语义未被污染。
 - [ ] 真机原始 pstore 可复核 `vfsini(07)` 与 `srcsto(08)` 规范帧（待独立现场授权，当前 NOT PROVEN）。
 
 ## 6. 停止条件

@@ -1,4 +1,4 @@
-# HANDOFF — TB321FU macOS bring-up（2026-12-25，S4 PASS；S5 early-init 设备证据 PASS；S6 主机侧实现完成，待 CI 候选；macOS 用户空间未验证）
+# HANDOFF — TB321FU macOS bring-up（2026-12-25，S4 PASS；S5 early-init 设备证据 PASS；S6 HOST PASS，待现场授权；macOS 用户空间未验证）
 
 > 唯一目标：让 Lenovo Legion Y700 Gen 3（TB321FU / SM8650-AB）最终运行 macOS。助手应主动完成所有不需要真机的工作；设备状态改变必须由现场真人监督并取得当次明确授权。当前活跃执行契约见 [docs/specs/active/S6-POST-BSDINI-STORAGE.md](docs/specs/active/S6-POST-BSDINI-STORAGE.md)。
 
@@ -59,12 +59,14 @@
 
 - 新增 `port/tb321fu/patches/xnu/core/0034-tb321fu-xnu-s6-storage-stage.patch` 并追加到 `core/series`：`vfsinit()` 后 `vfsini(07)`、`native_source_storage_start()` 后 `srcsto(08)` 无损帧，`tb321fu_early_log_lossless()` seq 上限 6→8，`srcsto(08)` 后 opt-in `tb321fu_early_capture_reset(8)`（仅匹配 `tb321fu-early-reset=8`）。已在完整 pinned 树（0006 + 0027–0033）上 clean apply。
 - `port/tb321fu/scripts/xnu_lossless_log.py`：8 阶段 `STAGE_ORDER`，`01..06` 规范帧 SHA-256 不变；`scripts/build_boot_payload_candidate.py` 新增 `--stage s6-capture`；`scripts/verify_s5_candidate.py` 新增 `--mode s6-capture`；`.github/workflows/b3-final-candidate.yml` 增加 `s6-capture` 选项。三阶段（final/capture/s6-capture）reset 语义严格互斥。
-- 主机测试：`test_xnu_lossless_log.py` 45 checks、`test_xnu_early_log_marker.py` 106 checks、`test_b3_candidate_gates.py` 10 tests、`test_s5_candidate_verifier.py` 12 tests、`test_s5_supervised_launcher.py` 10 tests、`scripts/check_harness.py` 均 PASS。S6 设备等级 NOT PROVEN。
+- 主机测试：`test_xnu_lossless_log.py` 45 checks、`test_xnu_early_log_marker.py` 106 checks、`test_b3_candidate_gates.py` 10 tests、`test_s5_candidate_verifier.py` 12 tests、`test_s5_supervised_launcher.py` 10 tests、`scripts/check_harness.py` 均 PASS。
+- **S6 capture 候选 = HOST PASS（commit `8425d12a78a0655a4585e80a429731fe7ded4ed9`）**：Preflight `51789971453`、prelink `51790124176`（artifact `17851095438`，kernel 143,294,464 B / `b3c07aa76d383eb8a65cf968cb314376aa4c22a81bf44b3d78333ebb88b254f0`，167 项 XNU 补丁含 `0034` 紧随 `0033`）、component cache `51791033942`、B3 s6-capture `51791116500`（artifact `17851350815`）；镜像 **40,951,808 B**，SHA-256 **`54cb759e7da5fe4466b503e3109e9899300e9fd279b9470dadd1ad7c27521285`**；boot args 1001 B 仅一次 `tb321fu-early-reset=8`，checkpoint `after-srcsto-lossless-frame`；`verify_s5_candidate.py --mode s6-capture` 53/53 PASS，S5 final/capture 旧候选复核各 53/53 PASS 无回归。详见 [`docs/validation/s6-capture-host-candidate-51791116500.md`](docs/validation/s6-capture-host-candidate-51791116500.md)。S6 设备等级 NOT PROVEN。
+- `artifacts/tb321fu-s6/`：`derive_s6_scripts.py`、`s6_preflight.sh`、`s6_boot.sh`、`verify_s6.py`、`monitor_cdc.ps1`、`fetch_s6_artifacts.py`，已绑定本候选 commit/SHA/字节数并通过 `bash -n`/`py_compile`；解码判据要求 `armini(05)`/`bsdini(06)`/`vfsini(07)`/`srcsto(08)` 四帧同时通过，未执行任何设备命令。
 
 ## 下一步（唯一最小任务）
 
-**S6 最小可观测阶段已定义并实现：`vfsini(07)` / `srcsto(08)` 夹住 `native_source_storage_start()`，温重启保留 ramoops。**
+**S6 候选 HOST PASS；现在只等待针对镜像 SHA `54cb759e…` 的新现场授权，不得执行任何设备命令。**
 
-1. 在固定 HEAD 上重建 prelink、component cache 与 `b3-final-candidate.yml` 的 `s6-capture` 候选，运行 `verify_s5_candidate.py --mode s6-capture` 完成 HOST PASS，并记录镜像 SHA/大小、补丁栈与 prelink 报告。
-2. HOST PASS 后，向用户请求针对新镜像 SHA 的一次零写入监督启动授权；未获授权前不得执行任何设备命令，永久分区写入始终 NONE。
-3. 若真机仅有 `vfsini(07)` 而无 `srcsto(08)`，按源码定位 `SourceStorage`/`RootPolicies` 阻塞；若两帧齐备，则进入 `vfs_mountroot` / `load_init_program` / launchd 阶段分析。
+1. 向用户请求针对 TB321FU、镜像 40,951,808 B / SHA-256 `54cb759e7da5fe4466b503e3109e9899300e9fd279b9470dadd1ad7c27521285`、单次零写入 `fastboot boot`、候选在 `srcsto(08)` 后自动 PSCI `SYSTEM_RESET` 温重启、预期 `armini(05)`/`bsdini(06)`/`vfsini(07)`/`srcsto(08)` 规范帧与失败时真人手动恢复的明确授权；真人在设备旁方可执行，禁止任何分区写入/自动重试。
+2. 授权后按 `artifacts/tb321fu-s6/s6_preflight.sh` → `s6_boot.sh` 执行（沿用 S5 已验证的 staging 授权副本适配方式），回收未修改原始 `console-ramoops-0` 并复核全部 `Y7XNULG1` 帧。
+3. 若仅有 `vfsini(07)` 而无 `srcsto(08)`，按源码定位 `SourceStorage`/`RootPolicies` 阻塞；若两帧齐备，进入 `vfs_mountroot` / `load_init_program` / launchd 阶段分析。
