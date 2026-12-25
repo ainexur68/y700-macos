@@ -1,0 +1,64 @@
+From: TB321FU board bring-up (agent, 2026-12-25)
+Subject: [PATCH] tb321fu: add supervised capture reset after armini/bsdini lossless frames
+
+Base: pinned XNU xnu-12377.121.6 (ac9718fb1af618d5ce8678d0dc6e8a58f252216f),
+after patches 0027-0032.
+
+Reason:/nThe no-reset S5 progression candidate reached device boot but recovery via a
+cold power cycle did not retain the 0xA2000000 DBGC ramoops ring, leaving no
+verifiable armini(05)/bsdini(06) frame. Extend the existing early-log hooks with
+explicit opt-in capture checkpoints: after the armini lossless frame call
+tb321fu_early_maybe_reset(5), and after the bsdini lossless frame call the
+global wrapper tb321fu_early_capture_reset(6) (trampoline to the same helper).
+Both only request PSCI SYSTEM_RESET when boot arg tb321fu-early-reset=<threshold>
+matches; no boot arg means no reset and existing S5 progression semantics remain
+unchanged. The default S5 final candidate gate continues to reject every
+tb321fu-early-reset=* token; a separate capture stage must explicitly opt in
+and remains human-supervised.
+
+Verification: pinned patch-stack apply, tests/test_xnu_early_log_marker.py,
+new capture-stage gate tests; native prelink build and device use require the
+normal CI/host gates and a fresh supervised authorization.
+
+---
+diff --git a/bsd/kern/bsd_init.c b/bsd/kern/bsd_init.c
+index 96aec7d..641d503 100644
+--- a/bsd/kern/bsd_init.c
++++ b/bsd/kern/bsd_init.c
+@@ -584,8 +584,10 @@ bsd_init(void)
+ #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
+ 	extern void tb710fu_early_log_marker(const char *stage);
+ 	extern void tb321fu_early_log_lossless(const char *stage, unsigned int seq);
++	extern void tb321fu_early_capture_reset(int threshold);
+ 	tb710fu_early_log_marker("bsdini");
+ 	tb321fu_early_log_lossless("bsdini", 6);
++	tb321fu_early_capture_reset(6);
+ #endif
+ 
+ #if HAS_UPSI_FAILURE_INJECTION
+diff --git a/osfmk/arm/arm_init.c b/osfmk/arm/arm_init.c
+index ea4f71b..2376723 100644
+--- a/osfmk/arm/arm_init.c
++++ b/osfmk/arm/arm_init.c
+@@ -456,6 +456,13 @@ tb321fu_early_maybe_reset(int threshold)
+ 	}
+ }
+ 
++/* Stage wrapper for bsd_init.c capture checkpoints (threshold 6). */
++void
++tb321fu_early_capture_reset(int threshold)
++{
++	tb321fu_early_maybe_reset(threshold);
++}
++
+ /* Y7XNULG1 BEGIN: lossless early-boot evidence frame (host decoder: port/tb321fu/scripts/xnu_lossless_log.py) */
+ #define TB321FU_Y7_PAYLOAD_BYTES  64U
+ #define TB321FU_Y7_HEADER_BYTES   64U
+@@ -1114,6 +1121,7 @@ arm_init(
+ #if defined(XNU_TB710FU_EARLY_LOG) && XNU_TB710FU_EARLY_LOG
+ 	tb710fu_early_log_marker("armini");
+ 	tb321fu_early_log_lossless("armini", 5);
++	tb321fu_early_maybe_reset(5);
+ #endif
+ 	machine_startup(args);
+ }

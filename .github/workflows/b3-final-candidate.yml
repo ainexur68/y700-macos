@@ -10,6 +10,12 @@ on:
         description: Optional exact successful component-cache run ID; otherwise latest successful main run is selected
         required: false
         type: string
+      candidate_stage:
+        description: final builds the no-reset S5 progression candidate; capture builds the separate supervised after-bsdini PSCI-reset capture diagnostic
+        required: false
+        type: choice
+        options: [final, capture]
+        default: final
 
 permissions:
   contents: read
@@ -140,15 +146,21 @@ jobs:
             --output .work/staged
 
       - name: Build stock-preserving vendor_boot_b, ADT and provenance report
+        env:
+          CANDIDATE_STAGE: ${{ inputs.candidate_stage || 'final' }}
         run: |
           set -euo pipefail
+          EXTRA_ARGS="gpu-metal=0 dpu-scanout=0 wifi=0 bt=0"
+          if [[ "$CANDIDATE_STAGE" == "capture" ]]; then
+            EXTRA_ARGS="$EXTRA_ARGS tb321fu-early-reset=6"
+          fi
           python3 scripts/build_vendor_boot_b.py \
             --stock .work/b3-inputs/stock-vendor_boot_b.img \
             --kernel .work/staged/kernel/kernel.macho \
             --data-seed .work/staged/data-seed/data.dbr \
             --projected-adt-from .work/b3-inputs/tb321fu-live-r1.y7fdt \
             --cntfrq-json .work/b3-inputs/tb321fu-cntfrq-r1.json \
-            --extra-args "gpu-metal=0 dpu-scanout=0 wifi=0 bt=0" \
+            --extra-args "$EXTRA_ARGS" \
             --output .work/vendor-boot
 
       - name: Register and verify every B3 component
@@ -184,7 +196,7 @@ jobs:
           python3 scripts/build_boot_payload_candidate.py \
             --components-manifest .work/components/component-manifest.json \
             --component-profile macos-27.3-26C5035r \
-            --stage final \
+            --stage "${{ inputs.candidate_stage || 'final' }}" \
             --mode embed \
             --tiano .work/edk2/BaseTools/Source/C/bin/TianoCompress \
             --output-dir .work/candidate
@@ -192,7 +204,7 @@ jobs:
       - name: Upload host-verified B3 candidate and complete evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: tb321fu-b3-final-${{ github.run_id }}
+          name: tb321fu-b3-${{ inputs.candidate_stage == 'capture' && 's5-capture' || 'final' }}-${{ github.run_id }}
           path: |
             .work/candidate/
             .work/vendor-boot/

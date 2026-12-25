@@ -39,6 +39,7 @@ P_RESET = PATCH_DIR / '0029-tb321fu-early-sflags-and-trap-reset.patch'
 P_STAGE = PATCH_DIR / '0030-tb321fu-xnu-stage-markers.patch'
 P_LOSSLESS = PATCH_DIR / '0031-tb321fu-xnu-lossless-early-log.patch'
 P_S5 = PATCH_DIR / '0032-tb321fu-xnu-lossless-s5-stages.patch'
+P_CAPTURE = PATCH_DIR / '0033-tb321fu-xnu-s5-capture-reset.patch'
 UEFI_PATCH = ROOT / 'port/tb321fu/firmware/patches/0002-simplefb-tb321fu-diag.patch'
 DEFCONFIG = ROOT / 'port/tb321fu/configs/tb321fu_macos_defconfig'
 SERIES = PATCH_DIR / 'series'
@@ -172,6 +173,10 @@ def test_series_and_defconfig() -> None:
     check(P_S5.name in series, 'core series missing the s5 lossless stages patch')
     check(series.index(P_S5.name) == series.index(P_LOSSLESS.name) + 1,
           's5 lossless stages patch must follow the 0031 lossless patch')
+    check(P_CAPTURE.is_file(), '0033 s5 capture reset patch missing')
+    check(P_CAPTURE.name in series, 'core series missing the s5 capture reset patch')
+    check(series.index(P_CAPTURE.name) == series.index(P_S5.name) + 1,
+          'capture reset patch must follow the s5 lossless stages patch')
     flags = DEFCONFIG.read_text(encoding='utf-8')
     check('-DXNU_TB710FU_EARLY_LOG=1' in flags,
           'board defconfig must opt into XNU_TB710FU_EARLY_LOG')
@@ -521,6 +526,49 @@ int main(void) {
         check(run.returncode == 0, 'C marker behaviour failed: %s%s' % (run.stdout, run.stderr))
 
 
+def test_s5_capture_reset_hooks() -> None:
+    capture = P_CAPTURE.read_text(encoding='utf-8')
+    body = added(P_CAPTURE)
+    check('tb321fu_early_maybe_reset(5);' in body,
+          '0033 missing armini checkpoint reset call')
+    check('tb321fu_early_capture_reset(6);' in body,
+          '0033 missing bsdini checkpoint reset call')
+    check('tb321fu_early_capture_reset(int threshold)' in body,
+          '0033 missing capture reset wrapper definition')
+    check('tb321fu_early_maybe_reset(threshold);' in body,
+          '0033 wrapper must delegate to the threshold helper')
+    check('extern void tb321fu_early_capture_reset(int threshold);' in body,
+          '0033 missing bsd_init.c extern declaration')
+    check('+++ b/osfmk/arm/arm_init.c' in capture and '+++ b/bsd/kern/bsd_init.c' in capture,
+          '0033 must touch arm_init.c and bsd_init.c')
+    sections = {}
+    for part in ('\n' + capture).split('\n--- a/')[1:]:
+        sections[part.split('\n', 1)[0].strip()] = '--- a/' + part
+    arm_sec = sections.get('osfmk/arm/arm_init.c', '')
+    bsd_sec = sections.get('bsd/kern/bsd_init.c', '')
+    check(bool(arm_sec) and bool(bsd_sec), '0033 unified diff sections missing')
+    arm_armini = arm_sec.index('tb321fu_early_log_lossless("armini", 5);')
+    arm_reset = arm_sec.index('tb321fu_early_maybe_reset(5);')
+    startup = arm_sec.index('machine_startup(args);')
+    check(arm_armini < arm_reset < startup,
+          '0033 armini reset must follow lossless frame and precede machine_startup')
+    arm_guard = arm_sec.rindex('#if defined(XNU_TB710FU_EARLY_LOG)', 0, arm_reset)
+    check(arm_guard < arm_reset < arm_sec.index('#endif', arm_reset),
+          '0033 armini reset must stay inside the early-log guard')
+    bsd_lossless = bsd_sec.index('tb321fu_early_log_lossless("bsdini", 6);')
+    bsd_reset = bsd_sec.index('tb321fu_early_capture_reset(6);')
+    bsd_fail = bsd_sec.index('#if HAS_UPSI_FAILURE_INJECTION')
+    check(bsd_lossless < bsd_reset < bsd_fail,
+          '0033 bsdini reset must follow lossless frame and precede failure injection')
+    bsd_guard = bsd_sec.rindex('#if defined(XNU_TB710FU_EARLY_LOG)', 0, bsd_reset)
+    check(bsd_guard < bsd_reset < bsd_sec.index('#endif', bsd_reset),
+          '0033 bsdini reset must stay inside the early-log guard')
+    # The wrapper delegates to the existing boot-arg-gated helper; 0033 adds
+    # no direct SMC/asm bypass of the threshold check.
+    check('smc' not in body.lower() and 'psci' not in body.lower(),
+          '0033 must not add an unconditional device reset')
+
+
 def test_apply_against_pinned() -> None:
     sources = {
         'osfmk/arm64/start.s': os.environ.get('TB321FU_XNU_START_S'),
@@ -540,7 +588,7 @@ def test_apply_against_pinned() -> None:
             target = tree / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(source, target)
-        for patch_path in (P_ENTRY, P_POSTVM, P_RESET, P_STAGE, P_LOSSLESS, P_S5):
+        for patch_path in (P_ENTRY, P_POSTVM, P_RESET, P_STAGE, P_LOSSLESS, P_S5, P_CAPTURE):
             run = subprocess.run(
                 ['patch', '--batch', '--forward', '-p1', '-i', str(patch_path)],
                 cwd=str(tree), capture_output=True, text=True)
@@ -555,6 +603,7 @@ def main() -> int:
     test_postvm_marker()
     test_stage_markers()
     test_s5_lossless_stages()
+    test_s5_capture_reset_hooks()
     test_psci_reset_callers()
     test_apply_against_pinned()
     for note in SKIP_NOTES:

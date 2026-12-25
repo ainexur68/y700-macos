@@ -293,6 +293,7 @@ class B3CandidateGateTests(unittest.TestCase):
         # Any automatic early-reset boot arg is refused for the S5 progression candidate.
         for reset_token in ("tb321fu-early-reset=0", "tb321fu-early-reset=1",
                             "tb321fu-early-reset=2", "tb321fu-early-reset=3",
+                            "tb321fu-early-reset=5", "tb321fu-early-reset=6",
                             "tb321fu-early-reset=99", "tb321fu-early-reset"):
             bad_report = dict(valid_report, boot_args=f"serial=3 disable-watchdogd=1 {reset_token}")
             with self.assertRaises(SystemExit) as ctx:
@@ -360,6 +361,53 @@ class B3CandidateGateTests(unittest.TestCase):
         ])
         self.assertNotIn("tb321fu-early-reset=2", str(declarations))
         self.assertNotIn("PSCI_SYSTEM_RESET", str(declarations))
+
+    def test_capture_stage_requires_exact_bsdini_reset_token_and_is_separate_from_final(self) -> None:
+        declarations = candidate_builder.s5_capture_manifest_declarations()
+        self.assertEqual(declarations["stage"], "s5-early-init-capture-candidate")
+        self.assertEqual(declarations["candidate_purpose"], "s5-early-init-capture-diagnostic")
+        checkpoint = declarations["early_reset_checkpoint"]
+        self.assertEqual(checkpoint["boot_arg"], "tb321fu-early-reset=6")
+        self.assertEqual(checkpoint["stage"], "after-bsdini-lossless-frame")
+        self.assertEqual(checkpoint["action"], "PSCI_SYSTEM_RESET")
+        self.assertIs(checkpoint["automatic_early_reset"], True)
+        self.assertIs(checkpoint["requires_supervised_manual_recovery"], True)
+        self.assertIs(declarations["supervised_manual_recovery_required"], True)
+        self.assertIs(declarations["macos_userspace_boot_expected"], False)
+        self.assertEqual(declarations["progression_evidence_expected"],
+                         candidate_builder.progression_evidence_expected())
+        # The default S5 progression manifest stays no-reset.
+        self.assertIsNone(candidate_builder.s5_progression_manifest_declarations()["early_reset_checkpoint"]["boot_arg"])
+
+        valid_report = {
+            "boot_args": "serial=3 disable-watchdogd=1",
+            "adt": {"live_fdt": {
+                "fdt_sha256": "a" * 64,
+                "paired_capture_sha256_match": True,
+                "memory_banks": [{"base": "0x880000000", "size": "0x140000000"}],
+            }},
+        }
+        kernel = _kernel_blob(filetype=12, include_markers=True)
+        adt = _valid_adt(dram_size=0x100000000)
+        capture_report = dict(valid_report, boot_args="serial=3 disable-watchdogd=1 tb321fu-early-reset=6")
+        gates = candidate_builder.verify_final_b3_gates(kernel, adt, capture_report, capture_checkpoint=True)
+        self.assertEqual(gates["early_reset_checkpoint_contract"], "PASS_CAPTURE_AFTER_BSDINI")
+        self.assertEqual(gates["early_reset_checkpoint_boot_arg"], "tb321fu-early-reset=6")
+        self.assertEqual(gates["early_reset_checkpoint_stage"], "after-bsdini-lossless-frame")
+        self.assertIs(gates["supervised_manual_recovery_required"], True)
+        self.assertIs(gates["macos_userspace_boot_expected"], False)
+
+        for bad_args in ("serial=3 disable-watchdogd=1",
+                         "serial=3 disable-watchdogd=1 tb321fu-early-reset=5",
+                         "serial=3 disable-watchdogd=1 tb321fu-early-reset=6 tb321fu-early-reset=6",
+                         "serial=3 disable-watchdogd=1 tb321fu-early-reset=2"):
+            with self.assertRaises(SystemExit) as ctx:
+                candidate_builder.verify_final_b3_gates(
+                    kernel, adt, dict(valid_report, boot_args=bad_args), capture_checkpoint=True)
+            self.assertIn("exactly one", str(ctx.exception))
+        with self.assertRaises(SystemExit) as ctx:
+            candidate_builder.verify_final_b3_gates(kernel, adt, capture_report, capture_checkpoint=False)
+        self.assertIn("tb321fu-early-reset=*", str(ctx.exception))
 
     def test_generated_adt_from_fdt_passes_verify_adt_and_rejects_dup_mpidr(self) -> None:
         minimal_board = (

@@ -22,7 +22,13 @@ BOOT_ARGS_BUDGET = 1020
 S5_STAGE = "s5-early-init-progression-candidate"
 S5_CLASS = "host-verified-early-init-progression-not-userspace-boot"
 S5_PURPOSE = "s5-early-init-progression"
+S5_CAPTURE_STAGE = "s5-early-init-capture-candidate"
+S5_CAPTURE_CLASS = "host-verified-early-init-capture-diagnostic-not-userspace-boot"
+S5_CAPTURE_PURPOSE = "s5-early-init-capture-diagnostic"
 S5_EARLY_RESET_FORBIDDEN = "tb321fu-early-reset="
+S5_CAPTURE_RESET_ARG = "tb321fu-early-reset=6"
+S5_CAPTURE_RESET_STAGE = "after-bsdini-lossless-frame"
+S5_CAPTURE_RESET_ACTION = "PSCI_SYSTEM_RESET"
 S5_PROGRESSION_STAGES = [
     {"stage": "armini", "sequence": 5},
     {"stage": "bsdini", "sequence": 6},
@@ -38,6 +44,14 @@ S5_EARLY_RESET_CHECKPOINT = {
     "requires_supervised_manual_recovery": True,
     "macos_userspace_boot_expected": False,
 }
+S5_CAPTURE_EARLY_RESET_CHECKPOINT = {
+    "boot_arg": S5_CAPTURE_RESET_ARG,
+    "stage": S5_CAPTURE_RESET_STAGE,
+    "action": S5_CAPTURE_RESET_ACTION,
+    "automatic_early_reset": True,
+    "requires_supervised_manual_recovery": True,
+    "macos_userspace_boot_expected": False,
+}
 S5_CORE_PATCHES = (
     "0027-tb321fu-xnu-entry-log-marker.patch",
     "0028-tb321fu-xnu-postvm-log-marker.patch",
@@ -45,6 +59,9 @@ S5_CORE_PATCHES = (
     "0030-tb321fu-xnu-stage-markers.patch",
     "0031-tb321fu-xnu-lossless-early-log.patch",
     "0032-tb321fu-xnu-lossless-s5-stages.patch",
+)
+S5_CAPTURE_CORE_PATCHES = S5_CORE_PATCHES + (
+    "0033-tb321fu-xnu-s5-capture-reset.patch",
 )
 
 
@@ -82,7 +99,16 @@ def verify_candidate(
     repo_commit: str,
     expected_image_sha256: str | None = None,
     expected_image_bytes: int | None = None,
+    *,
+    mode: str = "progression",
 ) -> dict:
+    if mode not in ("progression", "capture"):
+        raise SystemExit("--mode must be progression or capture")
+    is_capture = mode == "capture"
+    expected_stage = S5_CAPTURE_STAGE if is_capture else S5_STAGE
+    expected_class = S5_CAPTURE_CLASS if is_capture else S5_CLASS
+    expected_purpose = S5_CAPTURE_PURPOSE if is_capture else S5_PURPOSE
+    expected_core_patches = S5_CAPTURE_CORE_PATCHES if is_capture else S5_CORE_PATCHES
     repo_commit = repo_commit.strip().lower()
     if len(repo_commit) != 40 or any(c not in "0123456789abcdef" for c in repo_commit):
         raise SystemExit("--repo-commit must be a 40-character lowercase hex commit")
@@ -166,10 +192,11 @@ def verify_candidate(
         and sha256_bytes(embedded_payload) == embed.get("payload_sha256")
     )
 
-    # S5 progression semantics; the S4 automatic checkpoint must be absent.
-    checks["s5_stage"] = manifest.get("stage") == S5_STAGE
-    checks["s5_class"] = manifest.get("candidate_class") == S5_CLASS
-    checks["s5_purpose"] = manifest.get("candidate_purpose") == S5_PURPOSE
+    # S5 candidate semantics; capture mode is a separate, explicitly reset-opt-in
+    # diagnostic and must carry exactly the after-bsdini checkpoint token.
+    checks["s5_stage"] = manifest.get("stage") == expected_stage
+    checks["s5_class"] = manifest.get("candidate_class") == expected_class
+    checks["s5_purpose"] = manifest.get("candidate_purpose") == expected_purpose
     checks["provisional_false"] = manifest.get("provisional") is False
     checks["provisional_blockers_empty"] = manifest.get("provisional_blockers") == []
     checks["macos_userspace_not_expected"] = manifest.get("macos_userspace_boot_expected") is False
@@ -180,14 +207,27 @@ def verify_candidate(
     checks["no_device_operation_recorded"] = manifest.get("device_operations") is False
     checks["no_flash_recorded"] = manifest.get("flash_performed") is False
     checks["hardware_not_claimed_verified"] = manifest.get("hardware_boot_verified") is False
-    checks["early_reset_checkpoint_disabled"] = (
-        manifest.get("early_reset_checkpoint") == S5_EARLY_RESET_CHECKPOINT
-    )
     checks["progression_evidence_expected"] = (
         manifest.get("progression_evidence_expected") == S5_PROGRESSION_EVIDENCE
     )
-    checks["no_early_reset_boot_arg"] = not early_reset_tokens
-    checks["no_early_reset_anywhere_in_manifest"] = not manifest_forbidden
+    if is_capture:
+        checks["capture_early_reset_checkpoint_declared"] = (
+            manifest.get("early_reset_checkpoint") == S5_CAPTURE_EARLY_RESET_CHECKPOINT
+        )
+        checks["capture_reset_boot_arg_exactly_once"] = (
+            early_reset_tokens == [S5_CAPTURE_RESET_ARG]
+        )
+        checks["capture_reset_only_in_expected_manifest_fields"] = (
+            bool(manifest_forbidden)
+            and all(value in (S5_CAPTURE_RESET_ARG, boot_args) for value in manifest_forbidden)
+            and manifest_forbidden.count(S5_CAPTURE_RESET_ARG) >= 2
+        )
+    else:
+        checks["early_reset_checkpoint_disabled"] = (
+            manifest.get("early_reset_checkpoint") == S5_EARLY_RESET_CHECKPOINT
+        )
+        checks["no_early_reset_boot_arg"] = not early_reset_tokens
+        checks["no_early_reset_anywhere_in_manifest"] = not manifest_forbidden
     checks["boot_args_under_1020"] = (
         len(boot_args.encode()) < BOOT_ARGS_BUDGET
         and payload_meta.get("boot_args_bytes") == len(boot_args.encode())
@@ -197,13 +237,24 @@ def verify_candidate(
     checks["gate_a2_live_fdt_adt"] = gates.get("a2_live_fdt_adt") == "PASS"
     checks["gate_b1_b2_xnu_markers"] = gates.get("b1_b2_xnu_markers") == "PASS"
     checks["gate_prelinked_kernel"] = gates.get("prelinked_kernel") == "PASS"
-    checks["gate_early_reset_contract"] = (
-        gates.get("early_reset_checkpoint_contract") == "PASS_DISABLED_SUPERVISED"
-    )
-    checks["gate_early_reset_boot_arg_none"] = gates.get("early_reset_checkpoint_boot_arg") is None
-    checks["gate_early_reset_stage"] = (
-        gates.get("early_reset_checkpoint_stage") == "disabled-supervised"
-    )
+    if is_capture:
+        checks["gate_early_reset_contract"] = (
+            gates.get("early_reset_checkpoint_contract") == "PASS_CAPTURE_AFTER_BSDINI"
+        )
+        checks["gate_early_reset_boot_arg"] = (
+            gates.get("early_reset_checkpoint_boot_arg") == S5_CAPTURE_RESET_ARG
+        )
+        checks["gate_early_reset_stage"] = (
+            gates.get("early_reset_checkpoint_stage") == S5_CAPTURE_RESET_STAGE
+        )
+    else:
+        checks["gate_early_reset_contract"] = (
+            gates.get("early_reset_checkpoint_contract") == "PASS_DISABLED_SUPERVISED"
+        )
+        checks["gate_early_reset_boot_arg_none"] = gates.get("early_reset_checkpoint_boot_arg") is None
+        checks["gate_early_reset_stage"] = (
+            gates.get("early_reset_checkpoint_stage") == "disabled-supervised"
+        )
     checks["gate_supervised_manual_recovery"] = (
         gates.get("supervised_manual_recovery_required") is True
     )
@@ -280,19 +331,22 @@ def verify_candidate(
         and build_result.get("hardware_boot_verified") is False
         and build_result.get("prelink_skipped") is False
     )
-    checks["prelink_applied_all_s5_core_patches"] = all(name in patch_names for name in S5_CORE_PATCHES)
+    checks["prelink_applied_all_s5_core_patches"] = all(
+        name in patch_names for name in expected_core_patches
+    )
     checks["prelink_applied_patch_order"] = (
-        patch_names.index(S5_CORE_PATCHES[-1]) == patch_names.index(S5_CORE_PATCHES[-2]) + 1
-        if all(name in patch_names for name in S5_CORE_PATCHES[-2:])
+        patch_names.index(expected_core_patches[-1]) == patch_names.index(expected_core_patches[-2]) + 1
+        if all(name in patch_names for name in expected_core_patches[-2:])
         else False
     )
     checks["prelink_xnu_inputs_match_s5_patch_stack"] = all(
-        name in xnu_input_names for name in S5_CORE_PATCHES
+        name in xnu_input_names for name in expected_core_patches
     )
 
     all_pass = all(checks.values())
     return {
         "verifier": "scripts/verify_s5_candidate.py",
+        "mode": mode,
         "repo_commit": repo_commit,
         "candidate_dir": str(candidate_dir),
         "prelink_dir": str(prelink_dir),
@@ -324,6 +378,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-commit", required=True, help="40-hex repo commit bound to the candidate")
     parser.add_argument("--expected-image-sha256", default=None)
     parser.add_argument("--expected-image-bytes", type=int, default=None)
+    parser.add_argument("--mode", choices=("progression", "capture"), default="progression",
+                        help="expected candidate stage semantics (default: progression)")
     parser.add_argument("--out", type=Path, default=None, help="optional JSON report output path")
     args = parser.parse_args(argv)
 
@@ -333,6 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         args.repo_commit,
         args.expected_image_sha256,
         args.expected_image_bytes,
+        mode=args.mode,
     )
     text = json.dumps(report, indent=2) + "\n"
     if args.out:
